@@ -180,6 +180,14 @@ async function handler(req, res) {
   if (p === '/' || p === '/control') return serveFile(res, path.join(PUBLIC_DIR, 'control.html'));
   if (p === '/player') return serveFile(res, path.join(PUBLIC_DIR, 'player.html'));
   if (p === '/salida') return serveFile(res, path.join(PUBLIC_DIR, 'salida.html'));
+  if (p === '/prompter') return serveFile(res, path.join(PUBLIC_DIR, 'prompter.html'));
+  if (p === '/api/prompter' && req.method === 'GET') return json(res, 200, cuenta.prompterDatos());
+  if (p.startsWith('/partitura/')) {
+    const f = cuenta.rutaPartitura(decodeURIComponent(p.slice(11)));
+    if (!f) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=86400' });
+    return pipeSafe(fs.createReadStream(f), res);
+  }
 
   if (p === '/events') {
     const role = url.searchParams.get('role') === 'player' ? 'player' : 'control';
@@ -514,6 +522,7 @@ cuenta.init({
   activeShow: () => config.activeShow, getState: () => state,
   showsChanged: () => { showsVersion++; broadcastState(); },
   onChange: (info) => { sse(clients.control, 'cuenta', info); sse(clients.player, 'cuenta', info); },
+  prompterChanged: () => sse(clients.control, 'prompter', { at: Date.now() }),
 });
 
 server.on('error', (e) => {

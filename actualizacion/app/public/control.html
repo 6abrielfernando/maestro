@@ -469,6 +469,18 @@
 
   <!-- ===================== GUION ===================== -->
   <section class="page" id="p-edit">
+    <div class="card" id="prompterCard">
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap;gap:12px">
+        <div style="min-width:0">
+          <div style="font-weight:700">Prompter para la banda</div>
+          <div class="muted" style="margin-top:2px">Letra con acordes o partitura de lo que suena, en la tableta de cada músico. Escanea el código o abre <b id="prompterUrl" style="color:#ddd">—</b></div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex:none">
+          <span id="prompterQr" style="display:none;background:#fff;padding:6px;border-radius:8px;line-height:0"></span>
+          <a class="btn" href="/prompter" target="_blank" rel="noopener" style="text-decoration:none">Abrir</a>
+        </div>
+      </div>
+    </div>
     <div class="card" id="cuentaCard" style="display:none">
       <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap">
         <div style="min-width:0">
@@ -1161,9 +1173,19 @@ function onState(s) {
   paintLive();
 }
 
+function pintarPrompter(info) {
+  const base = (info.urls || []).find((u) => /\d+\.\d+\.\d+\.\d+/.test(u)) || (info.urls || [])[0] || location.origin;
+  const url = base.replace(/\/$/, '') + '/prompter';
+  $('prompterUrl').textContent = url.replace(/^https?:\/\//, '');
+  const box = $('prompterQr');
+  const pinta = () => { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 2, margin: 0 }); box.style.display = 'inline-block'; } catch { box.style.display = 'none'; } };
+  if (window.qrcode) return pinta();
+  const sc = document.createElement('script'); sc.src = '/qrcode.js'; sc.onload = pinta; document.head.appendChild(sc);
+}
 async function connect() {
   let info = {};
   try { info = await (await fetch('/api/info')).json(); } catch {}
+  pintarPrompter(info);
   if (info.sse === false) return poll();
   const es = new EventSource('/events?role=control');
   es.addEventListener('state', (e) => onState(JSON.parse(e.data)));

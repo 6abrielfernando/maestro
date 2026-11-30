@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Prompter">
+<meta name="theme-color" content="#0A0908">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
+<link rel="apple-touch-icon" href="/icono-180.png">
+<title>Maestro · Prompter</title>
+<style>
+  @font-face { font-family: Inter; src: url(/inter.woff2) format("woff2"); font-weight: 100 900; }
+  @font-face { font-family: JBMono; src: url(/jbmono.woff2) format("woff2"); font-weight: 100 900; }
+  :root { color-scheme: dark; --bg: #0b0a09; --card: #161514; --line: #272524; --acorde: #ff6a4d; --texto: #f2ede4; --gris: #8b857c; --tam: 30px; }
+  body.claro { --bg: #f6f3ee; --card: #fff; --line: #ddd8d0; --acorde: #c0352b; --texto: #141210; --gris: #6d665d; color-scheme: light; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--texto); font-family: Inter, -apple-system, "Segoe UI", Roboto, sans-serif; overscroll-behavior: none; }
+  body { display: flex; flex-direction: column; }
+  button, select { font: inherit; color: inherit; }
+
+  header { flex: none; display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: var(--card); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tit { min-width: 0; flex: 1 1 260px; }
+  .tit .eti { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; color: var(--gris); font-weight: 700; }
+  .tit .eti.vivo { color: #2ecc71; }
+  .tit h1 { margin: 2px 0 0; font-size: 22px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tit .meta { font-size: 13px; color: var(--gris); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .ctrls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .ctrls select, .ctrls button { background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; font-size: 14px; }
+  .ctrls button.on { background: var(--acorde); border-color: var(--acorde); color: #fff; }
+  #conn { width: 9px; height: 9px; border-radius: 50%; background: #e74c3c; flex: none; }
+  #conn.ok { background: #2ecc71; }
+  .prog { flex: none; height: 4px; background: var(--line); }
+  .prog > div { height: 100%; width: 0; background: var(--acorde); transition: width .5s linear; }
+
+  main { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; position: relative; scroll-behavior: auto; }
+  #hoja { max-width: 1100px; margin: 0 auto; padding: 24px 22px 60vh; font-size: var(--tam); line-height: 1.25; }
+  .nota { font-size: max(15px, calc(var(--tam) * .55)); color: var(--gris); border-left: 3px solid var(--acorde); padding: 4px 0 4px 12px; margin: 0 0 1em; white-space: pre-wrap; }
+  .sec { font-size: max(12px, calc(var(--tam) * .45)); letter-spacing: .18em; text-transform: uppercase; color: var(--acorde); font-weight: 800; margin: 1.2em 0 .35em; }
+  .l { margin: 0 0 .25em; white-space: pre-wrap; }
+  .l.vacia { height: .6em; }
+  .seg { display: inline-flex; flex-direction: column; vertical-align: bottom; }
+  .seg .a { color: var(--acorde); font-weight: 800; font-size: .72em; line-height: 1.1; min-height: 1.1em; padding-right: .35em; font-family: JBMono, ui-monospace, monospace; }
+  .seg .t { white-space: pre-wrap; }
+  body.sin-acordes .seg .a { display: none; }
+  .soloac .l { font-family: JBMono, ui-monospace, monospace; color: var(--acorde); font-weight: 800; word-spacing: .5em; }
+  .vacio { color: var(--gris); text-align: center; padding: 18vh 10px; font-size: 20px; line-height: 1.5; }
+  .vacio b { color: var(--texto); }
+  .pag { display: block; width: 100%; max-width: 1100px; margin: 0 auto 14px; background: #fff; border-radius: 4px; }
+  #partitura { padding: 12px 8px 50vh; }
+  @media (max-width: 600px) {
+    header { gap: 8px; padding-left: 10px; padding-right: 10px; }
+    .tit h1 { font-size: 19px; }
+    .ctrls { width: 100%; flex-wrap: nowrap; }
+    .ctrls select { flex: 1; min-width: 0; }
+    .ctrls button { padding: 7px 9px; }
+    #hoja { padding: 16px 14px 60vh; }
+  }
+  .aviso { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 8px 14px; font-size: 14px; color: var(--gris); opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .aviso.ver { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <span id="conn" title="Conexión con Maestro"></span>
+  <div class="tit">
+    <div class="eti" id="eti">Prompter</div>
+    <h1 id="titulo">Conectando…</h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <div class="ctrls">
+    <select id="vista" aria-label="Qué ver"></select>
+    <button id="avance" title="Avance automático o manual">Auto</button>
+    <button id="menos" aria-label="Letra más pequeña">A−</button>
+    <button id="mas" aria-label="Letra más grande">A+</button>
+    <button id="tema" aria-label="Fondo claro u oscuro" title="Fondo claro u oscuro"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:block"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg></button>
+    <button id="pantalla" aria-label="Pantalla completa" title="Pantalla completa"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:block"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+</header>
+<div class="prog"><div id="barra"></div></div>
+<main id="main"><div id="hoja"></div></main>
+<div class="aviso" id="aviso"></div>
+
+<script>
+// Prompter: letra con acordes o partitura de la canción que suena en Maestro.
+// Funciona sin internet: lo sirve Maestro desde este ordenador.
+const $ = (id) => document.getElementById(id);
+const AJ = JSON.parse(localStorage.getItem('prompter') || '{}');
+const ajustes = { vista: 'letra', auto: true, tam: 30, claro: false, ...AJ };
+const guardarAjustes = () => localStorage.setItem('prompter', JSON.stringify(ajustes));
+
+let st = {}, show = { items: [] }, datos = { canciones: {} }, showRev = null;
+let actualId = null, ultimaPos = { pos: 0, t: 0, sonando: false }, pausaAutoHasta = 0;
+
+// ---------- ChordPro ----------
+function parsear(txt) {
+  const out = [];
+  for (const l of String(txt || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const s = l.match(/^\{\s*(?:c|comment|ci|comment_italic)\s*:\s*(.*?)\s*\}\s*$/i);
+    if (s) { out.push({ sec: s[1] }); continue; }
+    if (/^\{\s*(soc|start_of_chorus)\s*\}\s*$/i.test(l)) { out.push({ sec: 'Estribillo' }); continue; }
+    if (/^\{.*\}\s*$/.test(l)) continue;
+    let texto = '', acordes = [], ult = 0, m; const re = /\[([^\]]*)\]/g;
+    while ((m = re.exec(l))) { texto += l.slice(ult, m.index); if (m[1].trim()) acordes.push({ pos: texto.length, a: m[1].trim() }); ult = m.index + m[0].length; }
+    texto += l.slice(ult);
+    out.push({ texto, acordes });
+  }
+  return out;
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function lineaHtml(l) {
+  if (!l.acordes.length) return l.texto.trim() ? `<div class="l">${esc(l.texto)}</div>` : '<div class="l vacia"></div>';
+  const cortes = [0, ...l.acordes.map((x) => x.pos)].filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b);
+  let h = '';
+  for (let i = 0; i < cortes.length; i++) {
+    const desde = cortes[i], hasta = cortes[i + 1] ?? l.texto.length;
+    const ac = l.acordes.filter((x) => x.pos === desde).map((x) => x.a).join(' ');
+    let t = l.texto.slice(desde, hasta);
+    if (!t && i === cortes.length - 1) t = ' ';
+    h += `<span class="seg"><span class="a">${esc(ac)}</span><span class="t">${esc(t)}</span></span>`;
+  }
+  return `<div class="l">${h}</div>`;
+}
+
+// ---------- Qué canción ----------
+function itemActual() {
+  const items = show.items || [];
+  if (st.itemId && st.status !== 'stopped') { const it = items.find((i) => i.id === st.itemId); if (it) return { it, vivo: true }; }
+  const k = st.nextIndex >= 0 ? st.nextIndex : items.findIndex((i) => i.type === 'song');
+  // Si lo siguiente es un bloque o silencio, se enseña la próxima canción
+  for (let j = Math.max(0, k); j < items.length; j++) if (items[j].type === 'song') return { it: items[j], vivo: false };
+  return null;
+}
+function fichaDe(it) {
+  const b = it && it.bsm;
+  const c = b && b.cancion_id && datos.canciones[b.cancion_id];
+  if (!c) return null;
+  const vs = Object.entries(c.versiones || {}).sort((a, b) => (a[1].orden || 0) - (b[1].orden || 0));
+  const v = (b.version_id && c.versiones[b.version_id]) || (vs[0] && vs[0][1]) || null;
+  return { c, v };
+}
+const mmss = (s) => { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
+function opcionesVista(f) {
+  const ops = [['letra', 'Letra y acordes'], ['soloLetra', 'Solo letra'], ['soloAcordes', 'Solo acordes']];
+  const insts = new Set();
+  for (const c of Object.values(datos.canciones)) for (const v of Object.values(c.versiones || {})) for (const p of v.partituras || []) insts.add(p.instrumento);
+  for (const i of [...insts].sort()) ops.push(['p:' + i, 'Partitura · ' + i]);
+  if (ajustes.vista.startsWith('p:') && !insts.has(ajustes.vista.slice(2))) ops.push([ajustes.vista, 'Partitura · ' + ajustes.vista.slice(2)]);
+  const sel = $('vista'); const actual = sel.value || ajustes.vista;
+  const html = ops.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  if (sel.innerHTML !== html) sel.innerHTML = html;
+  sel.value = ajustes.vista || actual;
+}
+
+function pintar(forzar) {
+  const a = itemActual();
+  const id = a ? a.it.id + '|' + a.vivo + '|' + ajustes.vista : 'nada';
+  const f = a && fichaDe(a.it);
+  opcionesVista(f);
+  // Cabecera
+  $('eti').textContent = !a ? 'Prompter' : a.vivo ? (st.status === 'paused' ? 'En pausa' : 'Sonando') : 'Siguiente';
+  $('eti').className = 'eti' + (a && a.vivo && st.status === 'playing' ? ' vivo' : '');
+  $('titulo').textContent = a ? (f ? f.c.titulo : a.it.title || 'Canción') : (show.items && show.items.length ? 'Fin del guion' : 'Sin guion');
+  const meta = [];
+  if (f && f.v) { if (f.v.tono) meta.push('Tono ' + f.v.tono); if (f.v.tempo) meta.push(f.v.tempo + ' BPM'); if (f.v.compas) meta.push(f.v.compas); }
+  if (a && a.vivo && st.duration) meta.push(mmss(st.position) + ' / ' + mmss(st.duration));
+  if (st.nextTitle && a && a.vivo) meta.push('Después: ' + st.nextTitle);
+  $('meta').textContent = meta.join('  ·  ');
+  $('barra').style.width = a && a.vivo && st.duration ? Math.min(100, 100 * st.position / st.duration) + '%' : '0';
+  if (id === actualId && !forzar) return;
+  const cambioCancion = !actualId || id.split('|')[0] !== actualId.split('|')[0];
+  actualId = id;
+
+  const hoja = $('hoja');
+  document.body.classList.toggle('sin-acordes', ajustes.vista === 'soloLetra');
+  if (!a) { hoja.innerHTML = '<div class="vacio">Esperando el guion de Maestro.</div>'; return; }
+  const notas = [a.it.note, f && f.c.notas].filter((x) => x && x.trim()).map((x) => `<div class="nota">${esc(x)}</div>`).join('');
+  if (ajustes.vista.startsWith('p:')) {
+    const inst = ajustes.vista.slice(2);
+    const p = f && f.v && (f.v.partituras || []).find((x) => x.instrumento === inst);
+    if (!p) { hoja.innerHTML = notas + `<div class="vacio">No hay partitura de <b>${esc(inst)}</b> para esta canción.<br>Súbela en BSM, en la ficha de la canción.</div>`; }
+    else if (p.paginas.some((x) => !x)) { hoja.innerHTML = notas + '<div class="vacio">La partitura se está descargando en Maestro…</div>'; }
+    else hoja.innerHTML = notas + `<div id="partitura">${p.paginas.map((u, i) => `<img class="pag" src="${u}" alt="Página ${i + 1}">`).join('')}</div>`;
+  } else if (!f) {
+    hoja.innerHTML = notas + `<div class="vacio"><b>${esc(a.it.title || 'Canción')}</b><br>Sin letra en Maestro.<br>Vincula Maestro con tu cuenta de BSM y escribe la letra en la canción.</div>`;
+  } else if (!f.c.letra.trim()) {
+    hoja.innerHTML = notas + '<div class="vacio">Esta canción no tiene letra en BSM todavía.</div>';
+  } else if (ajustes.vista === 'soloAcordes') {
+    let h = '<div class="soloac">';
+    for (const l of parsear(f.c.letra)) {
+      if (l.sec) h += `<div class="sec">${esc(l.sec)}</div>`;
+      else if (l.acordes.length) h += `<div class="l">${esc(l.acordes.map((x) => x.a).join('  '))}</div>`;
+    }
+    hoja.innerHTML = notas + h + '</div>';
+  } else {
+    hoja.innerHTML = notas + parsear(f.c.letra).map((l) => (l.sec ? `<div class="sec">${esc(l.sec)}</div>` : lineaHtml(l))).join('');
+  }
+  if (cambioCancion) $('main').scrollTop = 0;
+}
+
+// ---------- Avance ----------
+// Auto: la hoja baja al ritmo de la pista. Si tocas o desplazas, se para unos segundos.
+function bucle() {
+  requestAnimationFrame(bucle);
+  if (!ajustes.auto || Date.now() < pausaAutoHasta) return;
+  const a = itemActual(); if (!a || !a.vivo || !st.duration) return;
+  const m = $('main'), max = m.scrollHeight - m.clientHeight; if (max <= 0) return;
+  const pos = ultimaPos.pos + (ultimaPos.sonando ? (performance.now() - ultimaPos.t) / 1000 : 0);
+  // Margen al principio (intro) y al final (outro) para que el texto no vaya por detrás
+  const ini = Math.min(8, st.duration * 0.06), fin = Math.min(15, st.duration * 0.12);
+  const k = Math.max(0, Math.min(1, (pos - ini) / Math.max(1, st.duration - ini - fin)));
+  const obj = k * max;
+  m.scrollTop += (obj - m.scrollTop) * 0.08;
+}
+requestAnimationFrame(bucle);
+function pausarAuto() { if (ajustes.auto) { pausaAutoHasta = Date.now() + 6000; avisar('Avance automático en pausa unos segundos'); } }
+['wheel', 'touchstart'].forEach((ev) => $('main').addEventListener(ev, pausarAuto, { passive: true }));
+
+function paso(dir) {
+  const m = $('main');
+  const imgs = [...document.querySelectorAll('.pag')];
+  if (imgs.length) {
+    // En partituras, de página en página
+    const top = m.scrollTop + 2;
+    const destino = dir > 0 ? imgs.find((im) => im.offsetTop > top + 4) : [...imgs].reverse().find((im) => im.offsetTop < top - 4);
+    m.scrollTo({ top: destino ? destino.offsetTop - 8 : (dir > 0 ? m.scrollHeight : 0), behavior: 'smooth' });
+  } else m.scrollBy({ top: dir * m.clientHeight * 0.75, behavior: 'smooth' });
+  pausarAuto();
+}
+// Pedal Bluetooth o teclado: flechas, AvPág/RePág y espacio
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT') return;
+  if (['ArrowDown', 'ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); paso(1); }
+  if (['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); paso(-1); }
+});
+// Toque: mitad de abajo avanza, mitad de arriba retrocede (en manual)
+$('main').addEventListener('click', (e) => {
+  if (ajustes.auto) return;
+  const r = $('main').getBoundingClientRect();
+  paso(e.clientY > r.top + r.height / 2 ? 1 : -1);
+});
+
+let avisoT = null;
+function avisar(t) { const el = $('aviso'); el.textContent = t; el.classList.add('ver'); clearTimeout(avisoT); avisoT = setTimeout(() => el.classList.remove('ver'), 1800); }
+
+// ---------- Controles ----------
+function aplicarAjustes() {
+  document.documentElement.style.setProperty('--tam', ajustes.tam + 'px');
+  document.body.classList.toggle('claro', ajustes.claro);
+  $('avance').textContent = ajustes.auto ? 'Auto' : 'Manual';
+  $('avance').classList.toggle('on', ajustes.auto);
+  guardarAjustes();
+}
+$('vista').onchange = (e) => { ajustes.vista = e.target.value; aplicarAjustes(); pintar(true); };
+$('avance').onclick = () => { ajustes.auto = !ajustes.auto; pausaAutoHasta = 0; aplicarAjustes(); avisar(ajustes.auto ? 'Avance automático con la pista' : 'Avance manual: toca abajo o arriba, o usa el pedal'); };
+$('menos').onclick = () => { ajustes.tam = Math.max(16, ajustes.tam - 3); aplicarAjustes(); };
+$('mas').onclick = () => { ajustes.tam = Math.min(72, ajustes.tam + 3); aplicarAjustes(); };
+$('tema').onclick = () => { ajustes.claro = !ajustes.claro; aplicarAjustes(); };
+$('pantalla').onclick = () => { const d = document; if (!d.fullscreenElement) (d.documentElement.requestFullscreen || d.documentElement.webkitRequestFullscreen || (() => {})).call(d.documentElement); else d.exitFullscreen && d.exitFullscreen(); };
+aplicarAjustes();
+
+// ---------- Datos ----------
+async function cargarShow() { try { show = await (await fetch('/api/show', { cache: 'no-store' })).json() || { items: [] }; } catch {} pintar(true); }
+async function cargarDatos() { try { datos = await (await fetch('/api/prompter', { cache: 'no-store' })).json(); } catch {} pintar(true); }
+function conectar() {
+  const es = new EventSource('/events?role=control');
+  es.onopen = () => { $('conn').classList.add('ok'); cargarDatos(); cargarShow(); };
+  es.onerror = () => $('conn').classList.remove('ok');
+  es.addEventListener('state', (e) => {
+    const d = JSON.parse(e.data);
+    const antes = st.itemId;
+    st = { ...st, ...d };
+    ultimaPos = { pos: st.position || 0, t: performance.now(), sonando: st.status === 'playing' };
+    if (d.showVersion && d.showVersion !== showRev) { showRev = d.showVersion; cargarShow(); return; }
+    pintar(antes !== st.itemId);
+  });
+  es.addEventListener('prompter', () => cargarDatos());
+}
+conectar();
+// Mantener la pantalla encendida cuando el navegador lo permite
+async function despierto() { try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch {} }
+despierto(); document.addEventListener('visibilitychange', () => { if (!document.hidden) despierto(); });
+</script>
+</body>
+</html>

@@ -36,6 +36,17 @@ CUENTA AVI (BSM) — OPCIONAL
   parar. Sin internet, Maestro sigue con lo último y envía tus cambios al volver.
 - Sin cuenta, Maestro funciona igual que siempre.
 
+PROMPTER Y PARTITURAS
+- En la pestaña «Guion», «Prompter para la banda»: escanea el código con la tableta o
+  el móvil de cada músico (misma wifi). Muestra la letra con acordes de lo que suena
+  y, entre canciones, la siguiente.
+- Cada pantalla elige qué ver: letra y acordes, solo letra, solo acordes o la
+  partitura de su instrumento; tamaño de letra y fondo claro u oscuro.
+- Avance «Auto»: baja solo al ritmo de la pista. «Manual»: toca abajo o arriba de la
+  pantalla, o usa un pedal Bluetooth (flechas o AvPág/RePág).
+- Las letras y las partituras se escriben y se suben en BSM (ficha de la canción) y
+  se guardan en este ordenador: el Prompter funciona sin internet.
+
 VARIOS CONTROLES A LA VEZ
 - Puedes abrir el control en varios aparatos (tu tableta y el móvil del técnico, por ej.).
   Todos ven lo mismo en tiempo real y cualquiera puede disparar.

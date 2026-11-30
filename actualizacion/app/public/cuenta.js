@@ -196,7 +196,73 @@ function alParar() {
 }
 
 async function cargarCanciones() {
-  canciones = await rest('GET', 'canciones?select=id,titulo,artista,user_id,managed_artist_id,updated_at,canciones_versiones(id,nombre,orden,master,tempo,tono,duracion_segundos)&order=titulo') || [];
+  canciones = await rest('GET', 'canciones?select=id,titulo,artista,user_id,managed_artist_id,updated_at,letra,notas_directo,canciones_versiones(id,nombre,orden,master,tempo,tono,compas,duracion_segundos,partituras)&order=titulo') || [];
+  actualizarPrompter();
+}
+
+// ---------------------------------- Prompter ----------------------------------
+// Letras, acordes y partituras de las canciones de BSM, guardados en este ordenador
+// para que el Prompter funcione sin internet en el escenario.
+let P = { canciones: {} };
+let PFILE = null, PDIR = null;
+const nombreLocal = (ruta) => String(ruta).replace(/[^A-Za-z0-9._-]+/g, '_');
+function actualizarPrompter() {
+  const out = {};
+  for (const c of canciones) {
+    const versiones = {};
+    for (const v of c.canciones_versiones || []) {
+      versiones[v.id] = { nombre: v.nombre, orden: v.orden, tono: v.tono || null, tempo: v.tempo || null, compas: v.compas || null, duracion: v.duracion_segundos || null,
+        partituras: (Array.isArray(v.partituras) ? v.partituras : []).map((x) => ({ id: x.id, instrumento: x.instrumento || 'General', paginas: (x.paginas || []).map(nombreLocal), rutas: x.paginas || [] })) };
+    }
+    out[c.id] = { titulo: c.titulo, artista: c.artista || '', letra: c.letra || '', notas: c.notas_directo || '', versiones };
+  }
+  P = { canciones: out, actualizado: new Date().toISOString() };
+  try { fs.writeFileSync(PFILE, JSON.stringify(P)); } catch (e) { H && H.log('prompter: guardar', e); }
+  descargarPartituras().catch((e) => H && H.log('prompter: partituras', e));
+  if (H && H.prompterChanged) H.prompterChanged();
+}
+let descargando = false;
+async function descargarPartituras() {
+  if (descargando || !C.session) return;
+  descargando = true;
+  try {
+    fs.mkdirSync(PDIR, { recursive: true });
+    const usadas = new Set();
+    for (const c of Object.values(P.canciones)) for (const v of Object.values(c.versiones)) for (const x of v.partituras) {
+      for (const [i, ruta] of x.rutas.entries()) {
+        const local = x.paginas[i]; usadas.add(local);
+        const dest = path.join(PDIR, local);
+        if (fs.existsSync(dest)) continue;
+        if (C.session.expires_at * 1000 < Date.now() + 60e3) await renovar();
+        const r = await fetch(SB_URL + '/storage/v1/object/authenticated/partituras/' + ruta.split('/').map(encodeURIComponent).join('/'),
+          { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + C.session.access_token } });
+        if (!r.ok) { H.log('prompter: descargar ' + ruta, new Error('HTTP ' + r.status)); continue; }
+        const tmp = dest + '.tmp';
+        fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()));
+        fs.renameSync(tmp, dest);
+      }
+    }
+    // Lo que ya no está en BSM se borra de este ordenador
+    for (const f of fs.readdirSync(PDIR)) if (!usadas.has(f)) { try { fs.unlinkSync(path.join(PDIR, f)); } catch {} }
+  } finally { descargando = false; }
+  if (H && H.prompterChanged) H.prompterChanged();
+}
+function prompterDatos() {
+  const tiene = (n) => { try { return fs.existsSync(path.join(PDIR, n)); } catch { return false; } };
+  const canc = {};
+  for (const [id, c] of Object.entries(P.canciones)) {
+    const versiones = {};
+    for (const [vid, v] of Object.entries(c.versiones)) {
+      versiones[vid] = { ...v, partituras: v.partituras.map((x) => ({ id: x.id, instrumento: x.instrumento, paginas: x.paginas.map((n) => (tiene(n) ? '/partitura/' + n : null)) })) };
+    }
+    canc[id] = { ...c, versiones };
+  }
+  return { canciones: canc, actualizado: P.actualizado || null, vinculado: !!C.session };
+}
+function rutaPartitura(nombre) {
+  if (!PDIR || !/^[A-Za-z0-9._-]+$/.test(nombre)) return null;
+  const f = path.join(PDIR, nombre);
+  return fs.existsSync(f) ? f : null;
 }
 async function sincronizarTodo() {
   if (!C.session) return;
@@ -339,6 +405,9 @@ async function alCambio(d) {
 function init(helpers) {
   H = helpers;
   FILE = path.join(H.dataDir, 'maestro-cuenta.json');
+  PFILE = path.join(H.dataDir, 'maestro-prompter.json');
+  PDIR = path.join(H.dataDir, 'partituras');
+  try { P = JSON.parse(fs.readFileSync(PFILE, 'utf8')) || P; } catch {}
   try { C = { ...C, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch {}
   if (!C.deviceId) { C.deviceId = crypto.randomBytes(8).toString('hex'); guardar(); }
   if (C.session) { programarRenovacion(); setTimeout(() => sincronizarTodo().then(abrirWs), 1500); }
@@ -346,5 +415,5 @@ function init(helpers) {
   setInterval(() => { if (C.session && (!estado.tiempoReal || Object.keys(C.pendientes).length)) sincronizarTodo().then(() => { if (!estado.tiempoReal) abrirWs(); }); }, 60e3).unref();
 }
 
-module.exports = { init, publico, conPassword, conCodigo, cancelarCodigo, desvincular, sincronizarTodo, alGuardarLocal, alParar, subirShow,
+module.exports = { init, publico, conPassword, conCodigo, cancelarCodigo, desvincular, sincronizarTodo, alGuardarLocal, alParar, subirShow, prompterDatos, rutaPartitura,
   _test: { aItems, aGuion, firma, normTit, setCanciones: (x) => { canciones = x; }, C: () => C } };

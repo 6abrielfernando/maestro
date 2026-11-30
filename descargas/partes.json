@@ -1,11 +1,11 @@
 {
  "Maestro-Windows.zip": {
-  "version": "1.9.1",
-  "size": 148069015,
-  "sha256": "6ea55be8915e5d306b697a04d311bfe7d5553cd9193833a7d8335a356f6a3a43",
+  "version": "1.10.0",
+  "size": 148077691,
+  "sha256": "7bcd8221c5818419ba77decb0901e96eb9ffef32a5184db3b7ec07311927c389",
   "parts": [
-   "Maestro-Windows-1.9.1.zip.parte0",
-   "Maestro-Windows-1.9.1.zip.parte1"
+   "Maestro-Windows-1.10.0.zip.parte0",
+   "Maestro-Windows-1.10.0.zip.parte1"
   ]
  }
 }
