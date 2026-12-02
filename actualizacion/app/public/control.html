@@ -481,6 +481,18 @@
         </div>
       </div>
     </div>
+    <div class="card" id="ensayoCard">
+      <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap;gap:12px">
+        <div style="min-width:0">
+          <div style="font-weight:700">Ensayo: pistas en los auriculares</div>
+          <div class="muted" style="margin-top:2px">Cada músico oye en su móvil las pistas de la canción que suena, a la vez que Maestro y con su propia mezcla. El director puede hablarles por micrófono. Escanea el código o abre <b id="ensayoUrl" style="color:#ddd">—</b></div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;flex:none">
+          <span id="ensayoQr" style="display:none;background:#fff;padding:6px;border-radius:8px;line-height:0"></span>
+          <a class="btn" href="/ensayo/" target="_blank" rel="noopener" style="text-decoration:none">Abrir</a>
+        </div>
+      </div>
+    </div>
     <div class="card" id="cuentaCard" style="display:none">
       <div class="row" style="justify-content:space-between;align-items:center;flex-wrap:nowrap">
         <div style="min-width:0">
@@ -1174,11 +1186,10 @@ function onState(s) {
 }
 
 function pintarPrompter(info) {
-  const base = (info.urls || []).find((u) => /\d+\.\d+\.\d+\.\d+/.test(u)) || (info.urls || [])[0] || location.origin;
-  const url = base.replace(/\/$/, '') + '/prompter';
-  $('prompterUrl').textContent = url.replace(/^https?:\/\//, '');
-  const box = $('prompterQr');
-  const pinta = () => { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 2, margin: 0 }); box.style.display = 'inline-block'; } catch { box.style.display = 'none'; } };
+  const base = ((info.urls || []).find((u) => /\d+\.\d+\.\d+\.\d+/.test(u)) || (info.urls || [])[0] || location.origin).replace(/\/$/, '');
+  const pares = [[base + '/prompter', 'prompterUrl', 'prompterQr'], [base + '/ensayo/', 'ensayoUrl', 'ensayoQr']];
+  for (const [url, t] of pares) $(t).textContent = url.replace(/^https?:\/\//, '');
+  const pinta = () => { for (const [url, , b] of pares) { const box = $(b); try { const q = qrcode(0, 'M'); q.addData(url); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 2, margin: 0 }); box.style.display = 'inline-block'; } catch { box.style.display = 'none'; } } };
   if (window.qrcode) return pinta();
   const sc = document.createElement('script'); sc.src = '/qrcode.js'; sc.onload = pinta; document.head.appendChild(sc);
 }

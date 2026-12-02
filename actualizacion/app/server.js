@@ -166,6 +166,39 @@ function pipeSafe(stream, res) {
   stream.pipe(res);
 }
 
+// ====================== Sala de Ensayo (red local) ======================
+// Los aparatos de los músicos se apuntan aquí; los mensajes (mando del director, señales de voz)
+// se reenvían a los demás. Sin internet.
+const sala = new Map(); // id -> { res, meta }
+function limpiarMeta(m) {
+  const t = (x, n) => String(x == null ? '' : x).slice(0, n);
+  return { id: t(m.id, 40), nombre: t(m.nombre, 40), inst: t(m.inst, 40), rol: m.rol === 'director' ? 'director' : 'musico', listo: !!m.listo, cancion: m.cancion ? t(m.cancion, 60) : null };
+}
+function salaMiembros() {
+  const l = [...sala.values()].map((x) => x.meta);
+  const msg = `event: miembros\ndata: ${JSON.stringify(l)}\n\n`;
+  for (const x of sala.values()) x.res.write(msg);
+}
+function salaEventos(req, res, url) {
+  const id = String(url.searchParams.get('id') || '').slice(0, 40);
+  if (!id) { res.writeHead(400); return res.end(); }
+  let meta = {}; try { meta = JSON.parse(url.searchParams.get('meta') || '{}'); } catch {}
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+  res.write('retry: 1000\n\n');
+  const viejo = sala.get(id); if (viejo) { try { viejo.res.end(); } catch {} }
+  const yo = { res, meta: { ...limpiarMeta(meta), id } };
+  sala.set(id, yo);
+  salaMiembros();
+  const latido = setInterval(() => { try { res.write(': latido\n\n'); } catch {} }, 20000);
+  req.on('close', () => { clearInterval(latido); if (sala.get(id) === yo) { sala.delete(id); salaMiembros(); } });
+}
+function salaEnviar(de, para, m) {
+  if (!m || typeof m !== 'object') return;
+  const msg = `event: m\ndata: ${JSON.stringify({ de, m })}\n\n`;
+  if (para) { const x = sala.get(para); if (x) x.res.write(msg); return; }
+  for (const [id, x] of sala) if (id !== de) x.res.write(msg);
+}
+
 const server = http.createServer((req, res) => {
   handler(req, res).catch((e) => {
     logError('petición ' + req.url, e);
@@ -245,13 +278,35 @@ async function handler(req, res) {
 
   if (p === '/api/state' && req.method === 'POST') {
     const body = await readBody(req);
-    state = { ...state, ...body };
+    // `at`: hora de este ordenador a la que corresponde `position` (Ensayo sincroniza con ella)
+    state = { ...state, ...body, at: Date.now() };
     broadcastState();
     if (state.status === 'stopped') cuenta.alParar();
     return json(res, 200, { ok: true });
   }
 
   if (p.startsWith('/audio/')) return serveAudio(req, res, p.slice(7));
+
+  // ====================== Ensayo (red local) ======================
+  // La app Ensayo se sirve desde aquí para usarla sin internet, siguiendo a Maestro.
+  if (p === '/ensayo' || p === '/ensayo/' || p === '/ensayo/index.html') return serveFile(res, path.join(PUBLIC_DIR, 'ensayo.html'));
+  if (/^\/ensayo\/[A-Za-z0-9._-]+$/.test(p)) {
+    const f = path.join(PUBLIC_DIR, 'ensayo-' + p.slice(8));
+    return serveFile(res, fs.existsSync(f) ? f : path.join(PUBLIC_DIR, p.slice(8)));
+  }
+  if (p === '/api/ensayo/hora') return json(res, 200, { t: Date.now() });
+  if (p === '/api/sala/eventos') return salaEventos(req, res, url);
+  if (p === '/api/sala/enviar' && req.method === 'POST') {
+    const b = await readBody(req);
+    salaEnviar(String(b.de || ''), b.para ? String(b.para) : null, b.m);
+    return json(res, 200, { ok: true });
+  }
+  if (p === '/api/sala/meta' && req.method === 'POST') {
+    const b = await readBody(req);
+    const m = sala.get(String(b.id || ''));
+    if (m && b.meta && typeof b.meta === 'object') { m.meta = { ...limpiarMeta(b.meta), id: m.meta.id }; salaMiembros(); }
+    return json(res, 200, { ok: !!m });
+  }
 
   // ----- Actualizaciones: solo desde este mismo ordenador -----
   if (p === '/api/update' && req.method === 'GET') {
