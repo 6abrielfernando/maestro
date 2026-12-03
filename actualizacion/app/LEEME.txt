@@ -47,6 +47,19 @@ PROMPTER Y PARTITURAS
 - Las letras y las partituras se escriben y se suben en BSM (ficha de la canción) y
   se guardan en este ordenador: el Prompter funciona sin internet.
 
+ENSAYO: PISTAS EN LOS AURICULARES (in-ears)
+- En la pestaña «Guion», «Ensayo»: cada músico escanea el código (misma wifi) y entra
+  con su nombre. Cuando Maestro lanza una canción de BSM, en su móvil suenan las pistas
+  por instrumento de esa canción, a la vez que Maestro. Cada uno hace su mezcla
+  (subir su instrumento, silenciarlo, clic...).
+- Las pistas se buscan en las carpetas vinculadas a Maestro por su nombre de archivo
+  (el mismo que tienen en BSM). Sin internet.
+- Director: entra como director para hablar a la banda por micrófono (a todos o a uno)
+  manteniendo pulsado el botón. Para usar el micrófono, el director abre Ensayo en este
+  mismo ordenador (http://localhost:8080/ensayo/). Si elige «Play: yo», maneja él la
+  canción (play, saltos, velocidad, tono, bucle) en vez de Maestro.
+- Auriculares Bluetooth: en los ajustes de la sala, «Retraso de mis auriculares».
+
 VARIOS CONTROLES A LA VEZ
 - Puedes abrir el control en varios aparatos (tu tableta y el móvil del técnico, por ej.).
   Todos ven lo mismo en tiempo real y cualquiera puede disparar.

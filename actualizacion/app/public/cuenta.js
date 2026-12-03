@@ -196,7 +196,7 @@ function alParar() {
 }
 
 async function cargarCanciones() {
-  canciones = await rest('GET', 'canciones?select=id,titulo,artista,user_id,managed_artist_id,updated_at,letra,notas_directo,canciones_versiones(id,nombre,orden,master,tempo,tono,compas,duracion_segundos,partituras)&order=titulo') || [];
+  canciones = await rest('GET', 'canciones?select=id,titulo,artista,user_id,managed_artist_id,updated_at,letra,notas_directo,canciones_versiones(id,nombre,orden,master,tempo,tono,compas,duracion_segundos,partituras,pistas)&order=titulo') || [];
   actualizarPrompter();
 }
 
@@ -212,6 +212,8 @@ function actualizarPrompter() {
     const versiones = {};
     for (const v of c.canciones_versiones || []) {
       versiones[v.id] = { nombre: v.nombre, orden: v.orden, tono: v.tono || null, tempo: v.tempo || null, compas: v.compas || null, duracion: v.duracion_segundos || null,
+        // Pistas por instrumento (para Ensayo): solo el nombre; el audio está en las carpetas de este ordenador
+        pistas: (Array.isArray(v.pistas) ? v.pistas : []).filter((x) => x && x.archivo).map((x) => ({ instrumento: x.instrumento || '', archivo: path.basename(String(x.archivo)) })),
         partituras: (Array.isArray(v.partituras) ? v.partituras : []).map((x) => ({ id: x.id, instrumento: x.instrumento || 'General', paginas: (x.paginas || []).map(nombreLocal), rutas: x.paginas || [] })) };
     }
     out[c.id] = { titulo: c.titulo, artista: c.artista || '', letra: c.letra || '', notas: c.notas_directo || '', versiones };
