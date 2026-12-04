@@ -104,7 +104,8 @@
   .tk.ancho{flex:1}
   .tk.on{background:var(--morado);border-color:var(--morado)}
   .tk:active{transform:scale(.97)}
-  .entradaTeclado{position:absolute;opacity:0;width:1px;height:1px;left:-100px;top:0}
+  .escribir{display:flex;gap:8px;align-items:stretch}
+  .escribir textarea{flex:1;min-width:0;background:#101015;border:1px solid var(--morado);border-radius:14px;color:var(--texto);padding:10px 12px;font:inherit;font-size:17px;resize:none}
   .sens{display:flex;align-items:center;gap:6px;color:var(--apagado);font-size:12px}
   .sens input{width:110px}
 
@@ -204,7 +205,7 @@
     <label class="sens">Velocidad <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
     <button class="tk x" id="cerrarTrack">Cerrar</button>
   </div>
-  <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: ↑ Mission Control · ↓ ventanas de la app · ←→ cambiar de escritorio · toque: consultar<br>Cuatro dedos: ←→ cambiar de app · juntar: Launchpad · separar: escritorio</div>
+  <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · pellizcar: zoom · toque con dos: clic derecho<br>Tres o cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app<br>Cuatro dedos: juntar: Launchpad · separar: ver el escritorio · toque con tres: consultar</div>
   <div class="fila">
     <button class="tk ancho" data-clic="l">Clic</button>
     <button class="tk ancho" data-clic="r">Clic derecho</button>
@@ -215,7 +216,10 @@
     <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-k="Backspace">⌫</button><button class="tk" data-k="Return">↵</button>
     <button class="tk" data-k="Left">←</button><button class="tk" data-k="Up">↑</button><button class="tk" data-k="Down">↓</button><button class="tk" data-k="Right">→</button>
   </div>
-  <input class="entradaTeclado" id="entrada" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter">
+  <div class="escribir" id="escribir" hidden>
+    <textarea id="entrada" rows="2" placeholder="Escribe: se copia en el ordenador mientras escribes (con el corrector del teclado)" enterkeyhint="enter"></textarea>
+    <button class="tk" id="limpiar" title="Empezar una línea nueva sin borrar nada en el ordenador">Nueva</button>
+  </div>
 </div>
 
 <div class="emparejar" id="emparejar" hidden>
@@ -443,12 +447,9 @@ function gestoVarios(n) {
   if (esc > 1.5 && n >= 4) return G(M ? 'F11' : 'Command+D', 'Escritorio');
   if (Math.hypot(dx, dy) < 30) { if (n === 3 && performance.now() - inicio < 300) G(M ? 'Control+Command+D' : 'Command+H', M ? 'Consultar' : 'Dictado'); return; }
   const horiz = Math.abs(dx) > Math.abs(dy);
-  if (n === 3) {
-    if (!horiz) return dy < 0 ? G(M ? 'Control+Up' : 'Command+Tab', M ? 'Mission Control' : 'Vista de tareas') : G(M ? 'Control+Down' : 'Command+D', M ? 'Ventanas de la app' : 'Escritorio');
-    return dx < 0 ? G(M ? 'Control+Right' : 'Control+Command+Right', 'Escritorio siguiente') : G(M ? 'Control+Left' : 'Control+Command+Left', 'Escritorio anterior');
-  }
-  if (horiz) return dx < 0 ? G(M ? 'Command+Tab' : 'Alt+Tab', 'Cambiar de app') : G(M ? 'Command+Shift+Tab' : 'Alt+Shift+Tab', 'App anterior');
-  return dy < 0 ? G(M ? 'Control+Up' : 'Command+Tab', 'Mission Control') : G(M ? 'F11' : 'Command+D', 'Escritorio');
+  // 3 o 4 dedos: ←→ cambiar de escritorio, ↑ Mission Control, ↓ ventanas de la app (como el trackpad del Mac)
+  if (horiz) return dx < 0 ? G(M ? 'Control+Right' : 'Control+Command+Right', 'Escritorio siguiente →') : G(M ? 'Control+Left' : 'Control+Command+Left', '← Escritorio anterior');
+  return dy < 0 ? G(M ? 'Control+Up' : 'Command+Tab', M ? 'Mission Control' : 'Vista de tareas') : G(M ? 'Control+Down' : 'Command+D', M ? 'Ventanas de la app' : 'Escritorio');
 }
 function finDedo(e) {
   const d = dedos.get(e.pointerId); if (!d) return;
@@ -477,23 +478,51 @@ function atajo(tecla) {
 }
 document.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => atajo(b.dataset.k));
 
-// Teclado del iPad/iPhone
+// Teclado del iPad/iPhone: lo que escribes en la caja se replica en el ordenador mientras escribes,
+// incluidas las correcciones del corrector (se borra lo que cambió y se escribe lo nuevo)
 const ent = $('entrada');
-$('bTeclado').onclick = () => { ent.focus(); };
+let enviado = '';
+$('bTeclado').onclick = () => { const e = $('escribir'); e.hidden = !e.hidden; if (!e.hidden) { ent.value = ''; enviado = ''; ent.focus(); } };
+$('limpiar').onclick = () => { ent.value = ''; enviado = ''; ent.focus(); };
+function sincronizar() {
+  const v = ent.value;
+  if (v.includes('\n')) { // Intro: se manda y se empieza otra línea
+    const antes = v.slice(0, v.indexOf('\n'));
+    replicar(antes); atajo('Return'); ent.value = ''; enviado = ''; return;
+  }
+  replicar(v);
+}
+function replicar(v) {
+  let i = 0; const n = Math.min(v.length, enviado.length);
+  while (i < n && v[i] === enviado[i]) i++;
+  const borrar = [...enviado.slice(i)].length, nuevo = v.slice(i);
+  if (borrar) tx({ t: 'd', n: borrar });
+  if (nuevo) tx({ t: 'k', s: nuevo });
+  enviado = v;
+}
 ent.addEventListener('beforeinput', (e) => {
-  e.preventDefault();
-  if (e.inputType === 'insertText' || e.inputType === 'insertReplacementText' || e.inputType === 'insertFromPaste') {
-    const s = e.data ?? e.dataTransfer?.getData('text') ?? '';
-    if (!s) return;
-    if (mods.size && s.length === 1) atajo(s.toLowerCase());
-    else tx({ t: 'k', s });
-  } else if (e.inputType === 'deleteContentBackward') atajo('Backspace');
-  else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') atajo('Return');
+  // Con ⌘ ⌥ ⌃ activos, la letra es un atajo y no se escribe
+  if (mods.size && e.inputType === 'insertText' && e.data && e.data.length === 1) { e.preventDefault(); atajo(e.data.toLowerCase()); return; }
+  // Borrar con la caja vacía: borra en el ordenador (también si lo mantienes pulsado)
+  if (e.inputType === 'deleteContentBackward' && !ent.value) { e.preventDefault(); tx({ t: 'd', n: 1 }); }
 });
+ent.addEventListener('input', sincronizar);
 ent.addEventListener('keydown', (e) => {
-  const esp = { Enter: 'Return', Backspace: 'Backspace', Tab: 'Tab', Escape: 'Escape', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' }[e.key];
+  const esp = { Tab: 'Tab', Escape: 'Escape', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' }[e.key];
   if (esp) { e.preventDefault(); atajo(esp); }
+  if (e.key === 'Backspace' && !ent.value) { e.preventDefault(); tx({ t: 'd', n: 1 }); }
 });
+
+// ⌫ de la fila de teclas: mantener pulsado sigue borrando
+const bBorrar = document.querySelector('[data-k=Backspace]');
+bBorrar.removeAttribute('data-k'); bBorrar.onclick = null;
+let tRep = null, tIni = null;
+const pararBorrar = () => { clearTimeout(tIni); clearInterval(tRep); };
+bBorrar.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); tx({ t: 'd', n: 1 });
+  tIni = setTimeout(() => { tRep = setInterval(() => tx({ t: 'd', n: 1 }), 70); }, 420);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => bBorrar.addEventListener(ev, pararBorrar));
 
 // ---------- arranque ----------
 const c = new URLSearchParams(location.search).get('c');

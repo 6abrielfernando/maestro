@@ -64,7 +64,10 @@ function macEventos({ mods, tecla }, abajo) {
   const cod = MAC_COD[tecla] ?? (tecla.length === 1 ? MAC_COD[tecla] : undefined);
   if (cod === undefined) throw new Error(`No conozco la tecla «${tecla}».`);
   const ms = mods.map((m) => MAC_MOD[m]).filter(Boolean);
-  const banderas = ms.reduce((s, [, f]) => s | f, 0);
+  // Flechas y teclas F llevan además las banderas Fn/teclado numérico: sin ellas macOS no reconoce
+  // atajos de sistema como Control+← (cambiar de escritorio) o F11 (mostrar escritorio)
+  const extra = (cod >= 123 && cod <= 126) ? 0x800000 | 0x200000 : [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 115, 119, 116, 121, 117].includes(cod) ? 0x800000 : 0;
+  const banderas = ms.reduce((s, [, f]) => s | f, 0) | extra;
   if (abajo) {
     const ev = []; let f = 0;
     for (const [c, b] of ms) { f |= b; ev.push(`${c}:1:${f}`); }
