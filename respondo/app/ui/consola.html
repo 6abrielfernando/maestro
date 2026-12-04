@@ -100,6 +100,7 @@
   .superficie.gesto::after{content:attr(data-aviso);position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(139,92,246,.9);color:#fff;font-weight:800;font-size:20px;padding:12px 20px;border-radius:14px}
   .superficie.arrastra{border-color:var(--morado);background:rgba(139,92,246,.12)}
   .fila{display:flex;gap:8px;flex-wrap:wrap}
+  .fila .tk.ancha{flex:0 0 auto;min-width:120px;padding:0 18px}
   .tk{border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:12px;min-width:48px;height:46px;padding:0 12px;font:600 15px/1 inherit;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:manipulation}
   .tk.ancho{flex:1}
   .tk.on{background:var(--morado);border-color:var(--morado)}
@@ -232,7 +233,7 @@
   </div>
   <div class="fila">
     <button class="tk" data-mod="Command" id="mCmd">⌘</button><button class="tk" data-mod="Alt" id="mAlt">⌥</button><button class="tk" data-mod="Control" id="mCtrl">⌃</button><button class="tk" data-mod="Shift">⇧</button>
-    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-k="Backspace">⌫</button><button class="tk" data-k="Return">↵</button><button class="tk" data-txt="?">?</button>
+    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-k="Backspace">⌫</button><button class="tk" data-txt="?">?</button><button class="tk ancha" data-txt=" ">Espacio</button><button class="tk ancha" data-k="Return">↵ Intro</button>
     <button class="tk" data-k="Left">←</button><button class="tk" data-k="Up">↑</button><button class="tk" data-k="Down">↓</button><button class="tk" data-k="Right">→</button>
   </div>
   <div class="escribir" id="escribir" hidden>
