@@ -438,6 +438,30 @@ const sup = $('superficie');
 const dedos = new Map(); // id → { x, y, x0, y0 } (posición actual y de inicio)
 const levantados = new Map();
 let tres = false;
+// Inercia del desplazamiento con dos dedos (como en el trackpad del Mac): al soltar, sigue y frena poco a poco
+let muestras = [], inercia = 0;
+function pararInercia() { cancelAnimationFrame(inercia); inercia = 0; }
+function lanzarInercia() {
+  const ahora = performance.now(), ult = muestras.length ? muestras[muestras.length - 1].t : 0;
+  // Si los dedos se quedaron quietos antes de levantarse, no hay inercia
+  if (!ult || ahora - ult > 150) { muestras = []; return; }
+  const rec = muestras.filter((m) => ult - m.t < 100);
+  muestras = [];
+  if (rec.length < 2) return;
+  const dur = Math.max(16, ult - rec[0].t);
+  let vx = rec.reduce((s, m) => s + m.x, 0) / dur, vy = rec.reduce((s, m) => s + m.y, 0) / dur; // px por ms
+  if (Math.hypot(vx, vy) < 0.25) return;
+  let antes = ahora, restoX = 0, restoY = 0;
+  const paso = (t) => {
+    const dt = Math.min(40, t - antes); antes = t;
+    const f = Math.pow(0.955, dt / 16.7); vx *= f; vy *= f;
+    restoX += vx * dt; restoY += vy * dt;
+    const x = Math.trunc(restoX), y = Math.trunc(restoY);
+    if (x || y) { tx({ t: 'w', x, y }); restoX -= x; restoY -= y; }
+    inercia = Math.hypot(vx, vy) > 0.03 ? requestAnimationFrame(paso) : 0;
+  };
+  inercia = requestAnimationFrame(paso);
+}
 let inicio = 0, movido = 0, maxDedos = 0, arrastrando = false, tMantener = null, modo2 = null, distRef = 0, zoomAcum = 0;
 function soltarArrastre() { if (arrastrando) { tx({ t: 'b', b: 'l', d: 0 }); arrastrando = false; sup.classList.remove('arrastra'); } }
 const todos = () => [...dedos.values(), ...levantados.values()];
@@ -448,6 +472,7 @@ function aviso(t) { sup.dataset.aviso = t; sup.classList.add('gesto'); clearTime
 
 sup.addEventListener('pointerdown', (e) => {
   e.preventDefault(); try { sup.setPointerCapture(e.pointerId); } catch {}
+  pararInercia(); // tocar la superficie frena el desplazamiento, como en el Mac
   if (dedos.size === 0) { levantados.clear(); inicio = performance.now(); movido = 0; maxDedos = 0; modo2 = null; zoomAcum = 0; }
   dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
   maxDedos = Math.max(maxDedos, dedos.size);
@@ -479,7 +504,7 @@ sup.addEventListener('pointermove', (e) => {
     if (modo2 === 'zoom') {
       zoomAcum += dd - distRef; distRef = dd;
       while (Math.abs(zoomAcum) > 60) { const mas = zoomAcum > 0; tx({ t: 'a', k: (sistemaMac ? 'Command+' : 'Control+') + (mas ? '=' : '-') }); zoomAcum -= mas ? 60 : -60; aviso(mas ? 'Acercar' : 'Alejar'); }
-    } else if (modo2 === 'rueda') tx({ t: 'w', y: dy * 1.2, x: dx * 1.2 });
+    } else if (modo2 === 'rueda') { tx({ t: 'w', y: dy * 1.2, x: dx * 1.2 }); muestras.push({ t: performance.now(), x: dx * 1.2, y: dy * 1.2 }); }
   } else if (dedos.size === 1 && maxDedos === 1) {
     const v = Math.hypot(dx, dy);
     const acel = sens * (1 + Math.min(v, 40) / 14); // más rápido si mueves rápido
@@ -510,9 +535,10 @@ function finDedo(e) {
   const corto = performance.now() - inicio < 260 && movido < 12;
   if (arrastrando) { soltarArrastre(); tres = false; }
   else if (maxDedos >= 4) gestoVarios(maxDedos);
+  else if (modo2 === 'rueda') lanzarInercia();
   else if (corto && maxDedos === 2) tx({ t: 'c', b: 'r' });
   else if (corto) tx({ t: 'c', b: 'l' });
-  maxDedos = 0; modo2 = null;
+  maxDedos = 0; modo2 = null; muestras = [];
 }
 sup.addEventListener('pointerup', finDedo);
 sup.addEventListener('pointercancel', finDedo);
