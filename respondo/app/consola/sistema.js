@@ -52,6 +52,19 @@ async function appsAbiertas() {
   return [];
 }
 
+let cacheNav = null;
+async function navegadorPredeterminado() {
+  if (cacheNav) return cacheNav;
+  try {
+    if (MAC) cacheNav = path.basename(await ejecutar('osascript', ['-l', 'JavaScript', '-e', "ObjC.import('AppKit'); $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString('https://www.google.com')).path.js"]), '.app');
+    else if (WIN) {
+      const id = await ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice').ProgId");
+      cacheNav = /chrome/i.test(id) ? 'Google Chrome' : /firefox/i.test(id) ? 'Firefox' : /edge|msedge/i.test(id) ? 'Microsoft Edge' : /brave/i.test(id) ? 'Brave' : /opera/i.test(id) ? 'Opera' : id;
+    }
+  } catch { cacheNav = ''; }
+  return cacheNav;
+}
+
 let cacheAtajos = null;
 async function atajosApple() {
   if (!MAC) return [];
@@ -120,7 +133,7 @@ async function escribir(texto, clipboard) {
 async function atajoApple(nombre) { if (MAC) return ejecutar('shortcuts', ['run', nombre], { timeout: 60000 }); }
 
 module.exports = {
-  appsInstaladas, appAlFrente, appsAbiertas, atajosApple,
+  appsInstaladas, appAlFrente, appsAbiertas, atajosApple, navegadorPredeterminado,
   abrirApp, cerrarApp, ocultarApp, activarApp, ventana, volumen, buscarArchivos, escribir, atajoApple,
   abrirRuta: (p) => shell.openPath(p), abrirUrl: (u) => shell.openExternal(u),
 };

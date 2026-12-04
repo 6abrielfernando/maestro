@@ -23,7 +23,7 @@ function iniciar(d) {
   let alFrente = '';
 
   // ---------------- escuchar con Handy (texto para órdenes, ideas e instrucciones) ----------------
-  let vEscucha = null, textoEscucha = '', ultimoCambio = 0, appPrevia = '';
+  let vEscucha = null, textoEscucha = '', ultimoCambio = 0, appPrevia = '', portaAntes = '';
   ipcMain.on('escucha:texto', (_e, t) => { textoEscucha = String(t || ''); ultimoCambio = Date.now(); });
   function ventanaEscucha() {
     if (vEscucha && !vEscucha.isDestroyed()) return vEscucha;
@@ -31,8 +31,7 @@ function iniciar(d) {
       width: 520, height: 130, frame: false, transparent: true, resizable: false, skipTaskbar: true,
       alwaysOnTop: true, show: false, hasShadow: false, webPreferences: { preload: d.preload },
     });
-    vEscucha.setAlwaysOnTop(true, 'screen-saver');
-    if (MAC) vEscucha.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    vEscucha.setAlwaysOnTop(true, 'pop-up-menu');
     vEscucha.loadFile(path.join(d.ui, 'escucha.html'));
     return vEscucha;
   }
@@ -41,11 +40,13 @@ function iniciar(d) {
     const v = ventanaEscucha();
     const dsp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     v.setPosition(Math.round(dsp.x + (dsp.width - 520) / 2), dsp.y + 40);
-    textoEscucha = ''; ultimoCambio = 0;
+    textoEscucha = ''; ultimoCambio = 0; portaAntes = clipboard.readText();
     v.webContents.send('escucha', { titulo });
     if (MAC) app.focus({ steal: true });
-    v.show(); v.focus();
-    await new Promise((r) => setTimeout(r, 180));
+    v.show(); v.focus(); v.webContents.focus();
+    // Esperar a que la ventana tenga el foco de verdad (si no, Handy escribiría en otra app)
+    for (let i = 0; i < 15 && !v.isFocused(); i++) { await new Promise((r) => setTimeout(r, 40)); if (MAC) app.focus({ steal: true }); v.focus(); }
+    await new Promise((r) => setTimeout(r, 120));
     await teclas.tecla(cfg.atajoDictado, true);
   }
   async function terminarEscucha() {
@@ -55,10 +56,13 @@ function iniciar(d) {
     await new Promise((resolve) => {
       const t = setInterval(() => {
         const quieto = textoEscucha.trim() && Date.now() - ultimoCambio > 900;
-        if (quieto || Date.now() - inicio > 20000) { clearInterval(t); resolve(); }
+        const porta = !textoEscucha.trim() && Date.now() - inicio > 2500 && clipboard.readText().trim() && clipboard.readText() !== portaAntes;
+        if (quieto || (porta && Date.now() - inicio > 4000) || Date.now() - inicio > 20000) { clearInterval(t); resolve(); }
       }, 150);
     });
-    const texto = textoEscucha.trim();
+    let texto = textoEscucha.trim();
+    // Plan B: si Handy no pudo escribir en la ventana, su texto suele quedar en el portapapeles
+    if (!texto) { const p = clipboard.readText().trim(); if (p && p !== portaAntes.trim()) texto = p; }
     if (vEscucha && !vEscucha.isDestroyed()) vEscucha.hide();
     if (appPrevia) await sistema.activarApp(appPrevia).catch(() => {});
     await new Promise((r) => setTimeout(r, 250));
@@ -98,12 +102,22 @@ function iniciar(d) {
       abiertas: await sistema.appsAbiertas(),
       instaladas: sistema.appsInstaladas(),
       atajos: await sistema.atajosApple(),
+      navegador: await sistema.navegadorPredeterminado(),
     };
   }
-  async function planear(texto) {
-    const plan = ordenes.revisar(await ordenes.interpretar({ texto, clave: await d.leerClave(), modelo: cfg.modeloOrdenes || 'claude-haiku-5-5', contexto: await contexto(), url: process.env.RESPONDO_API_URL }));
+  const dudas = new Map(); // id → { texto, duda, antes } para poder contestar a una pregunta
+  async function planear(texto, sigue) {
+    const previa = sigue && dudas.get(sigue);
+    const antes = previa ? [...previa.antes, { texto: previa.texto, duda: previa.duda }] : [];
+    const plan = ordenes.revisar(await ordenes.interpretar({ texto, antes, clave: await d.leerClave(), modelo: cfg.modeloOrdenes || 'claude-haiku-5-5', contexto: await contexto(), url: process.env.RESPONDO_API_URL }));
     plan.texto = texto;
-    if (plan.duda || !plan.pasos.length) return { tipo: 'duda', texto, mensaje: plan.duda || 'No sé qué hacer con eso.' };
+    if (plan.duda || !plan.pasos.length) {
+      const id = crypto.randomBytes(6).toString('hex');
+      const duda = plan.duda || 'No sé qué hacer con eso. ¿Me lo dices de otra forma?';
+      dudas.set(id, { texto, duda, antes: antes.slice(-3) });
+      setTimeout(() => dudas.delete(id), 10 * 60000);
+      return { tipo: 'duda', id, texto, mensaje: duda, opciones: plan.opciones };
+    }
     if (plan.confirmar) {
       const id = crypto.randomBytes(6).toString('hex');
       pendientes.set(id, plan);
@@ -141,10 +155,10 @@ function iniciar(d) {
   const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---------------- acciones que llegan del iPad/iPhone ----------------
-  async function procesarTexto(para, texto) {
+  async function procesarTexto(para, texto, sigue) {
     if (para === 'idea') { const r = guardarIdea(texto); return { tipo: 'idea', texto, resumen: `Guardada en ${r.archivo}` }; }
     if (para === 'instruccion') { const borrador = await d.generar(texto, { pegar: false, desdeConsola: true }); return { tipo: 'borrador', texto, borrador }; }
-    return planear(texto);
+    return planear(texto, sigue);
   }
 
   async function accion(nombre, datos) {
@@ -160,9 +174,9 @@ function iniciar(d) {
       case 'escuchar': {
         if (datos.estado === 'abajo') { await empezarEscucha({ orden: 'Orden', idea: 'Idea para 2brain', instruccion: 'Instrucción para Respondo' }[datos.para] || 'Escuchando'); return { ok: true }; }
         const texto = await terminarEscucha();
-        return procesarTexto(datos.para, texto);
+        return procesarTexto(datos.para, texto, datos.sigue);
       }
-      case 'texto': return procesarTexto(datos.para, String(datos.texto || '').trim());
+      case 'texto': return procesarTexto(datos.para, String(datos.texto || '').trim(), datos.sigue);
       case 'respondo': {
         if (datos.vista) return { tipo: 'borrador', borrador: await d.generar(datos.instruccion || null, { pegar: false, desdeConsola: true }) };
         d.generar(datos.instruccion || null);
@@ -200,6 +214,7 @@ function iniciar(d) {
         case 'w': puntero.rueda(Number(m.y) || 0, Number(m.x) || 0); break;
         case 'k': puntero.texto(String(m.s || '').slice(0, 500)); break;
         case 'a': puntero.tecla(String(m.k || '')).catch(() => {}); break;
+        case 'g': if (m.g === 'launchpad') (MAC ? sistema.abrirApp('Launchpad') : puntero.tecla('Command')).catch(() => {}); break;
       }
     },
     wsCerrado: () => { puntero.boton('l', false); },

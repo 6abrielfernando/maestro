@@ -31,7 +31,7 @@
   .frente{background:var(--panel);border:1px solid var(--borde);border-radius:999px;padding:5px 12px;font-weight:600;color:var(--texto);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw}
 
   main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;min-height:0}
-  .botones{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1.5fr 1fr 1fr;gap:12px;min-height:0}
+  .botones{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1.5fr 1fr 1fr auto;gap:12px;min-height:0}
   .b{position:relative;border:1px solid var(--borde);border-radius:var(--r);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.015));
     color:var(--texto);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:18px;text-align:left;
     -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:pointer;overflow:hidden;
@@ -41,6 +41,9 @@
   .b .t{font-size:22px;font-weight:800;letter-spacing:-.01em}
   .b .s{font-size:13px;color:var(--apagado);margin-top:2px}
   .b .k{position:absolute;top:18px;right:18px;font:600 11px ui-monospace,Menlo,monospace;color:var(--apagado);background:rgba(0,0,0,.35);border:1px solid var(--borde);border-radius:6px;padding:2px 6px}
+  .trackT{grid-column:1/3;min-height:64px;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px}
+  .trackT .ic{position:static;flex:none}
+  .trackT .t{font-size:18px}.trackT .s{margin:0 0 0 6px}
   .dictar{grid-column:1/3;background:linear-gradient(160deg,rgba(239,68,68,.22),rgba(239,68,68,.04) 60%),linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.01))}
   .dictar .t{font-size:34px}
   .dictar.activo{background:linear-gradient(160deg,rgba(239,68,68,.6),rgba(239,68,68,.25));border-color:rgba(239,68,68,.8)}
@@ -67,6 +70,7 @@
   .card .q{font-size:12px;color:var(--apagado);margin-bottom:4px}
   .card .r{font-weight:600}
   .card.error .r{color:#fca5a5}
+  .card .r.duda{color:#fde68a}
   .card.ok .r::before{content:"✓ ";color:var(--verde)}
   .card .acc{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
   .btn{border:1px solid var(--borde);background:#1c1c22;color:var(--texto);border-radius:12px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer}
@@ -93,6 +97,7 @@
   .track .sup b{font-size:17px}
   .track .sup .x{margin-left:auto}
   .superficie{flex:1;border-radius:24px;border:1px solid var(--borde);background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01));touch-action:none;-webkit-user-select:none;user-select:none;position:relative;display:grid;place-items:center;color:#4b4b56;font-size:14px;text-align:center;line-height:1.6;padding:20px}
+  .superficie.gesto::after{content:attr(data-aviso);position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(139,92,246,.9);color:#fff;font-weight:800;font-size:20px;padding:12px 20px;border-radius:14px}
   .superficie.arrastra{border-color:var(--morado);background:rgba(139,92,246,.12)}
   .fila{display:flex;gap:8px;flex-wrap:wrap}
   .tk{border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:12px;min-width:48px;height:46px;padding:0 12px;font:600 15px/1 inherit;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:manipulation}
@@ -117,7 +122,7 @@
     html,body{height:auto;min-height:100%}
     .app{height:auto;min-height:100%;grid-template-rows:auto auto auto}
     main{grid-template-columns:minmax(0,1fr);display:flex;flex-direction:column}
-    .botones{grid-template-rows:200px 150px 150px}
+    .botones{grid-template-rows:200px 150px 150px auto}
     .feed{min-height:180px;overflow:visible}
     .vacio{margin:16px auto}
     footer{position:sticky;bottom:0;flex-wrap:wrap;padding:10px 0 calc(6px + env(safe-area-inset-bottom));background:var(--fondo);border-top:1px solid var(--borde)}
@@ -126,7 +131,7 @@
   }
   @media (max-width:500px){
     .app{padding:10px 12px 0;gap:10px}
-    .botones{grid-template-rows:170px 112px 112px;gap:10px}
+    .botones{grid-template-rows:170px 112px 112px auto;gap:10px}
     .b{padding:14px}
     .b .t{font-size:18px}.dictar .t{font-size:28px}
     .b:not(.dictar) .s{display:none}
@@ -170,6 +175,10 @@
         <span class="t">Responde así…</span><span class="s">Mantén y di qué contestar. Lo revisas aquí antes de pegar</span>
         <span class="ondas"><i></i><i></i><i></i><i></i></span>
       </button>
+      <button class="b trackT" id="tileTrack">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        <span class="t">Trackpad y teclado</span><span class="s">Maneja el ordenador desde aquí, con los gestos del Mac</span>
+      </button>
     </section>
 
     <section class="lado">
@@ -195,7 +204,7 @@
     <label class="sens">Velocidad <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
     <button class="tk x" id="cerrarTrack">Cerrar</button>
   </div>
-  <div class="superficie" id="superficie">Un dedo: mover · toque: clic · doble toque: doble clic<br>Dos dedos: desplazar · toque con dos dedos: clic derecho<br>Mantén y arrastra para seleccionar o mover</div>
+  <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: ↑ Mission Control · ↓ ventanas de la app · ←→ cambiar de escritorio · toque: consultar<br>Cuatro dedos: ←→ cambiar de app · juntar: Launchpad · separar: escritorio</div>
   <div class="fila">
     <button class="tk ancho" data-clic="l">Clic</button>
     <button class="tk ancho" data-clic="r">Clic derecho</button>
@@ -223,6 +232,8 @@
 const $ = (id) => document.getElementById(id);
 let token = localStorage.getItem('consola:token') || '';
 let paraTexto = 'orden';
+let duda = null; // última pregunta de Claude, para contestarla
+const sigue = (para) => { if (para !== 'orden' || !duda || Date.now() > duda.hasta) return undefined; const id = duda.id; duda.tarjeta.querySelector('.acc')?.remove(); duda = null; return id; };
 
 // ---------- emparejar ----------
 const nombreAparato = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Aparato';
@@ -295,7 +306,15 @@ function mostrar(d) {
     c.querySelector('[data-a=pegar]').onclick = async () => { try { await api('pegar', { texto: c.querySelector('textarea').value }); c.classList.add('ok'); c.querySelector('.r').textContent = 'Pegado'; } catch (e) { tarjeta(`<div class="r">${esc(e.message)}</div>`, 'error'); } };
     c.querySelector('[data-a=copiar]').onclick = () => navigator.clipboard?.writeText(c.querySelector('textarea').value);
   } else if (d.tipo === 'duda') {
-    tarjeta(`${q}<div class="r">${esc(d.mensaje)}</div>`, 'error');
+    // Pregunta de Claude: se contesta con un botón, con «Orden» por voz o escribiendo abajo
+    const ops = (d.opciones || []).map((o, i) => `<button class="btn" data-o="${i}">${esc(o)}</button>`).join('');
+    const c = tarjeta(`${q}<div class="r duda">${esc(d.mensaje)}</div>${d.id ? `<div class="acc">${ops}</div><div class="pasos">O contesta con «Orden» o escribiendo abajo.</div>` : ''}`);
+    if (d.id) {
+      duda = { id: d.id, hasta: Date.now() + 3 * 60000, tarjeta: c };
+      if (paraTexto !== 'orden') document.querySelector('.chip[data-para=orden]').click();
+      $('caja').placeholder = 'Tu respuesta…';
+      c.querySelectorAll('[data-o]').forEach((b) => b.onclick = () => enviarTexto('orden', d.opciones[b.dataset.o]));
+    }
   } else if (d.tipo === 'idea' || d.tipo === 'hecho') {
     tarjeta(`${q}<div class="r">${esc(d.resumen)}</div>`, 'ok');
   } else if (d.tipo === 'cancelado') {
@@ -319,7 +338,7 @@ document.querySelectorAll('.b[data-modo]').forEach((b) => {
     activo = false; b.classList.remove('activo');
     if (b.dataset.modo === 'dictar') { api('dictar', { estado: 'arriba' }).catch(() => {}); return; }
     b.classList.add('esperando');
-    try { mostrar(await api('escuchar', { estado: 'arriba', para: b.dataset.para })); }
+    try { mostrar(await api('escuchar', { estado: 'arriba', para: b.dataset.para, sigue: sigue(b.dataset.para) })); }
     catch (err) { tarjeta(`<div class="r">${esc(err.message)}</div>`, 'error'); }
     finally { b.classList.remove('esperando'); }
   };
@@ -346,10 +365,13 @@ document.querySelectorAll('.chip').forEach((c) => c.onclick = () => {
   paraTexto = c.dataset.para;
   $('caja').placeholder = { orden: 'Orden: «abre Chrome y ponlo a la derecha»', idea: 'Idea para el segundo cerebro', instruccion: 'Qué contestar: «dile que sí, el jueves»' }[paraTexto];
 });
-$('caja').addEventListener('keydown', async (e) => {
+async function enviarTexto(para, texto) {
+  try { mostrar(await api('texto', { para, texto, sigue: sigue(para) })); } catch (err) { tarjeta(`<div class="r">${esc(err.message)}</div>`, 'error'); }
+}
+$('caja').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || !e.target.value.trim()) return;
   const texto = e.target.value.trim(); e.target.value = ''; e.target.blur();
-  try { mostrar(await api('texto', { para: paraTexto, texto })); } catch (err) { tarjeta(`<div class="r">${esc(err.message)}</div>`, 'error'); }
+  enviarTexto(paraTexto, texto);
 });
 
 // ---------- trackpad y teclado (WebSocket) ----------
@@ -364,24 +386,29 @@ const tx = (m) => { if (wsAbierto) ws.send(JSON.stringify(m)); };
 let sens = Number(localStorage.getItem('consola:sens') || 1.4);
 $('sens').value = sens;
 $('sens').oninput = (e) => { sens = Number(e.target.value); localStorage.setItem('consola:sens', sens); };
-$('abrirTrack').onclick = () => { $('track').hidden = false; abrirWs(); };
+$('abrirTrack').onclick = $('tileTrack').onclick = () => { $('track').hidden = false; abrirWs(); };
 $('cerrarTrack').onclick = () => { $('track').hidden = true; $('entrada').blur(); soltarArrastre(); ws?.close(); };
 
 // Gestos
 const sup = $('superficie');
-const dedos = new Map(); // id → {x, y, x0, y0, t0}
-let modo = null, inicio = 0, movido = 0, maxDedos = 0, arrastrando = false, tMantener = null, ultimoToque = 0;
+const dedos = new Map(); // id → { x, y, x0, y0 } (posición actual y de inicio)
+const levantados = new Map();
+let inicio = 0, movido = 0, maxDedos = 0, arrastrando = false, tMantener = null, modo2 = null, distRef = 0, zoomAcum = 0;
 function soltarArrastre() { if (arrastrando) { tx({ t: 'b', b: 'l', d: 0 }); arrastrando = false; sup.classList.remove('arrastra'); } }
+const todos = () => [...dedos.values(), ...levantados.values()];
+const centro = (l, k) => ({ x: l.reduce((s, d) => s + d['x' + k], 0) / l.length, y: l.reduce((s, d) => s + d['y' + k], 0) / l.length });
+const separacion = (l, k) => { const c = centro(l, k); return l.reduce((s, d) => s + Math.hypot(d['x' + k] - c.x, d['y' + k] - c.y), 0) / l.length; };
+const dist2 = () => { const [a, b] = [...dedos.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
+function aviso(t) { sup.dataset.aviso = t; sup.classList.add('gesto'); clearTimeout(aviso.t); aviso.t = setTimeout(() => sup.classList.remove('gesto'), 700); }
+
 sup.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); sup.setPointerCapture(e.pointerId);
-  dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  e.preventDefault(); try { sup.setPointerCapture(e.pointerId); } catch {}
+  if (dedos.size === 0) { levantados.clear(); inicio = performance.now(); movido = 0; maxDedos = 0; modo2 = null; zoomAcum = 0; }
+  dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
   maxDedos = Math.max(maxDedos, dedos.size);
-  if (dedos.size === 1) {
-    inicio = performance.now(); movido = 0; maxDedos = 1;
-    // Mantener quieto: empieza a arrastrar
-    clearTimeout(tMantener);
-    tMantener = setTimeout(() => { if (dedos.size === 1 && movido < 8) { arrastrando = true; sup.classList.add('arrastra'); tx({ t: 'b', b: 'l', d: 1 }); } }, 380);
-  } else clearTimeout(tMantener);
+  if (dedos.size === 2) distRef = dist2();
+  clearTimeout(tMantener);
+  if (dedos.size === 1) tMantener = setTimeout(() => { if (dedos.size === 1 && movido < 8) { arrastrando = true; sup.classList.add('arrastra'); tx({ t: 'b', b: 'l', d: 1 }); } }, 380);
 });
 sup.addEventListener('pointermove', (e) => {
   const d = dedos.get(e.pointerId); if (!d) return;
@@ -389,25 +416,51 @@ sup.addEventListener('pointermove', (e) => {
   d.x = e.clientX; d.y = e.clientY;
   movido += Math.abs(dx) + Math.abs(dy);
   if (movido > 8) clearTimeout(tMantener);
-  if (dedos.size >= 2) {
-    // Desplazar con dos dedos (se usa la media: cada dedo aporta la mitad)
-    tx({ t: 'w', y: dy * 1.2, x: dx * 1.2 });
-  } else if (dedos.size === 1) {
+  if (maxDedos >= 3) return; // gestos de 3 o más dedos: se deciden al levantar
+  if (dedos.size === 2) {
+    // ¿Pellizco (zoom) o desplazamiento? Se decide al empezar a moverse
+    const dd = dist2();
+    if (!modo2 && movido > 14) modo2 = Math.abs(dd - distRef) > 22 ? 'zoom' : 'rueda';
+    if (modo2 === 'zoom') {
+      zoomAcum += dd - distRef; distRef = dd;
+      while (Math.abs(zoomAcum) > 60) { const mas = zoomAcum > 0; tx({ t: 'a', k: (sistemaMac ? 'Command+' : 'Control+') + (mas ? '=' : '-') }); zoomAcum -= mas ? 60 : -60; aviso(mas ? 'Acercar' : 'Alejar'); }
+    } else if (modo2 === 'rueda') tx({ t: 'w', y: dy * 1.2, x: dx * 1.2 });
+  } else if (dedos.size === 1 && maxDedos === 1) {
     const v = Math.hypot(dx, dy);
     const acel = sens * (1 + Math.min(v, 40) / 14); // más rápido si mueves rápido
     tx({ t: 'm', x: dx * acel, y: dy * acel });
   }
 });
+// Gestos de trackpad del Mac (en Windows, sus equivalentes)
+function gestoVarios(n) {
+  const l = todos();
+  const c0 = centro(l, '0'), c1 = centro(l, '');
+  const dx = c1.x - c0.x, dy = c1.y - c0.y;
+  const esc = separacion(l, '') / Math.max(1, separacion(l, '0'));
+  const M = sistemaMac;
+  const G = (k, nombre) => { tx({ t: 'a', k }); aviso(nombre); };
+  if (esc < 0.65 && n >= 4) { tx({ t: 'g', g: 'launchpad' }); return aviso(M ? 'Launchpad' : 'Inicio'); }
+  if (esc > 1.5 && n >= 4) return G(M ? 'F11' : 'Command+D', 'Escritorio');
+  if (Math.hypot(dx, dy) < 30) { if (n === 3 && performance.now() - inicio < 300) G(M ? 'Control+Command+D' : 'Command+H', M ? 'Consultar' : 'Dictado'); return; }
+  const horiz = Math.abs(dx) > Math.abs(dy);
+  if (n === 3) {
+    if (!horiz) return dy < 0 ? G(M ? 'Control+Up' : 'Command+Tab', M ? 'Mission Control' : 'Vista de tareas') : G(M ? 'Control+Down' : 'Command+D', M ? 'Ventanas de la app' : 'Escritorio');
+    return dx < 0 ? G(M ? 'Control+Right' : 'Control+Command+Right', 'Escritorio siguiente') : G(M ? 'Control+Left' : 'Control+Command+Left', 'Escritorio anterior');
+  }
+  if (horiz) return dx < 0 ? G(M ? 'Command+Tab' : 'Alt+Tab', 'Cambiar de app') : G(M ? 'Command+Shift+Tab' : 'Alt+Shift+Tab', 'App anterior');
+  return dy < 0 ? G(M ? 'Control+Up' : 'Command+Tab', 'Mission Control') : G(M ? 'F11' : 'Command+D', 'Escritorio');
+}
 function finDedo(e) {
-  if (!dedos.has(e.pointerId)) return;
-  dedos.delete(e.pointerId);
+  const d = dedos.get(e.pointerId); if (!d) return;
+  dedos.delete(e.pointerId); levantados.set(e.pointerId, d);
   if (dedos.size > 0) return;
   clearTimeout(tMantener);
   const corto = performance.now() - inicio < 260 && movido < 12;
-  if (arrastrando) { soltarArrastre(); }
-  else if (corto && maxDedos >= 2) tx({ t: 'c', b: 'r' });
-  else if (corto) { tx({ t: 'c', b: 'l' }); ultimoToque = performance.now(); }
-  maxDedos = 0;
+  if (arrastrando) soltarArrastre();
+  else if (maxDedos >= 3) gestoVarios(maxDedos);
+  else if (corto && maxDedos === 2) tx({ t: 'c', b: 'r' });
+  else if (corto) tx({ t: 'c', b: 'l' });
+  maxDedos = 0; modo2 = null;
 }
 sup.addEventListener('pointerup', finDedo);
 sup.addEventListener('pointercancel', finDedo);
