@@ -253,7 +253,14 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let token = localStorage.getItem('consola:token') || '';
+// El token se guarda en dos sitios (almacenamiento local y cookie de un año): si iPadOS borra uno, queda el otro
+const leerCookie = () => (document.cookie.match(/(?:^|; )consola_token=([^;]+)/) || [])[1] || '';
+const guardarToken = (t) => {
+  try { t ? localStorage.setItem('consola:token', t) : localStorage.removeItem('consola:token'); } catch {}
+  document.cookie = t ? `consola_token=${t}; max-age=31536000; path=/; samesite=strict` : 'consola_token=; max-age=0; path=/';
+};
+let token = (() => { try { return localStorage.getItem('consola:token'); } catch { return ''; } })() || leerCookie();
+if (token) guardarToken(token);
 let paraTexto = 'orden';
 let duda = null; // última pregunta de Claude, para contestarla
 const sigue = (para) => { if (para !== 'orden' || !duda || Date.now() > duda.hasta) return undefined; const id = duda.id; duda.tarjeta.querySelector('.acc')?.remove(); duda = null; return id; };
@@ -265,8 +272,7 @@ async function emparejar(codigo) {
   const r = await fetch('/api/emparejar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, nombre: nombreAparato }) });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) { $('emparejar').hidden = false; $('errEmp').textContent = d.error || 'No se pudo conectar.'; return; }
-  token = d.token; localStorage.setItem('consola:token', token);
-  history.replaceState(null, '', '/');
+  token = d.token; guardarToken(token);
   $('emparejar').hidden = true; conectar();
 }
 $('bEmparejar').onclick = () => emparejar($('codigo').value.trim());
@@ -275,19 +281,26 @@ $('codigo').addEventListener('input', (e) => { if (e.target.value.replace(/\D/g,
 // ---------- llamadas ----------
 async function api(accion, datos = {}) {
   const r = await fetch('/api/accion', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ accion, ...datos }) });
-  if (r.status === 401) { localStorage.removeItem('consola:token'); token = ''; $('emparejar').hidden = false; throw new Error('Hay que volver a emparejar.'); }
+  if (r.status === 401) { guardarToken(''); token = ''; $('emparejar').hidden = false; throw new Error('Hay que volver a emparejar.'); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok || d.error) throw new Error(d.error || `Error ${r.status}`);
   return d;
 }
 
 // ---------- estado y app al frente ----------
-let es = null;
+let es = null, sinConexionDesde = 0;
 function conectar() {
   es?.close();
   es = new EventSource('/api/eventos?t=' + encodeURIComponent(token));
-  es.onopen = () => { $('punto').classList.add('ok'); };
-  es.onerror = () => { $('punto').classList.remove('ok'); $('frente').textContent = 'Sin conexión con el ordenador'; };
+  es.onopen = () => { $('punto').classList.add('ok'); sinConexionDesde = 0; $('frente').textContent = 'Conectado'; };
+  es.onerror = () => {
+    $('punto').classList.remove('ok');
+    // EventSource reintenta solo; tras un rato sin conexión damos pistas de qué mirar
+    if (!sinConexionDesde) sinConexionDesde = Date.now();
+    $('frente').textContent = Date.now() - sinConexionDesde > 8000
+      ? 'Sin conexión: ¿el ordenador está encendido, con Respondo abierto y en la misma wifi?'
+      : 'Reconectando…';
+  };
   es.addEventListener('app', (e) => { const d = JSON.parse(e.data); $('frente').textContent = d.alFrente || 'Escritorio'; });
   api('hola').then((d) => {
     $('equipo').textContent = d.equipo;
@@ -568,7 +581,10 @@ bBorrar.addEventListener('pointerdown', (e) => {
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => bBorrar.addEventListener(ev, pararBorrar));
 
 // ---------- arranque ----------
+// El código del QR se quita de la dirección en cuanto se lee: si la página se recarga
+// (por ejemplo, al cambiar de app con cuatro dedos), no se vuelve a probar un código ya usado.
 const c = new URLSearchParams(location.search).get('c');
+if (c) history.replaceState(null, '', '/');
 if (!token && c) emparejar(c);
 else if (!token) $('emparejar').hidden = false;
 else conectar();

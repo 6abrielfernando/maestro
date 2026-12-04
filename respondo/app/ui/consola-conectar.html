@@ -8,6 +8,7 @@
   p{color:#9a9aa6;margin:0 0 16px}
   .qr{background:#fff;border-radius:14px;padding:14px;width:220px;height:220px;margin:0 auto 14px;display:grid;place-items:center}
   .qr svg{width:100%;height:100%}
+  .nota{color:#a1a1aa;font-size:13px;margin:0 0 8px;line-height:1.4}
   .codigo{font:700 38px/1 ui-monospace,Menlo,monospace;letter-spacing:.18em;text-align:center;margin:6px 0 4px}
   .sub{text-align:center;color:#9a9aa6;font-size:12px;margin-bottom:18px}
   .dir{font:12px ui-monospace,Menlo,monospace;background:#17171c;border:1px solid #26262e;border-radius:8px;padding:8px 10px;margin:4px 0;user-select:all}
@@ -32,11 +33,16 @@
   async function cargar() {
     const d = await window.respondo.consolaDatos();
     $('codigo').textContent = d.codigo;
-    // Para el código QR, la dirección por IP (el iPhone la abre siempre); el código va dentro y empareja solo
+    // QR: la dirección fija por nombre (.local) si responde. Así el iPad guarda siempre la misma
+    // dirección y no hay que volver a emparejar al cambiar de wifi. Si no responde, la IP de ahora.
     const ip = d.direcciones.find((u) => /\d+\.\d+\.\d+\.\d+/.test(u)) || d.direcciones[0];
-    const q = qrcode(0, 'M'); q.addData(`${ip}/?c=${d.codigo}`); q.make();
+    const base = d.fijo ? `http://${d.fijo}:${new URL(ip).port}` : ip;
+    const q = qrcode(0, 'M'); q.addData(`${base}/?c=${d.codigo}`); q.make();
     $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0 });
-    $('dirs').innerHTML = d.direcciones.map((u) => `<div class="dir">${u}</div>`).join('');
+    $('dirs').innerHTML = (d.fijo
+      ? `<div class="nota">Dirección fija: <b>${base}</b>. No cambia aunque cambies de wifi.</div>`
+      : `<div class="nota">Este ordenador no responde por nombre en esta red: se usa la IP, que puede cambiar.</div>`)
+      + d.direcciones.map((u) => `<div class="dir">${u}</div>`).join('');
     $('aparatos').innerHTML = d.aparatos.length
       ? d.aparatos.map((a) => `<div class="ap"><span>${a.nombre} <span style="color:#6b6b78">· desde ${new Date(a.desde).toLocaleDateString('es-ES')}</span></span><button data-id="${a.id}">Desconectar</button></div>`).join('')
       : '<div style="color:#6b6b78">Ninguno todavía.</div>';
