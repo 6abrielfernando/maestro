@@ -205,7 +205,7 @@
     <label class="sens">Velocidad <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
     <button class="tk x" id="cerrarTrack">Cerrar</button>
   </div>
-  <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · pellizcar: zoom · toque con dos: clic derecho<br>Tres o cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app<br>Cuatro dedos: juntar: Launchpad · separar: ver el escritorio · toque con tres: consultar</div>
+  <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: arrastrar (mover ventanas, seleccionar)<br>Cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app · juntar: Launchpad · separar: escritorio</div>
   <div class="fila">
     <button class="tk ancho" data-clic="l">Clic</button>
     <button class="tk ancho" data-clic="r">Clic derecho</button>
@@ -397,6 +397,7 @@ $('cerrarTrack').onclick = () => { $('track').hidden = true; $('entrada').blur()
 const sup = $('superficie');
 const dedos = new Map(); // id → { x, y, x0, y0 } (posición actual y de inicio)
 const levantados = new Map();
+let tres = false;
 let inicio = 0, movido = 0, maxDedos = 0, arrastrando = false, tMantener = null, modo2 = null, distRef = 0, zoomAcum = 0;
 function soltarArrastre() { if (arrastrando) { tx({ t: 'b', b: 'l', d: 0 }); arrastrando = false; sup.classList.remove('arrastra'); } }
 const todos = () => [...dedos.values(), ...levantados.values()];
@@ -411,6 +412,8 @@ sup.addEventListener('pointerdown', (e) => {
   dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
   maxDedos = Math.max(maxDedos, dedos.size);
   if (dedos.size === 2) distRef = dist2();
+  // Tres dedos: arrastrar (como «arrastre con tres dedos» del Mac): se pulsa el clic y se mantiene
+  // (el clic se pulsa al empezar a mover, para que un cuarto dedo no provoque un clic)
   clearTimeout(tMantener);
   if (dedos.size === 1) tMantener = setTimeout(() => { if (dedos.size === 1 && movido < 8) { arrastrando = true; sup.classList.add('arrastra'); tx({ t: 'b', b: 'l', d: 1 }); } }, 380);
 });
@@ -420,7 +423,15 @@ sup.addEventListener('pointermove', (e) => {
   d.x = e.clientX; d.y = e.clientY;
   movido += Math.abs(dx) + Math.abs(dy);
   if (movido > 8) clearTimeout(tMantener);
-  if (maxDedos >= 3) return; // gestos de 3 o más dedos: se deciden al levantar
+  if (!tres && dedos.size === 3 && maxDedos === 3 && movido > 18 && !arrastrando) {
+    arrastrando = true; tres = true; sup.classList.add('arrastra'); tx({ t: 'b', b: 'l', d: 1 });
+  }
+  if (tres) { // arrastre con tres dedos: el puntero sigue al centro de los dedos
+    const acel = sens * 1.3 / dedos.size;
+    tx({ t: 'm', x: dx * acel, y: dy * acel });
+    return;
+  }
+  if (maxDedos >= 4) return; // gestos de 4 dedos: se deciden al levantar
   if (dedos.size === 2) {
     // ¿Pellizco (zoom) o desplazamiento? Se decide al empezar a moverse
     const dd = dist2();
@@ -445,9 +456,9 @@ function gestoVarios(n) {
   const G = (k, nombre) => { tx({ t: 'a', k }); aviso(nombre); };
   if (esc < 0.65 && n >= 4) { tx({ t: 'g', g: 'launchpad' }); return aviso(M ? 'Launchpad' : 'Inicio'); }
   if (esc > 1.5 && n >= 4) return G(M ? 'F11' : 'Command+D', 'Escritorio');
-  if (Math.hypot(dx, dy) < 30) { if (n === 3 && performance.now() - inicio < 300) G(M ? 'Control+Command+D' : 'Command+H', M ? 'Consultar' : 'Dictado'); return; }
+  if (Math.hypot(dx, dy) < 30) return;
   const horiz = Math.abs(dx) > Math.abs(dy);
-  // 3 o 4 dedos: ←→ cambiar de escritorio, ↑ Mission Control, ↓ ventanas de la app (como el trackpad del Mac)
+  // 4 dedos: ←→ cambiar de escritorio, ↑ Mission Control, ↓ ventanas de la app (como el trackpad del Mac)
   if (horiz) return dx < 0 ? G(M ? 'Control+Right' : 'Control+Command+Right', 'Escritorio siguiente →') : G(M ? 'Control+Left' : 'Control+Command+Left', '← Escritorio anterior');
   return dy < 0 ? G(M ? 'Control+Up' : 'Command+Tab', M ? 'Mission Control' : 'Vista de tareas') : G(M ? 'Control+Down' : 'Command+D', M ? 'Ventanas de la app' : 'Escritorio');
 }
@@ -457,8 +468,8 @@ function finDedo(e) {
   if (dedos.size > 0) return;
   clearTimeout(tMantener);
   const corto = performance.now() - inicio < 260 && movido < 12;
-  if (arrastrando) soltarArrastre();
-  else if (maxDedos >= 3) gestoVarios(maxDedos);
+  if (arrastrando) { soltarArrastre(); tres = false; }
+  else if (maxDedos >= 4) gestoVarios(maxDedos);
   else if (corto && maxDedos === 2) tx({ t: 'c', b: 'r' });
   else if (corto) tx({ t: 'c', b: 'l' });
   maxDedos = 0; modo2 = null;
