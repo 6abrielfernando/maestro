@@ -1,7 +1,7 @@
 {
   "name": "respondo",
   "productName": "Respondo",
-  "version": "1.5.11",
+  "version": "1.5.13",
   "description": "Respondo — borradores de respuesta con Claude desde cualquier campo de texto",
   "main": "arranque.js",
   "author": "Gabriel Fernando Álvarez",

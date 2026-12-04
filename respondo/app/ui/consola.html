@@ -248,7 +248,7 @@
   </div>
   <div class="fila">
     <button class="tk" data-mod="Command" id="mCmd">⌘</button><button class="tk" data-mod="Alt" id="mAlt">⌥</button><button class="tk" data-mod="Control" id="mCtrl">⌃</button><button class="tk" data-mod="Shift">⇧</button>
-    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-txt="?">?</button><button class="tk ancha" data-txt=" ">Espacio</button>
+    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk ancha" data-captura="pantalla" title="Captura de toda la pantalla">📷 Captura</button><button class="tk ancha" data-captura="recorte" title="Captura de una zona: arrastra con el trackpad">✂︎ Recorte</button><button class="tk" data-txt="¿">¿</button><button class="tk" data-txt="?">?</button><button class="tk ancha" data-txt=" ">Espacio</button>
     <button class="tk" data-k="Left">←</button><button class="tk" data-k="Up">↑</button><button class="tk" data-k="Down">↓</button><button class="tk" data-k="Right">→</button>
   </div>
   <div class="escribir" id="escribir" hidden>
@@ -573,6 +573,13 @@ function atajo(tecla) {
   mods.clear(); pintarMods();
 }
 document.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => atajo(b.dataset.k));
+// Captura de pantalla. Mac: ⌘⇧3 toda la pantalla, ⌘⇧4 una zona (se arrastra con el trackpad); se guardan en el escritorio.
+// Windows: Win+Impr Pant guarda la pantalla en Imágenes › Capturas; Win+Mayús+S abre el recorte.
+document.querySelectorAll('[data-captura]').forEach((b) => b.onclick = () => {
+  const zona = b.dataset.captura === 'recorte';
+  tx({ t: 'a', k: sistemaMac ? (zona ? 'Command+Shift+4' : 'Command+Shift+3') : (zona ? 'Command+Shift+S' : 'Command+PrintScreen') });
+  aviso(zona ? 'Arrastra para elegir la zona' : 'Captura hecha');
+});
 // Caracteres a un toque: si el cuadro de escritura está abierto, entran por él (así la copia sigue sincronizada)
 document.querySelectorAll('[data-txt]').forEach((b) => b.onclick = () => {
   const t = b.dataset.txt, en = $('entrada');
