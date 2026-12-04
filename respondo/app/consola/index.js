@@ -213,6 +213,7 @@ function iniciar(d) {
         case 'c': puntero.clic(m.b === 'r' ? 'r' : 'l', Math.min(3, Number(m.n) || 1)); break;
         case 'w': puntero.rueda(Number(m.y) || 0, Number(m.x) || 0); break;
         case 'k': puntero.texto(String(m.s || '').slice(0, 500)); break;
+        case 'd': puntero.borrar(Number(m.n) || 1); break;
         case 'a': puntero.tecla(String(m.k || '')).catch(() => {}); break;
         case 'g': if (m.g === 'launchpad') (MAC ? sistema.abrirApp('Launchpad') : puntero.tecla('Command')).catch(() => {}); break;
       }

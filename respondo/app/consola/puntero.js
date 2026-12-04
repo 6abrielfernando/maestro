@@ -39,6 +39,10 @@ function linea(l) {
   else if (p[0] === 'b') boton(p[1], p[2] === '1');
   else if (p[0] === 'w') rueda(+p[1], +p[2]);
   else if (p[0] === 't') texto(decodeURIComponent(p.slice(1).join(' ')));
+  else if (p[0] === 'd') { for (let i = 0; i < Math.min(500, +p[1]); i++) se.keyCode(51); } // borrar hacia atrás
+  else if (p[0] === 'e') { // eventos de teclado crudos «código:abajo:banderas»
+    for (const x of p.slice(1)) { const [c, a, f] = x.split(':').map(Number); const e = $.CGEventCreateKeyboardEvent(null, c, a === 1); $.CGEventSetFlags(e, f); post(e); }
+  }
 }
 let resto = '';
 while (true) {
@@ -59,6 +63,7 @@ while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
       'm' { [R.M]::mouse_event(1, [int]$p[1], [int]$p[2], 0, [System.UIntPtr]::Zero) }
       'b' { $f = if ($p[1] -eq 'r') { if ($p[2] -eq '1') { 8 } else { 16 } } else { if ($p[2] -eq '1') { 2 } else { 4 } }; [R.M]::mouse_event($f, 0, 0, 0, [System.UIntPtr]::Zero) }
       'w' { [R.M]::mouse_event(0x800, 0, 0, [int](-[double]$p[1] * 3), [System.UIntPtr]::Zero); if ([double]$p[2] -ne 0) { [R.M]::mouse_event(0x1000, 0, 0, [int]([double]$p[2] * 3), [System.UIntPtr]::Zero) } }
+      'd' { [System.Windows.Forms.SendKeys]::SendWait("{BS $([int]$p[1])}") }
       't' { $t = [Uri]::UnescapeDataString(($p[1..($p.Length-1)] -join ' ')); [System.Windows.Forms.SendKeys]::SendWait(($t -replace '([+^%~(){}\\[\\]])', '{$1}')) }
     }
   } catch {}
@@ -80,7 +85,7 @@ const enviar = (l) => {
   // Linux (pruebas): xdotool
   const x = l.split(' ');
   const a = x[0] === 'm' ? ['mousemove_relative', '--', x[1], x[2]] : x[0] === 'b' ? [x[2] === '1' ? 'mousedown' : 'mouseup', x[1] === 'r' ? '3' : '1']
-    : x[0] === 'w' ? ['click', +x[1] > 0 ? '5' : '4'] : x[0] === 't' ? ['type', '--', decodeURIComponent(x.slice(1).join(' '))] : null;
+    : x[0] === 'w' ? ['click', +x[1] > 0 ? '5' : '4'] : x[0] === 'd' ? ['key', '--repeat', x[1], 'BackSpace'] : x[0] === 't' ? ['type', '--', decodeURIComponent(x.slice(1).join(' '))] : null;
   if (a) execFile('xdotool', a, () => {});
 };
 
@@ -102,6 +107,12 @@ module.exports = {
   clic: (b = 'l', n = 1) => { for (let i = 0; i < n; i++) { enviar(`b ${b} 1`); enviar(`b ${b} 0`); } },
   rueda: (dy, dx = 0) => enviar(`w ${Math.round(dy)} ${Math.round(dx)}`),
   texto: (t) => { if (t) enviar(`t ${encodeURIComponent(t)}`); },
-  tecla: (atajo) => teclas.pulsar(atajo),
+  borrar: (n) => { if (n > 0) enviar(`d ${Math.min(500, Math.round(n))}`); },
+  // En Mac, por el proceso que ya está abierto (mucho más rápido que lanzar uno por atajo)
+  tecla: async (atajo) => {
+    if (!MAC) return teclas.pulsar(atajo);
+    const a = teclas.parsear(atajo);
+    enviar('e ' + [...teclas.macEventos(a, true), ...teclas.macEventos(a, false)].join(' '));
+  },
   cerrar: () => { try { proc?.stdin.end(); proc?.kill(); } catch { /* ya cerrado */ } },
 };
