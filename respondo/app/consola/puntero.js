@@ -7,18 +7,29 @@ const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
 
 // ---------------- Mac: JavaScript for Automation + CoreGraphics ----------------
-const JXA = `ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+const JXA = `ObjC.import('CoreGraphics'); ObjC.import('Foundation'); ObjC.import('AppKit');
 const ent = $.NSFileHandle.fileHandleWithStandardInput;
 let abajo = { l: false, r: false }, ultimoClic = 0, cuenta = 1;
 function pos() { return $.CGEventGetLocation($.CGEventCreate(null)); }
-function limites(x, y) {
-  const r = $.CGDisplayBounds($.CGMainDisplayID());
-  // Con varias pantallas, dejamos ir más allá de la principal: macOS recorta por su cuenta
-  return { x: Math.max(-10000, Math.min(20000, x)), y: Math.max(-10000, Math.min(20000, y)), r };
+// Pantallas en coordenadas de CoreGraphics (origen arriba a la izquierda de la principal)
+let pantallas = [], pantallasHora = 0;
+function leerPantallas() {
+  if (Date.now() - pantallasHora < 2000 && pantallas.length) return pantallas;
+  const lista = $.NSScreen.screens.js; const alto = lista[0].frame.size.height;
+  pantallas = lista.map((s) => { const f = s.frame; return { x: f.origin.x, y: alto - f.origin.y - f.size.height, w: f.size.width, h: f.size.height }; });
+  pantallasHora = Date.now(); return pantallas;
+}
+const dentro = (r, x, y) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+// El puntero no sale nunca de las pantallas: si el punto nuevo cae fuera, se queda pegado al borde de la pantalla actual
+function limites(p, x, y) {
+  const ps = leerPantallas();
+  if (ps.some((r) => dentro(r, x, y))) return { x, y };
+  const r = ps.find((r) => dentro(r, p.x, p.y)) || ps[0];
+  return { x: Math.min(Math.max(x, r.x), r.x + r.w - 1), y: Math.min(Math.max(y, r.y), r.y + r.h - 1) };
 }
 function post(e) { $.CGEventPost($.kCGHIDEventTap, e); }
 function mover(dx, dy) {
-  const p = pos(); const q = limites(p.x + dx, p.y + dy);
+  const p = pos(); const q = limites(p, p.x + dx, p.y + dy);
   const tipo = abajo.l ? $.kCGEventLeftMouseDragged : abajo.r ? $.kCGEventRightMouseDragged : $.kCGEventMouseMoved;
   const e = $.CGEventCreateMouseEvent(null, tipo, $.CGPointMake(q.x, q.y), abajo.r ? $.kCGMouseButtonRight : $.kCGMouseButtonLeft);
   // El Dock, las esquinas activas y la barra de menús en pantalla completa miran el empuje (delta), no solo la posición:
