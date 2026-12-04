@@ -1,0 +1,13 @@
+{
+  "name": "respondo",
+  "productName": "Respondo",
+  "version": "1.4.0",
+  "description": "Respondo — borradores de respuesta con Claude desde cualquier campo de texto",
+  "main": "arranque.js",
+  "author": "Gabriel Fernando Álvarez",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "electron": "^45.3.4"
+  }
+}

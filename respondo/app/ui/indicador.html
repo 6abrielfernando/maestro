@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;background:transparent;font:500 13px/1.3 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow:hidden}
+  .caja{position:absolute;inset:6px;display:flex;align-items:center;gap:10px;padding:0 14px;border-radius:12px;
+    background:rgba(24,24,27,.92);color:#f4f4f5;box-shadow:0 6px 20px rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.08)}
+  .punto{width:10px;height:10px;border-radius:50%;flex:none;background:#a78bfa}
+  .trabajando .punto{animation:l 1s ease-in-out infinite}
+  .ok .punto{background:#4ade80}.aviso .punto{background:#facc15}.error .punto{background:#f87171}
+  .t{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  @keyframes l{50%{opacity:.25;transform:scale(.7)}}
+</style></head>
+<body><div class="caja trabajando" id="c"><div class="punto"></div><div class="t" id="t">Respondo</div></div>
+<script>
+  window.respondo.alIndicador(({ texto, tipo }) => {
+    document.getElementById('t').textContent = texto;
+    document.getElementById('c').className = 'caja ' + tipo;
+  });
+</script></body></html>
