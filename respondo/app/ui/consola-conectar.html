@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Consola · Conectar</title>
+<style>
+  :root{color-scheme:dark}
+  body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0d0d10;color:#ececf1}
+  main{padding:24px 26px}
+  h1{font-size:20px;margin:0 0 4px}
+  p{color:#9a9aa6;margin:0 0 16px}
+  .qr{background:#fff;border-radius:14px;padding:14px;width:220px;height:220px;margin:0 auto 14px;display:grid;place-items:center}
+  .qr svg{width:100%;height:100%}
+  .codigo{font:700 38px/1 ui-monospace,Menlo,monospace;letter-spacing:.18em;text-align:center;margin:6px 0 4px}
+  .sub{text-align:center;color:#9a9aa6;font-size:12px;margin-bottom:18px}
+  .dir{font:12px ui-monospace,Menlo,monospace;background:#17171c;border:1px solid #26262e;border-radius:8px;padding:8px 10px;margin:4px 0;user-select:all}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#9a9aa6;margin:20px 0 8px}
+  .ap{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #1f1f26}
+  button{background:#1d1d24;color:#ececf1;border:1px solid #2e2e38;border-radius:7px;padding:5px 10px;cursor:pointer;font:inherit;font-size:12px}
+</style></head>
+<body><main>
+  <h1>Conectar iPad o iPhone</h1>
+  <p>Mismo wifi que este ordenador. Escanea el código con la cámara y, en Safari, <b>Compartir → Añadir a pantalla de inicio</b>.</p>
+  <div class="qr" id="qr"></div>
+  <div class="codigo" id="codigo">······</div>
+  <div class="sub">Código de emparejado · vale 10 minutos y un solo uso</div>
+  <div>O abre en el navegador:</div>
+  <div id="dirs"></div>
+  <h2>Aparatos conectados</h2>
+  <div id="aparatos"></div>
+</main>
+<script src="qrcode.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  async function cargar() {
+    const d = await window.respondo.consolaDatos();
+    $('codigo').textContent = d.codigo;
+    // Para el código QR, la dirección por IP (el iPhone la abre siempre); el código va dentro y empareja solo
+    const ip = d.direcciones.find((u) => /\d+\.\d+\.\d+\.\d+/.test(u)) || d.direcciones[0];
+    const q = qrcode(0, 'M'); q.addData(`${ip}/?c=${d.codigo}`); q.make();
+    $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0 });
+    $('dirs').innerHTML = d.direcciones.map((u) => `<div class="dir">${u}</div>`).join('');
+    $('aparatos').innerHTML = d.aparatos.length
+      ? d.aparatos.map((a) => `<div class="ap"><span>${a.nombre} <span style="color:#6b6b78">· desde ${new Date(a.desde).toLocaleDateString('es-ES')}</span></span><button data-id="${a.id}">Desconectar</button></div>`).join('')
+      : '<div style="color:#6b6b78">Ninguno todavía.</div>';
+    document.querySelectorAll('[data-id]').forEach((b) => b.onclick = async () => { await window.respondo.consolaOlvidar(b.dataset.id); cargar(); });
+  }
+  cargar();
+</script></body></html>

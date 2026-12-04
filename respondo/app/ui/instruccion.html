@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;background:transparent;font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  .caja{position:absolute;inset:8px;border-radius:14px;background:rgba(24,24,27,.96);border:1px solid rgba(255,255,255,.1);
+    box-shadow:0 10px 30px rgba(0,0,0,.4);padding:14px 16px;box-sizing:border-box}
+  input{width:100%;box-sizing:border-box;background:transparent;border:0;outline:0;color:#fafafa;font:inherit;font-size:17px}
+  input::placeholder{color:#71717a}
+  p{margin:10px 0 0;color:#a1a1aa;font-size:12px}
+  kbd{background:#3f3f46;border-radius:4px;padding:1px 5px;color:#e4e4e7}
+</style></head>
+<body><div class="caja">
+  <input id="i" autofocus placeholder="¿Qué quieres decir? Ej.: dile que sí, pero el jueves por la tarde">
+  <p><kbd>Intro</kbd> redactar · <kbd>Esc</kbd> cancelar · vacío = borrador normal</p>
+</div>
+<script>
+  const i = document.getElementById('i');
+  i.focus();
+  i.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') window.respondo.enviarInstruccion(i.value);
+    if (e.key === 'Escape') window.respondo.cancelarInstruccion();
+  });
+</script></body></html>

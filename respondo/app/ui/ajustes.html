@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Respondo — Ajustes</title>
+<style>
+  :root{color-scheme:light dark}
+  body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:Canvas;color:CanvasText}
+  main{padding:22px 26px 26px}
+  h1{font-size:20px;margin:0 0 2px}
+  .sub{color:GrayText;margin:0 0 18px}
+  section{border:1px solid color-mix(in srgb,CanvasText 14%,transparent);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:GrayText;margin:0 0 10px}
+  label{display:block;margin:8px 0 4px;font-weight:600}
+  input[type=text],input[type=password],select{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;
+    border:1px solid color-mix(in srgb,CanvasText 22%,transparent);background:Field;color:FieldText;font:inherit}
+  .fila{display:flex;gap:10px}.fila>*{flex:1}
+  .radio{display:flex;gap:8px;align-items:flex-start;margin:6px 0;font-weight:400}
+  .radio input{margin-top:4px}
+  small{color:GrayText;display:block;margin-top:3px}
+  button{padding:8px 14px;border-radius:8px;border:1px solid color-mix(in srgb,CanvasText 22%,transparent);background:ButtonFace;color:ButtonText;font:inherit;cursor:pointer}
+  button.pri{background:#7c3aed;color:#fff;border-color:#7c3aed}
+  .acciones{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:6px}
+  #estado{flex:1;color:GrayText}
+  .ok{color:#16a34a}.mal{color:#dc2626}
+  .atajo{cursor:pointer;text-align:center}
+  .permiso{display:flex;justify-content:space-between;align-items:center;margin:4px 0}
+  a{color:#7c3aed;cursor:pointer}
+</style></head>
+<body><main>
+  <h1>Respondo</h1>
+  <p class="sub">Pulsa el atajo con el cursor en el campo de texto. Claude lee la pantalla y pega el borrador. Nunca envía.</p>
+
+  <section>
+    <h2>Conexión con Claude</h2>
+    <label class="radio"><input type="radio" name="modo" value="api"><span><b>Clave de API del crédito de tu plan</b> (recomendado)<small>Usa los créditos mensuales de API incluidos en tu plan Ultra. No gasta tus límites del chat. Crea la clave en la organización de Claude Console vinculada a tu plan.</small></span></label>
+    <label class="radio"><input type="radio" name="modo" value="cli"><span><b>Claude Code con tu sesión</b><small>Necesita Claude Code instalado y con tu cuenta iniciada. Gasta de los límites normales de tu plan.</small></span></label>
+    <div id="bloqueApi">
+      <label for="clave">Clave de API</label>
+      <input type="password" id="clave" placeholder="sk-ant-…">
+      <small id="claveEstado"></small>
+      <label for="modelo">Modelo</label>
+      <select id="modelo">
+        <option value="claude-sonnet-5-5">Sonnet 5.5 — equilibrado (recomendado)</option>
+        <option value="claude-opus-5-5">Opus 5.5 — más fino, algo más lento</option>
+        <option value="claude-haiku-5-5">Haiku 5.5 — el más rápido</option>
+      </select>
+    </div>
+  </section>
+
+  <section>
+    <h2>Atajos</h2>
+    <div class="fila">
+      <div><label>Borrador</label><input type="text" class="atajo" id="atajo" readonly><small>Haz clic y pulsa la combinación</small></div>
+      <div><label>Con instrucción</label><input type="text" class="atajo" id="atajoInstruccion" readonly><small>Abre una caja para decirle qué responder</small></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Consola (iPad o iPhone)</h2>
+    <p style="margin:0 0 8px">Usa el iPad o el iPhone como mando del ordenador: dictar con Handy, Respondo, órdenes por voz e ideas al segundo cerebro.</p>
+    <div class="fila">
+      <div><label>Atajo de Handy</label><input type="text" class="atajo" id="atajoDictado" readonly><small>El que mantienes pulsado para dictar</small></div>
+      <div><label>Carpeta de ideas</label><button id="carpetaIdeas" style="width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</button><small>Tu 2brain/RAW</small></div>
+    </div>
+    <div style="margin-top:10px"><button id="conectar">Conectar iPad o iPhone…</button></div>
+  </section>
+
+  <section id="permisos">
+    <h2>Permisos del Mac</h2>
+    <div class="permiso"><span>Grabación de pantalla <span id="pPantalla"></span></span><button data-p="pantalla">Abrir</button></div>
+    <div class="permiso"><span>Accesibilidad (para pegar) <span id="pAcc"></span></span><button data-p="accesibilidad">Abrir</button></div>
+    <small>Tras dar los permisos, cierra Respondo y vuelve a abrirlo.</small>
+  </section>
+
+  <section>
+    <h2>Base de conocimiento</h2>
+    <p style="margin:0 0 8px">Un archivo de texto por perfil (Reformas Group, AVI Music, Sunset Hostel…). <b>general.md</b> se aplica siempre. Edítalos con cualquier editor; los cambios valen al momento.</p>
+    <button id="carpeta">Abrir carpeta</button>
+  </section>
+
+  <section>
+    <h2>Versión</h2>
+    <div class="permiso"><span>Respondo <b id="version">—</b> <span id="actEstado" style="color:GrayText"></span></span><button id="buscarAct">Buscar actualizaciones</button></div>
+  </section>
+
+  <div class="acciones">
+    <span id="estado"></span>
+    <button id="probar">Probar conexión</button>
+    <button class="pri" id="guardar">Guardar</button>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let datos;
+  const bonito = (a) => a.replace('Control', 'Ctrl').replace('Space', 'Espacio').replace('Command', 'Cmd').replace('Alt', datos && datos.plataforma === 'darwin' ? 'Opción' : 'Alt');
+  function modo() { return document.querySelector('input[name=modo]:checked')?.value || 'api'; }
+  function refrescarModo() { $('bloqueApi').style.display = modo() === 'api' ? '' : 'none'; }
+
+  async function cargar() {
+    datos = await window.respondo.leer();
+    document.querySelector(`input[name=modo][value=${datos.modo}]`).checked = true;
+    $('modelo').value = datos.modelo;
+    $('claveEstado').textContent = datos.hayClave ? 'Clave guardada (cifrada en este equipo). Escribe otra para cambiarla.' : 'Sin clave todavía.';
+    $('version').textContent = datos.version;
+    $('carpetaIdeas').textContent = datos.carpetaIdeas || 'Elegir…'; $('carpetaIdeas').title = datos.carpetaIdeas || '';
+    for (const id of ['atajo', 'atajoInstruccion', 'atajoDictado']) { $(id).dataset.valor = datos[id]; $(id).value = bonito(datos[id]); }
+    if (datos.plataforma !== 'darwin') $('permisos').style.display = 'none';
+    $('pPantalla').innerHTML = datos.permisoPantalla === 'granted' ? '<span class="ok">✓</span>' : '<span class="mal">falta</span>';
+    $('pAcc').innerHTML = datos.permisoAccesibilidad ? '<span class="ok">✓</span>' : '<span class="mal">falta</span>';
+    refrescarModo();
+  }
+  document.querySelectorAll('input[name=modo]').forEach((r) => r.addEventListener('change', refrescarModo));
+  document.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => window.respondo.permiso(b.dataset.p)));
+  $('carpeta').onclick = () => window.respondo.carpeta();
+
+  $('buscarAct').onclick = async () => {
+    $('actEstado').textContent = 'Buscando…';
+    const r = await window.respondo.buscarActualizacion();
+    if (r.error) { $('actEstado').textContent = 'Sin conexión'; return; }
+    if (!r.hay) { $('actEstado').textContent = '· es la última'; return; }
+    $('actEstado').textContent = `· hay una nueva: ${r.version}`;
+    $('buscarAct').textContent = `Actualizar a ${r.version}`;
+    $('buscarAct').onclick = () => { $('actEstado').textContent = 'Descargando…'; window.respondo.instalarActualizacion(); };
+  };
+  $('carpetaIdeas').onclick = async () => { const c = await window.respondo.elegirCarpetaIdeas(); $('carpetaIdeas').textContent = c; };
+  $('conectar').onclick = () => window.respondo.abrirConectar();
+  // Captura de atajos
+  for (const id of ['atajo', 'atajoInstruccion', 'atajoDictado']) {
+    const el = $(id);
+    el.addEventListener('focus', () => { el.value = 'Pulsa la combinación…'; });
+    el.addEventListener('blur', () => { el.value = bonito(el.dataset.valor); });
+    el.addEventListener('keydown', (e) => {
+      e.preventDefault();
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+      const partes = [];
+      if (e.ctrlKey) partes.push('Control');
+      if (e.metaKey) partes.push('Command');
+      if (e.altKey) partes.push('Alt');
+      if (e.shiftKey) partes.push('Shift');
+      if (partes.length === 0) return;
+      let k = e.code;
+      if (k === 'Space') k = 'Space';
+      else if (k.startsWith('Key')) k = k.slice(3);
+      else if (k.startsWith('Digit')) k = k.slice(5);
+      else if (/^F\d+$/.test(k)) k = k;
+      else return;
+      partes.push(k);
+      el.dataset.valor = partes.join('+');
+      el.blur();
+    });
+  }
+
+  const guardar = () => window.respondo.guardar({
+    modo: modo(), modelo: $('modelo').value, clave: $('clave').value,
+    atajo: $('atajo').dataset.valor, atajoInstruccion: $('atajoInstruccion').dataset.valor, atajoDictado: $('atajoDictado').dataset.valor,
+  });
+  $('guardar').onclick = async () => {
+    const r = await guardar();
+    $('clave').value = '';
+    $('estado').innerHTML = r.fallos.length ? `<span class="mal">Otro programa ya usa ${r.fallos.map(bonito).join(', ')}. Elige otra combinación.</span>` : '<span class="ok">Guardado.</span>';
+    await cargar();
+  };
+  $('probar').onclick = async () => {
+    $('estado').textContent = 'Probando…';
+    await guardar(); $('clave').value = '';
+    const r = await window.respondo.probar();
+    $('estado').innerHTML = r.ok ? '<span class="ok">Conexión correcta.</span>' : `<span class="mal">${r.texto}</span>`;
+  };
+  cargar();
+</script></body></html>
