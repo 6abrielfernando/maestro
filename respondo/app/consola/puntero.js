@@ -20,7 +20,12 @@ function post(e) { $.CGEventPost($.kCGHIDEventTap, e); }
 function mover(dx, dy) {
   const p = pos(); const q = limites(p.x + dx, p.y + dy);
   const tipo = abajo.l ? $.kCGEventLeftMouseDragged : abajo.r ? $.kCGEventRightMouseDragged : $.kCGEventMouseMoved;
-  post($.CGEventCreateMouseEvent(null, tipo, $.CGPointMake(q.x, q.y), abajo.r ? $.kCGMouseButtonRight : $.kCGMouseButtonLeft));
+  const e = $.CGEventCreateMouseEvent(null, tipo, $.CGPointMake(q.x, q.y), abajo.r ? $.kCGMouseButtonRight : $.kCGMouseButtonLeft);
+  // El Dock, las esquinas activas y la barra de menús en pantalla completa miran el empuje (delta), no solo la posición:
+  // sin esto, al llegar al borde el puntero se queda quieto y el Dock no aparece.
+  $.CGEventSetIntegerValueField(e, 4 /* kCGMouseEventDeltaX */, Math.round(dx));
+  $.CGEventSetIntegerValueField(e, 5 /* kCGMouseEventDeltaY */, Math.round(dy));
+  post(e);
 }
 function boton(b, baja) {
   const p = pos(); const der = b === 'r';

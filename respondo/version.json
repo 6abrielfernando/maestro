@@ -1,6 +1,6 @@
 {
- "version": "1.5.2",
- "notas": "Trackpad: botones de Dictar, Respuesta y Responde así… sin salir de la vista.",
+ "version": "1.5.3",
+ "notas": "Mac: el Dock oculto y la barra de menús aparecen al llevar el puntero al borde desde el trackpad.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -8,12 +8,12 @@
   "claude.js": "d3d0a461c8ee9afa10910d64efaeff22b624b0a99a84d136cb0d4fd86cf6083a",
   "consola/index.js": "a6d7e52a1d51685c416366e26e1f785eb8e0569aa387fadc7ce4267be875cd56",
   "consola/ordenes.js": "0e1d2ed8913829a1d0e2dcd60476afddf276b731fa6cc5df21658dc7eff39afc",
-  "consola/puntero.js": "0b65f403c639fd514fa78fbf59c2ec14d4e6d721ea2422f62bd12f173c5a7d53",
+  "consola/puntero.js": "9620d16acf2c0dcaf042e7ac1896a8ff3df3c0974139baa5c08e17db3715f761",
   "consola/servidor.js": "5c3e215d623fd5270d0bc5d580807e50b5e61c98b7351afa72c4e4ab63548eef",
   "consola/sistema.js": "5b6022f6a9e6f97f9ced02adba11cfb6188dbd2636d180d1bba5ee68dcaa2ef6",
   "consola/teclas.js": "2e216b07539649eaf57ce45c6b0cbd4d4281deafbd8d4afbd97a9450dc71a9e7",
   "main.js": "24056d6c67d00742ac9870c577fa9b7c5b2537db10ae73e6288ac7134742b7c3",
-  "package.json": "1c56e223ad1f764b1b65d35b9deac2eed352ea9b6b8cda9ef13c8156c9361222",
+  "package.json": "bb7223b32e626f023c4eb06c98c34103a27cea6deadbff86aaa03ce51346d0b7",
   "preload.js": "76d2697ce39f2263956d8dbd36bf34a1689ebf1e010d9946728bf976336ded6c",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
