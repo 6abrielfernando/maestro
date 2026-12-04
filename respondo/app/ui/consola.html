@@ -124,7 +124,7 @@
   .tk.vz.ins{border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.1)}
   .tk.vz.ins.activo{background:rgba(56,189,248,.5);border-color:var(--azul)}
   .tk.vz.esperando{opacity:.6}
-  @media (max-width:500px){.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
+  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
   .tfeed{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
   .tfeed:empty{display:none}
   .tfeed .card textarea{min-height:80px}
@@ -223,9 +223,9 @@
 
 <div class="track" id="track" hidden>
   <div class="sup">
-    <b>Trackpad y teclado</b>
-    <label class="sens">Velocidad <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
-    <button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar e Intro">⇄ Lado</button><button class="tk x" id="cerrarTrack">Cerrar</button>
+    <b class="tit">Trackpad y teclado</b>
+    <label class="sens"><span>Velocidad</span> <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
+    <button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack">Cerrar</button>
   </div>
   <div class="voz">
     <button class="tk vz" id="tBorrador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>Respuesta</button>
@@ -234,10 +234,11 @@
   <div class="tfeed" id="tfeed"></div>
   <div class="zona izq" id="zona">
     <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: arrastrar (mover ventanas, seleccionar)<br>Cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app · juntar: Launchpad · separar: escritorio</div>
-    <!-- Lo que más se usa seguido, a mano del pulgar derecho -->
+    <!-- Lo que más se usa seguido, a mano del pulgar: Dictar, Intro y Borrar -->
     <div class="pulgar">
       <button class="tk vz dic grande" data-modo="dictar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Dictar<small>mantén</small></button>
       <button class="tk vz grande" data-k="Return"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 5v8a3 3 0 0 1-3 3H5M9 12l-4 4 4 4"/></svg>Intro</button>
+      <button class="tk vz grande" data-k="Backspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 5H9l-6 7 6 7h12zM17 9l-6 6M11 9l6 6"/></svg>Borrar<small>mantén</small></button>
     </div>
   </div>
   <div class="fila">
@@ -247,7 +248,7 @@
   </div>
   <div class="fila">
     <button class="tk" data-mod="Command" id="mCmd">⌘</button><button class="tk" data-mod="Alt" id="mAlt">⌥</button><button class="tk" data-mod="Control" id="mCtrl">⌃</button><button class="tk" data-mod="Shift">⇧</button>
-    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-k="Backspace">⌫</button><button class="tk" data-txt="?">?</button><button class="tk ancha" data-txt=" ">Espacio</button><button class="tk ancha" data-k="Return">↵ Intro</button>
+    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-txt="?">?</button><button class="tk ancha" data-txt=" ">Espacio</button>
     <button class="tk" data-k="Left">←</button><button class="tk" data-k="Up">↑</button><button class="tk" data-k="Down">↓</button><button class="tk" data-k="Right">→</button>
   </div>
   <div class="escribir" id="escribir" hidden>
