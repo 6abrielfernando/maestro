@@ -232,7 +232,7 @@
   </div>
   <div class="fila">
     <button class="tk" data-mod="Command" id="mCmd">⌘</button><button class="tk" data-mod="Alt" id="mAlt">⌥</button><button class="tk" data-mod="Control" id="mCtrl">⌃</button><button class="tk" data-mod="Shift">⇧</button>
-    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-k="Backspace">⌫</button><button class="tk" data-k="Return">↵</button>
+    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-k="Backspace">⌫</button><button class="tk" data-k="Return">↵</button><button class="tk" data-txt="?">?</button>
     <button class="tk" data-k="Left">←</button><button class="tk" data-k="Up">↑</button><button class="tk" data-k="Down">↓</button><button class="tk" data-k="Right">→</button>
   </div>
   <div class="escribir" id="escribir" hidden>
@@ -514,6 +514,12 @@ function atajo(tecla) {
   mods.clear(); pintarMods();
 }
 document.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => atajo(b.dataset.k));
+// Caracteres a un toque: si el cuadro de escritura está abierto, entran por él (así la copia sigue sincronizada)
+document.querySelectorAll('[data-txt]').forEach((b) => b.onclick = () => {
+  const t = b.dataset.txt, en = $('entrada');
+  if (!$('escribir').hidden) { const i = en.selectionStart ?? en.value.length; en.setRangeText(t, i, en.selectionEnd ?? i, 'end'); en.dispatchEvent(new Event('input')); }
+  else tx({ t: 'k', s: t });
+});
 
 // Teclado del iPad/iPhone: lo que escribes en la caja se replica en el ordenador mientras escribes,
 // incluidas las correcciones del corrector (se borra lo que cambió y se escribe lo nuevo)
