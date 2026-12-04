@@ -106,6 +106,19 @@
   .tk:active{transform:scale(.97)}
   .escribir{display:flex;gap:8px;align-items:stretch}
   .escribir textarea{flex:1;min-width:0;background:#101015;border:1px solid var(--morado);border-radius:14px;color:var(--texto);padding:10px 12px;font:inherit;font-size:17px;resize:none}
+  .voz{display:grid;grid-template-columns:1.3fr 1fr 1.3fr;gap:8px}
+  .tk.vz{height:58px;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px;position:relative;overflow:hidden}
+  .tk.vz svg{width:20px;height:20px}
+  .tk.vz small{font-weight:500;color:var(--apagado);font-size:12px}
+  .tk.vz.dic{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.12)}
+  .tk.vz.dic.activo{background:rgba(239,68,68,.6);border-color:var(--rojo)}
+  .tk.vz.ins{border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.1)}
+  .tk.vz.ins.activo{background:rgba(56,189,248,.5);border-color:var(--azul)}
+  .tk.vz.esperando{opacity:.6}
+  @media (max-width:500px){.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.voz{grid-template-columns:1fr 1fr 1fr}}
+  .tfeed{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
+  .tfeed:empty{display:none}
+  .tfeed .card textarea{min-height:80px}
   .sens{display:flex;align-items:center;gap:6px;color:var(--apagado);font-size:12px}
   .sens input{width:110px}
 
@@ -205,6 +218,12 @@
     <label class="sens">Velocidad <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
     <button class="tk x" id="cerrarTrack">Cerrar</button>
   </div>
+  <div class="voz">
+    <button class="tk vz dic" data-modo="dictar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Dictar <small>mantén</small></button>
+    <button class="tk vz" id="tBorrador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>Respuesta</button>
+    <button class="tk vz ins" data-modo="escuchar" data-para="instruccion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"/></svg>Responde así… <small>mantén</small></button>
+  </div>
+  <div class="tfeed" id="tfeed"></div>
   <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: arrastrar (mover ventanas, seleccionar)<br>Cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app · juntar: Launchpad · separar: escritorio</div>
   <div class="fila">
     <button class="tk ancho" data-clic="l">Clic</button>
@@ -285,6 +304,13 @@ function tarjeta(html, clase = '') {
   $('vacio')?.remove();
   const c = document.createElement('div');
   c.className = 'card ' + clase; c.innerHTML = html;
+  if (!$('track').hidden) {
+    $('tfeed').prepend(c);
+    while ($('tfeed').children.length > 2) $('feed').prepend($('tfeed').lastChild);
+    // Los avisos sin botones se van solos al panel principal
+    setTimeout(() => { if (c.parentNode === $('tfeed') && !c.querySelector('.acc, textarea')) $('feed').prepend(c); }, 5000);
+    return c;
+  }
   $('feed').prepend(c);
   while ($('feed').children.length > 30) $('feed').lastChild.remove();
   return c;
@@ -327,7 +353,7 @@ function mostrar(d) {
 }
 
 // ---------- botones de mantener pulsado ----------
-document.querySelectorAll('.b[data-modo]').forEach((b) => {
+document.querySelectorAll('[data-modo]').forEach((b) => {
   let activo = false;
   const bajar = async (e) => {
     e.preventDefault();
@@ -356,12 +382,12 @@ document.querySelectorAll('.b[data-modo]').forEach((b) => {
 document.addEventListener('visibilitychange', () => { if (document.hidden) api('dictar', { estado: 'arriba' }).catch(() => {}); });
 
 // Respuesta automática (un toque)
-$('bBorrador').addEventListener('click', async () => {
-  const b = $('bBorrador'); b.classList.add('esperando');
+[$('bBorrador'), $('tBorrador')].forEach((b) => b.addEventListener('click', async () => {
+  b.classList.add('esperando');
   try { await api('respondo', {}); tarjeta('<div class="r">Respondo está escribiendo el borrador en el ordenador</div>', 'ok'); }
   catch (e) { tarjeta(`<div class="r">${esc(e.message)}</div>`, 'error'); }
   finally { setTimeout(() => b.classList.remove('esperando'), 1200); }
-});
+}));
 
 // ---------- caja de texto ----------
 document.querySelectorAll('.chip').forEach((c) => c.onclick = () => {
@@ -391,7 +417,7 @@ let sens = Number(localStorage.getItem('consola:sens') || 1.4);
 $('sens').value = sens;
 $('sens').oninput = (e) => { sens = Number(e.target.value); localStorage.setItem('consola:sens', sens); };
 $('abrirTrack').onclick = $('tileTrack').onclick = () => { $('track').hidden = false; abrirWs(); };
-$('cerrarTrack').onclick = () => { $('track').hidden = true; $('entrada').blur(); soltarArrastre(); ws?.close(); };
+$('cerrarTrack').onclick = () => { while ($('tfeed').lastChild) $('feed').prepend($('tfeed').lastChild); $('track').hidden = true; $('entrada').blur(); soltarArrastre(); ws?.close(); };
 
 // Gestos
 const sup = $('superficie');
