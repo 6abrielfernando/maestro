@@ -9,6 +9,7 @@ const servidor = require('./servidor');
 const teclas = require('./teclas');
 const sistema = require('./sistema');
 const ordenes = require('./ordenes');
+const puntero = require('./puntero');
 
 const MAC = process.platform === 'darwin';
 
@@ -190,6 +191,18 @@ function iniciar(d) {
     nuevoToken: (t, nombre) => { cfg.aparatos.push({ t, nombre, desde: new Date().toISOString() }); d.guardarConfig(); d.mostrarIndicador(`Consola emparejada: ${nombre}`, 'ok', 3000); },
     accion,
     alConectar: () => srv.enviar('app', { alFrente }),
+    // Trackpad y teclado
+    mensaje: (m) => {
+      switch (m.t) {
+        case 'm': puntero.mover(Number(m.x) || 0, Number(m.y) || 0); break;
+        case 'b': puntero.boton(m.b, !!m.d); break;
+        case 'c': puntero.clic(m.b === 'r' ? 'r' : 'l', Math.min(3, Number(m.n) || 1)); break;
+        case 'w': puntero.rueda(Number(m.y) || 0, Number(m.x) || 0); break;
+        case 'k': puntero.texto(String(m.s || '').slice(0, 500)); break;
+        case 'a': puntero.tecla(String(m.k || '')).catch(() => {}); break;
+      }
+    },
+    wsCerrado: () => { puntero.boton('l', false); },
   });
   if (process.env.RESPONDO_PRUEBA_CONSOLA) setTimeout(() => console.log('[consola] codigo', srv.nuevoCodigo()), 500);
   srv.arrancar().catch((e) => d.mostrarIndicador(`Consola: el puerto ${cfg.consolaPuerto} está ocupado (${e.code || e.message})`, 'error', 6000));

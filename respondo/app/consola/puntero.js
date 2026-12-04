@@ -1,0 +1,107 @@
+// Trackpad y teclado a distancia: mover el ratón, clics, desplazamiento y escribir texto.
+// Un proceso auxiliar se queda abierto y recibe órdenes por la entrada estándar (rápido, sin abrir uno por evento).
+const { spawn, execFile } = require('child_process');
+const teclas = require('./teclas');
+
+const MAC = process.platform === 'darwin';
+const WIN = process.platform === 'win32';
+
+// ---------------- Mac: JavaScript for Automation + CoreGraphics ----------------
+const JXA = `ObjC.import('CoreGraphics'); ObjC.import('Foundation');
+const ent = $.NSFileHandle.fileHandleWithStandardInput;
+let abajo = { l: false, r: false }, ultimoClic = 0, cuenta = 1;
+function pos() { return $.CGEventGetLocation($.CGEventCreate(null)); }
+function limites(x, y) {
+  const r = $.CGDisplayBounds($.CGMainDisplayID());
+  // Con varias pantallas, dejamos ir más allá de la principal: macOS recorta por su cuenta
+  return { x: Math.max(-10000, Math.min(20000, x)), y: Math.max(-10000, Math.min(20000, y)), r };
+}
+function post(e) { $.CGEventPost($.kCGHIDEventTap, e); }
+function mover(dx, dy) {
+  const p = pos(); const q = limites(p.x + dx, p.y + dy);
+  const tipo = abajo.l ? $.kCGEventLeftMouseDragged : abajo.r ? $.kCGEventRightMouseDragged : $.kCGEventMouseMoved;
+  post($.CGEventCreateMouseEvent(null, tipo, $.CGPointMake(q.x, q.y), abajo.r ? $.kCGMouseButtonRight : $.kCGMouseButtonLeft));
+}
+function boton(b, baja) {
+  const p = pos(); const der = b === 'r';
+  const t = der ? (baja ? $.kCGEventRightMouseDown : $.kCGEventRightMouseUp) : (baja ? $.kCGEventLeftMouseDown : $.kCGEventLeftMouseUp);
+  if (baja) { const ahora = Date.now(); cuenta = ahora - ultimoClic < 400 ? cuenta + 1 : 1; ultimoClic = ahora; }
+  const e = $.CGEventCreateMouseEvent(null, t, p, der ? $.kCGMouseButtonRight : $.kCGMouseButtonLeft);
+  $.CGEventSetIntegerValueField(e, $.kCGMouseEventClickState, cuenta);
+  post(e); abajo[der ? 'r' : 'l'] = baja;
+}
+function rueda(dy, dx) { post($.CGEventCreateScrollWheelEvent(null, $.kCGScrollEventUnitPixel, 2, Math.round(dy), Math.round(dx))); }
+const se = Application('System Events');
+function texto(t) { se.keystroke(t); } // respeta tildes, eñes y mayúsculas
+function linea(l) {
+  const p = l.split(' ');
+  if (p[0] === 'm') mover(+p[1], +p[2]);
+  else if (p[0] === 'b') boton(p[1], p[2] === '1');
+  else if (p[0] === 'w') rueda(+p[1], +p[2]);
+  else if (p[0] === 't') texto(decodeURIComponent(p.slice(1).join(' ')));
+}
+let resto = '';
+while (true) {
+  const d = ent.availableData;
+  if (d.length === 0) break;
+  resto += $.NSString.alloc.initWithDataEncoding(d, $.NSUTF8StringEncoding).js;
+  let i;
+  while ((i = resto.indexOf('\\n')) >= 0) { const l = resto.slice(0, i); resto = resto.slice(i + 1); try { linea(l); } catch (e) {} }
+}`;
+
+// ---------------- Windows: PowerShell + user32 ----------------
+const PS = `Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Name M -Namespace R -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, System.UIntPtr e);'
+while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
+  $p = $l.Split(' ')
+  try {
+    switch ($p[0]) {
+      'm' { [R.M]::mouse_event(1, [int]$p[1], [int]$p[2], 0, [System.UIntPtr]::Zero) }
+      'b' { $f = if ($p[1] -eq 'r') { if ($p[2] -eq '1') { 8 } else { 16 } } else { if ($p[2] -eq '1') { 2 } else { 4 } }; [R.M]::mouse_event($f, 0, 0, 0, [System.UIntPtr]::Zero) }
+      'w' { [R.M]::mouse_event(0x800, 0, 0, [int](-[double]$p[1] * 3), [System.UIntPtr]::Zero); if ([double]$p[2] -ne 0) { [R.M]::mouse_event(0x1000, 0, 0, [int]([double]$p[2] * 3), [System.UIntPtr]::Zero) } }
+      't' { $t = [Uri]::UnescapeDataString(($p[1..($p.Length-1)] -join ' ')); [System.Windows.Forms.SendKeys]::SendWait(($t -replace '([+^%~(){}\\[\\]])', '{$1}')) }
+    }
+  } catch {}
+}`;
+
+let proc = null;
+function auxiliar() {
+  if (proc && !proc.killed && proc.exitCode === null) return proc;
+  if (MAC) proc = spawn('osascript', ['-l', 'JavaScript', '-e', JXA]);
+  else if (WIN) proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', PS], { windowsHide: true });
+  else return null;
+  proc.on('exit', () => { proc = null; });
+  proc.stderr?.on('data', (d) => console.error('[puntero]', String(d).trim()));
+  return proc;
+}
+const enviar = (l) => {
+  const p = auxiliar();
+  if (p) { p.stdin.write(l + '\n'); return; }
+  // Linux (pruebas): xdotool
+  const x = l.split(' ');
+  const a = x[0] === 'm' ? ['mousemove_relative', '--', x[1], x[2]] : x[0] === 'b' ? [x[2] === '1' ? 'mousedown' : 'mouseup', x[1] === 'r' ? '3' : '1']
+    : x[0] === 'w' ? ['click', +x[1] > 0 ? '5' : '4'] : x[0] === 't' ? ['type', '--', decodeURIComponent(x.slice(1).join(' '))] : null;
+  if (a) execFile('xdotool', a, () => {});
+};
+
+// Movimientos acumulados: se mandan como mucho cada 8 ms
+let acum = [0, 0], temporizador = null;
+function mover(dx, dy) {
+  acum[0] += dx; acum[1] += dy;
+  if (temporizador) return;
+  temporizador = setTimeout(() => {
+    temporizador = null;
+    const [x, y] = acum.map(Math.round); acum = [acum[0] - x, acum[1] - y];
+    if (x || y) enviar(`m ${x} ${y}`);
+  }, 8);
+}
+
+module.exports = {
+  mover,
+  boton: (b, baja) => enviar(`b ${b === 'r' ? 'r' : 'l'} ${baja ? 1 : 0}`),
+  clic: (b = 'l', n = 1) => { for (let i = 0; i < n; i++) { enviar(`b ${b} 1`); enviar(`b ${b} 0`); } },
+  rueda: (dy, dx = 0) => enviar(`w ${Math.round(dy)} ${Math.round(dx)}`),
+  texto: (t) => { if (t) enviar(`t ${encodeURIComponent(t)}`); },
+  tecla: (atajo) => teclas.pulsar(atajo),
+  cerrar: () => { try { proc?.stdin.end(); proc?.kill(); } catch { /* ya cerrado */ } },
+};

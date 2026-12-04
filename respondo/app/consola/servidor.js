@@ -80,6 +80,36 @@ function crear(o) {
     }
   });
 
+  // WebSocket mínimo para el trackpad (muchos mensajes pequeños por segundo)
+  servidor.on('upgrade', (req, sock) => {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname !== '/api/ws' || !autorizado(req, url) || !req.headers['sec-websocket-key']) { sock.destroy(); return; }
+    const acepta = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+    sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acepta}\r\n\r\n`);
+    sock.setNoDelay(true);
+    let buf = Buffer.alloc(0);
+    sock.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      while (buf.length >= 2) {
+        const op = buf[0] & 0x0f; let len = buf[1] & 0x7f; let i = 2;
+        if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); i = 4; }
+        else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); i = 10; }
+        if (len > 65536) { sock.destroy(); return; }
+        const enmasc = buf[1] & 0x80;
+        if (buf.length < i + (enmasc ? 4 : 0) + len) return;
+        const mask = enmasc ? buf.subarray(i, i + 4) : null; i += enmasc ? 4 : 0;
+        const datos = Buffer.from(buf.subarray(i, i + len));
+        if (mask) for (let k = 0; k < datos.length; k++) datos[k] ^= mask[k & 3];
+        buf = buf.subarray(i + len);
+        if (op === 8) { sock.end(Buffer.from([0x88, 0])); return; }
+        if (op === 9) { sock.write(Buffer.concat([Buffer.from([0x8a, datos.length]), datos])); continue; }
+        if (op === 1) { try { o.mensaje?.(JSON.parse(datos.toString('utf8'))); } catch { /* mensaje roto */ } }
+      }
+    });
+    sock.on('error', () => {});
+    sock.on('close', () => o.wsCerrado?.());
+  });
+
   function fichero(res, nombre) {
     const f = path.join(UI, nombre);
     if (!f.startsWith(UI) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }

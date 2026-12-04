@@ -85,6 +85,24 @@
   footer input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--borde);border-radius:14px;color:var(--texto);padding:13px 14px;font:inherit;font-size:16px}
   footer input::placeholder{color:#5c5c68}
 
+  /* Trackpad y teclado */
+  .bTrack{border:1px solid var(--borde);background:var(--panel);color:var(--texto);border-radius:999px;padding:6px 12px;font:600 13px/1 inherit;display:flex;align-items:center;gap:6px;cursor:pointer;flex:none}
+  .bTrack svg{width:16px;height:16px}
+  .track{position:fixed;inset:0;z-index:8;background:var(--fondo);display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));gap:10px}
+  .track .sup{display:flex;align-items:center;gap:10px}
+  .track .sup b{font-size:17px}
+  .track .sup .x{margin-left:auto}
+  .superficie{flex:1;border-radius:24px;border:1px solid var(--borde);background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01));touch-action:none;-webkit-user-select:none;user-select:none;position:relative;display:grid;place-items:center;color:#4b4b56;font-size:14px;text-align:center;line-height:1.6;padding:20px}
+  .superficie.arrastra{border-color:var(--morado);background:rgba(139,92,246,.12)}
+  .fila{display:flex;gap:8px;flex-wrap:wrap}
+  .tk{border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:12px;min-width:48px;height:46px;padding:0 12px;font:600 15px/1 inherit;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+  .tk.ancho{flex:1}
+  .tk.on{background:var(--morado);border-color:var(--morado)}
+  .tk:active{transform:scale(.97)}
+  .entradaTeclado{position:absolute;opacity:0;width:1px;height:1px;left:-100px;top:0}
+  .sens{display:flex;align-items:center;gap:6px;color:var(--apagado);font-size:12px}
+  .sens input{width:110px}
+
   /* Emparejar */
   .emparejar{position:fixed;inset:0;display:grid;place-items:center;padding:24px;background:var(--fondo);z-index:10}
   .emparejar .caja{max-width:420px;width:100%;text-align:center}
@@ -121,7 +139,8 @@
 <div class="app">
   <header>
     <div class="marca">Consola<small id="equipo">—</small></div>
-    <div class="estado"><span class="punto" id="punto"></span><span class="frente" id="frente">Conectando…</span></div>
+    <div class="estado"><span class="punto" id="punto"></span><span class="frente" id="frente">Conectando…</span>
+      <button class="bTrack" id="abrirTrack" aria-label="Trackpad y teclado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Trackpad</button></div>
   </header>
 
   <main>
@@ -168,6 +187,26 @@
     </div>
     <input id="caja" placeholder="O escríbelo (o dicta con el micro del teclado)" enterkeyhint="send" autocomplete="off">
   </footer>
+</div>
+
+<div class="track" id="track" hidden>
+  <div class="sup">
+    <b>Trackpad y teclado</b>
+    <label class="sens">Velocidad <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
+    <button class="tk x" id="cerrarTrack">Cerrar</button>
+  </div>
+  <div class="superficie" id="superficie">Un dedo: mover · toque: clic · doble toque: doble clic<br>Dos dedos: desplazar · toque con dos dedos: clic derecho<br>Mantén y arrastra para seleccionar o mover</div>
+  <div class="fila">
+    <button class="tk ancho" data-clic="l">Clic</button>
+    <button class="tk ancho" data-clic="r">Clic derecho</button>
+    <button class="tk ancho" id="bTeclado">⌨︎ Teclado</button>
+  </div>
+  <div class="fila">
+    <button class="tk" data-mod="Command" id="mCmd">⌘</button><button class="tk" data-mod="Alt" id="mAlt">⌥</button><button class="tk" data-mod="Control" id="mCtrl">⌃</button><button class="tk" data-mod="Shift">⇧</button>
+    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk" data-k="Backspace">⌫</button><button class="tk" data-k="Return">↵</button>
+    <button class="tk" data-k="Left">←</button><button class="tk" data-k="Up">↑</button><button class="tk" data-k="Down">↓</button><button class="tk" data-k="Right">→</button>
+  </div>
+  <input class="entradaTeclado" id="entrada" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter">
 </div>
 
 <div class="emparejar" id="emparejar" hidden>
@@ -220,6 +259,8 @@ function conectar() {
     $('equipo').textContent = d.equipo;
     $('frente').textContent = d.alFrente || 'Conectado';
     const mac = d.sistema === 'mac';
+    sistemaMac = mac;
+    if (!mac) { $('mCmd').textContent = 'Ctrl'; $('mCmd').dataset.mod = 'Control'; $('mCtrl').textContent = 'Win'; $('mCtrl').dataset.mod = 'Command'; $('mAlt').textContent = 'Alt'; }
     $('kDictar').textContent = (d.atajoDictado || 'Alt+Space').replace(/Alt|Option/i, mac ? '⌥' : 'Alt').replace(/Control/i, mac ? '⌃' : 'Ctrl').replace(/Command/i, '⌘').replace(/Shift/i, '⇧').replace(/\+/g, ' ').replace('Space', 'Espacio');
   }).catch(() => {});
 }
@@ -309,6 +350,96 @@ $('caja').addEventListener('keydown', async (e) => {
   if (e.key !== 'Enter' || !e.target.value.trim()) return;
   const texto = e.target.value.trim(); e.target.value = ''; e.target.blur();
   try { mostrar(await api('texto', { para: paraTexto, texto })); } catch (err) { tarjeta(`<div class="r">${esc(err.message)}</div>`, 'error'); }
+});
+
+// ---------- trackpad y teclado (WebSocket) ----------
+let ws = null, wsAbierto = false, sistemaMac = true;
+function abrirWs() {
+  if (ws && ws.readyState <= 1) return;
+  ws = new WebSocket(`ws://${location.host}/api/ws?t=${encodeURIComponent(token)}`);
+  ws.onopen = () => { wsAbierto = true; };
+  ws.onclose = () => { wsAbierto = false; if (!$('track').hidden) setTimeout(abrirWs, 800); };
+}
+const tx = (m) => { if (wsAbierto) ws.send(JSON.stringify(m)); };
+let sens = Number(localStorage.getItem('consola:sens') || 1.4);
+$('sens').value = sens;
+$('sens').oninput = (e) => { sens = Number(e.target.value); localStorage.setItem('consola:sens', sens); };
+$('abrirTrack').onclick = () => { $('track').hidden = false; abrirWs(); };
+$('cerrarTrack').onclick = () => { $('track').hidden = true; $('entrada').blur(); soltarArrastre(); ws?.close(); };
+
+// Gestos
+const sup = $('superficie');
+const dedos = new Map(); // id → {x, y, x0, y0, t0}
+let modo = null, inicio = 0, movido = 0, maxDedos = 0, arrastrando = false, tMantener = null, ultimoToque = 0;
+function soltarArrastre() { if (arrastrando) { tx({ t: 'b', b: 'l', d: 0 }); arrastrando = false; sup.classList.remove('arrastra'); } }
+sup.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); sup.setPointerCapture(e.pointerId);
+  dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  maxDedos = Math.max(maxDedos, dedos.size);
+  if (dedos.size === 1) {
+    inicio = performance.now(); movido = 0; maxDedos = 1;
+    // Mantener quieto: empieza a arrastrar
+    clearTimeout(tMantener);
+    tMantener = setTimeout(() => { if (dedos.size === 1 && movido < 8) { arrastrando = true; sup.classList.add('arrastra'); tx({ t: 'b', b: 'l', d: 1 }); } }, 380);
+  } else clearTimeout(tMantener);
+});
+sup.addEventListener('pointermove', (e) => {
+  const d = dedos.get(e.pointerId); if (!d) return;
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  d.x = e.clientX; d.y = e.clientY;
+  movido += Math.abs(dx) + Math.abs(dy);
+  if (movido > 8) clearTimeout(tMantener);
+  if (dedos.size >= 2) {
+    // Desplazar con dos dedos (se usa la media: cada dedo aporta la mitad)
+    tx({ t: 'w', y: dy * 1.2, x: dx * 1.2 });
+  } else if (dedos.size === 1) {
+    const v = Math.hypot(dx, dy);
+    const acel = sens * (1 + Math.min(v, 40) / 14); // más rápido si mueves rápido
+    tx({ t: 'm', x: dx * acel, y: dy * acel });
+  }
+});
+function finDedo(e) {
+  if (!dedos.has(e.pointerId)) return;
+  dedos.delete(e.pointerId);
+  if (dedos.size > 0) return;
+  clearTimeout(tMantener);
+  const corto = performance.now() - inicio < 260 && movido < 12;
+  if (arrastrando) { soltarArrastre(); }
+  else if (corto && maxDedos >= 2) tx({ t: 'c', b: 'r' });
+  else if (corto) { tx({ t: 'c', b: 'l' }); ultimoToque = performance.now(); }
+  maxDedos = 0;
+}
+sup.addEventListener('pointerup', finDedo);
+sup.addEventListener('pointercancel', finDedo);
+
+document.querySelectorAll('[data-clic]').forEach((b) => b.onclick = () => tx({ t: 'c', b: b.dataset.clic }));
+
+// Teclas especiales y modificadores
+const mods = new Set();
+const pintarMods = () => document.querySelectorAll('[data-mod]').forEach((b) => b.classList.toggle('on', mods.has(b.dataset.mod)));
+document.querySelectorAll('[data-mod]').forEach((b) => b.onclick = () => { mods.has(b.dataset.mod) ? mods.delete(b.dataset.mod) : mods.add(b.dataset.mod); pintarMods(); });
+function atajo(tecla) {
+  tx({ t: 'a', k: [...mods, tecla].join('+') });
+  mods.clear(); pintarMods();
+}
+document.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => atajo(b.dataset.k));
+
+// Teclado del iPad/iPhone
+const ent = $('entrada');
+$('bTeclado').onclick = () => { ent.focus(); };
+ent.addEventListener('beforeinput', (e) => {
+  e.preventDefault();
+  if (e.inputType === 'insertText' || e.inputType === 'insertReplacementText' || e.inputType === 'insertFromPaste') {
+    const s = e.data ?? e.dataTransfer?.getData('text') ?? '';
+    if (!s) return;
+    if (mods.size && s.length === 1) atajo(s.toLowerCase());
+    else tx({ t: 'k', s });
+  } else if (e.inputType === 'deleteContentBackward') atajo('Backspace');
+  else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') atajo('Return');
+});
+ent.addEventListener('keydown', (e) => {
+  const esp = { Enter: 'Return', Backspace: 'Backspace', Tab: 'Tab', Escape: 'Escape', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' }[e.key];
+  if (esp) { e.preventDefault(); atajo(esp); }
 });
 
 // ---------- arranque ----------
