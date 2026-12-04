@@ -232,8 +232,8 @@ function iniciar(d) {
 
   // ---------------- ventana «Conectar iPad o iPhone» ----------------
   let vConectar = null;
-  ipcMain.handle('consola:datos', () => ({
-    codigo: srv.nuevoCodigo(), direcciones: srv.direcciones(),
+  ipcMain.handle('consola:datos', async () => ({
+    codigo: srv.nuevoCodigo(), fijo: await srv.comprobarNombre(), direcciones: srv.direcciones(),
     aparatos: cfg.aparatos.map((a) => ({ nombre: a.nombre, desde: a.desde, id: a.t.slice(0, 8) })),
   }));
   ipcMain.handle('consola:olvidar', (_e, id) => { cfg.aparatos = cfg.aparatos.filter((a) => !a.t.startsWith(id)); d.guardarConfig(); return true; });

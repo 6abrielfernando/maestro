@@ -5,6 +5,26 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const dns = require('dns');
+const { execFileSync } = require('child_process');
+
+// Nombre fijo del ordenador en la red local (Bonjour/mDNS). No cambia al cambiar de wifi ni de IP,
+// así que el iPad guarda una sola dirección y su emparejamiento no se pierde.
+function nombreLocal() {
+  let n = '';
+  if (process.platform === 'darwin') { try { n = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 2000 }).trim(); } catch {} }
+  if (!n) n = os.hostname().replace(/\.local$/i, '');
+  return n ? n + '.local' : '';
+}
+// ¿El nombre .local responde con una IP de este ordenador? Solo entonces lo usamos en el QR.
+function nombreLocalValido() {
+  const n = nombreLocal();
+  if (!n) return Promise.resolve('');
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve(''), 2500);
+    dns.lookup(n, { family: 4, all: true }, (e, l) => { clearTimeout(t); resolve(!e && (l || []).some((x) => ips().includes(x.address)) ? n : ''); });
+  });
+}
 
 const UI = path.join(__dirname, '..', 'ui');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' };
@@ -23,7 +43,8 @@ function ips() {
  * @param {(accion: string, datos: object, aparato: string) => Promise<object>} o.accion
  */
 function crear(o) {
-  let codigo = null, codigoHasta = 0, fallos = 0, bloqueoHasta = 0;
+  let codigo = null, codigoHasta = 0, fallos = 0, bloqueoHasta = 0, nombreOk = '';
+  nombreLocalValido().then((n) => { nombreOk = n; });
   const clientes = new Set();
 
   const json = (res, st, d) => { res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(d)); };
@@ -46,13 +67,16 @@ function crear(o) {
       if (p === '/manifest.webmanifest') return fichero(res, 'consola.webmanifest');
 
       if (p === '/api/emparejar' && req.method === 'POST') {
-        if (Date.now() < bloqueoHasta) return json(res, 429, { error: 'Demasiados intentos. Espera un minuto.' });
+        if (Date.now() < bloqueoHasta) return json(res, 429, { error: `Demasiados intentos. Espera ${Math.ceil((bloqueoHasta - Date.now()) / 1000)} segundos o pide un código nuevo en el ordenador.` });
         const d = await leer(req);
         if (!codigo || Date.now() > codigoHasta || String(d.codigo || '') !== codigo) {
-          if (++fallos >= 5) { bloqueoHasta = Date.now() + 60000; fallos = 0; }
+          // Freno contra quien pruebe códigos al azar: 8 fallos seguidos = 20 s de espera.
+          // Pedir un código nuevo en el ordenador quita la espera.
+          if (++fallos >= 8) { bloqueoHasta = Date.now() + 20000; fallos = 0; }
           return json(res, 403, { error: 'Código incorrecto o caducado. Míralo en el ordenador: Respondo → Consola.' });
         }
-        fallos = 0; codigo = null;
+        // El código sirve durante su media hora para varios aparatos (Safari y la app de la pantalla de inicio guardan por separado)
+        fallos = 0;
         const t = crypto.randomBytes(24).toString('hex');
         o.nuevoToken(t, String(d.nombre || 'Aparato').slice(0, 40));
         return json(res, 200, { token: t, equipo: os.hostname().replace(/\.local$/, '') });
@@ -121,13 +145,16 @@ function crear(o) {
     arrancar: () => new Promise((resolve, reject) => { servidor.once('error', reject); servidor.listen(o.puerto, '0.0.0.0', () => resolve()); }),
     parar: () => servidor.close(),
     /** Código de 6 cifras para emparejar un aparato nuevo (vale 10 minutos). */
-    nuevoCodigo() { codigo = String(crypto.randomInt(0, 1e6)).padStart(6, '0'); codigoHasta = Date.now() + 10 * 60000; return codigo; },
+    nuevoCodigo() { codigo = String(crypto.randomInt(0, 1e6)).padStart(6, '0'); codigoHasta = Date.now() + 30 * 60000; fallos = 0; bloqueoHasta = 0; nombreLocalValido().then((n) => { nombreOk = n; }); return codigo; },
     enviar(evento, datos) { const m = `event: ${evento}\ndata: ${JSON.stringify(datos)}\n\n`; for (const c of clientes) c.write(m); },
     hayClientes: () => clientes.size > 0,
+    /** Primero la dirección fija por nombre (si responde), luego las IP de ahora. */
     direcciones: () => {
-      const host = os.hostname().replace(/\.local$/, '') + '.local';
-      return [`http://${host}:${o.puerto}`, ...ips().map((ip) => `http://${ip}:${o.puerto}`)];
+      const n = nombreOk || nombreLocal();
+      return [...(n ? [`http://${n}:${o.puerto}`] : []), ...ips().map((ip) => `http://${ip}:${o.puerto}`)];
     },
+    nombreFijo: () => nombreOk,
+    comprobarNombre: async () => (nombreOk = await nombreLocalValido()),
   };
 }
 
