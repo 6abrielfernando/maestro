@@ -125,7 +125,7 @@ async function buscarArchivos(consulta) {
 }
 async function escribir(texto, clipboard) {
   // Por el portapapeles: respeta tildes y eñes
-  const antes = clipboard.readText();
+  let antes = ''; try { antes = String((await clipboard.readText()) ?? ''); } catch {}
   await clipboard.writeText(texto);
   await teclas.pulsar(MAC ? 'Command+V' : 'Control+V');
   setTimeout(() => clipboard.writeText(antes), 800);

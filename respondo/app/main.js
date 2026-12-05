@@ -3,6 +3,9 @@ const {
   app, globalShortcut, Tray, Menu, BrowserWindow, desktopCapturer, screen, clipboard,
   nativeImage, safeStorage, ipcMain, shell, Notification, systemPreferences,
 } = require('electron');
+// Un fallo inesperado no debe abrir avisos en bucle ni tumbar la app: se apunta en el registro y se sigue
+process.on('uncaughtException', (e) => { try { console.error('[Respondo] error no controlado:', e && e.stack || e); } catch {} });
+process.on('unhandledRejection', (e) => { try { console.error('[Respondo] promesa rechazada:', e && e.stack || e); } catch {} });
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
