@@ -1,6 +1,8 @@
 // La Consola: el iPad o el iPhone como extensión del ordenador.
 // Dictar con Handy a distancia, Respondo, órdenes por voz e ideas al segundo cerebro.
 const { BrowserWindow, ipcMain, clipboard, screen, app, dialog } = require('electron');
+// En las versiones nuevas de Electron, readText puede devolver una promesa: siempre texto, y nunca un fallo
+const leerPorta = async () => { try { return String((await clipboard.readText()) ?? ''); } catch { return ''; } };
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -40,7 +42,7 @@ function iniciar(d) {
     const v = ventanaEscucha();
     const dsp = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     v.setPosition(Math.round(dsp.x + (dsp.width - 520) / 2), dsp.y + 40);
-    textoEscucha = ''; ultimoCambio = 0; portaAntes = clipboard.readText();
+    textoEscucha = ''; ultimoCambio = 0; portaAntes = await leerPorta();
     v.webContents.send('escucha', { titulo });
     if (MAC) app.focus({ steal: true });
     v.show(); v.focus(); v.webContents.focus();
@@ -53,16 +55,16 @@ function iniciar(d) {
     await teclas.tecla(cfg.atajoDictado, false);
     // Handy transcribe al soltar: esperamos a que el texto deje de cambiar
     const inicio = Date.now();
-    await new Promise((resolve) => {
-      const t = setInterval(() => {
-        const quieto = textoEscucha.trim() && Date.now() - ultimoCambio > 900;
-        const porta = !textoEscucha.trim() && Date.now() - inicio > 2500 && clipboard.readText().trim() && clipboard.readText() !== portaAntes;
-        if (quieto || (porta && Date.now() - inicio > 4000) || Date.now() - inicio > 20000) { clearInterval(t); resolve(); }
-      }, 150);
-    });
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 150));
+      const quieto = textoEscucha.trim() && Date.now() - ultimoCambio > 900;
+      let porta = false;
+      if (!textoEscucha.trim() && Date.now() - inicio > 2500) { const p = await leerPorta(); porta = !!p.trim() && p !== portaAntes; }
+      if (quieto || (porta && Date.now() - inicio > 4000) || Date.now() - inicio > 20000) break;
+    }
     let texto = textoEscucha.trim();
     // Plan B: si Handy no pudo escribir en la ventana, su texto suele quedar en el portapapeles
-    if (!texto) { const p = clipboard.readText().trim(); if (p && p !== portaAntes.trim()) texto = p; }
+    if (!texto) { const p = (await leerPorta()).trim(); if (p && p !== portaAntes.trim()) texto = p; }
     if (vEscucha && !vEscucha.isDestroyed()) vEscucha.hide();
     if (appPrevia) await sistema.activarApp(appPrevia).catch(() => {});
     await new Promise((r) => setTimeout(r, 250));
