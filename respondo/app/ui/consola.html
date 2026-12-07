@@ -246,7 +246,7 @@
   <div class="sup">
     <b class="tit">Trackpad y teclado</b>
     <label class="sens"><span>Velocidad</span> <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
-    <button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack">Cerrar</button>
+    <button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack" title="Ir al panel con los botones grandes y los avisos">Panel</button>
   </div>
   <div class="voz">
     <button class="tk vz" id="tBorrador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>Respuesta</button>
@@ -357,7 +357,7 @@ async function emparejar(codigo) {
   const d = r ? await r.json().catch(() => ({})) : {};
   if (!r || !r.ok) { $('emparejar').hidden = false; $('errEmp').textContent = d.error || 'No se pudo conectar.'; return; }
   guardarActual(d.token, d.equipo);
-  $('emparejar').hidden = true; conectar();
+  $('emparejar').hidden = true; conectar(); abrirTrackpad();
 }
 $('bEmparejar').onclick = () => emparejar($('codigo').value.trim());
 $('codigo').addEventListener('input', (e) => { if (e.target.value.replace(/\D/g, '').length === 6) emparejar(e.target.value.trim()); });
@@ -519,7 +519,9 @@ const tx = (m) => { if (wsAbierto) ws.send(JSON.stringify(m)); };
 let sens = Number(localStorage.getItem('consola:sens') || 1.4);
 $('sens').value = sens;
 $('sens').oninput = (e) => { sens = Number(e.target.value); localStorage.setItem('consola:sens', sens); };
-$('abrirTrack').onclick = $('tileTrack').onclick = () => { $('track').hidden = false; abrirWs(); };
+// El trackpad es la vista principal: se abre al arrancar. «Panel» lleva a los botones grandes y avisos.
+function abrirTrackpad() { $('track').hidden = false; abrirWs(); }
+$('abrirTrack').onclick = $('tileTrack').onclick = abrirTrackpad;
 // Dictar e Intro a la izquierda o a la derecha, a gusto de cada uno (se recuerda en este aparato)
 const ponerLado = (l) => { $('zona').classList.toggle('izq', l !== 'der'); try { localStorage.setItem('consola:lado', l); } catch {} };
 ponerLado((() => { try { return localStorage.getItem('consola:lado'); } catch { return null; } })() || 'izq');
@@ -805,6 +807,6 @@ if (c) { BASE = CASA; token = tokenCasa; try { localStorage.setItem('consola:act
 setTimeout(() => cargarJsQR().catch(() => {}), 2500);
 if (!token && c) emparejar(c);
 else if (!token) $('emparejar').hidden = false;
-else conectar();
+else { conectar(); abrirTrackpad(); }
 </script>
 </body></html>
