@@ -60,6 +60,7 @@ function crear(o) {
   const NOMBRE = nombreVisible();
   // Otros Respondo de la red: cada uno se anuncia por UDP cada 5 s
   const otros = new Map();
+  let remotaBase = ''; // https://equipo.red.ts.net:8443 si el acceso remoto con Tailscale está activo
   const leer = (req) => new Promise((resolve) => {
     let b = ''; req.on('data', (c) => { b += c; if (b.length > 1e6) req.destroy(); });
     req.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch { resolve({}); } });
@@ -109,7 +110,7 @@ function crear(o) {
       if (p === '/api/equipos') {
         const ahora = Date.now();
         for (const [k, v] of otros) if (ahora - v.visto > 20000) otros.delete(k);
-        return json(res, 200, { yo: { nombre: NOMBRE, base: baseFija() }, otros: [...otros.values()].map(({ nombre, base }) => ({ nombre, base })) });
+        return json(res, 200, { yo: { nombre: NOMBRE, base: baseFija(), remota: remotaBase }, otros: [...otros.values()].map(({ nombre, base, remota }) => ({ nombre, base, remota })) });
       }
       if (p === '/api/accion' && req.method === 'POST') {
         const d = await leer(req);
@@ -171,14 +172,14 @@ function crear(o) {
           const m = JSON.parse(buf.toString());
           if (m.app !== 'respondo' || ips().includes(rinfo.address)) return;
           const base = m.base || `http://${rinfo.address}:${m.puerto}`;
-          otros.set(base, { nombre: String(m.nombre || rinfo.address).slice(0, 60), base, visto: Date.now() });
+          otros.set(base, { nombre: String(m.nombre || rinfo.address).slice(0, 60), base, remota: /^https:\/\/[\w.-]+\.ts\.net:\d+$/.test(m.remota || '') ? m.remota : '', visto: Date.now() });
         } catch {}
       });
       sock.bind(PUERTO_AVISO, () => {
         try { sock.setBroadcast(true); } catch {}
         const enviar = () => {
           const b = baseFija(); if (!b) return;
-          const msg = Buffer.from(JSON.stringify({ app: 'respondo', v: 1, nombre: NOMBRE, puerto: o.puerto, base: b }));
+          const msg = Buffer.from(JSON.stringify({ app: 'respondo', v: 1, nombre: NOMBRE, puerto: o.puerto, base: b, remota: remotaBase }));
           sock.send(msg, PUERTO_AVISO, '255.255.255.255', () => {});
         };
         enviar(); setInterval(enviar, 5000).unref();
@@ -200,6 +201,8 @@ function crear(o) {
     },
     nombreFijo: () => nombreOk,
     nombre: () => NOMBRE,
+    ponerRemota: (b) => { remotaBase = b || ''; },
+    remota: () => remotaBase,
     comprobarNombre: async () => (nombreOk = await nombreLocalValido()),
   };
 }
