@@ -6,10 +6,16 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const dns = require('dns');
+const dgram = require('dgram');
 const { execFileSync } = require('child_process');
 
 // Nombre fijo del ordenador en la red local (Bonjour/mDNS). No cambia al cambiar de wifi ni de IP,
 // así que el iPad guarda una sola dirección y su emparejamiento no se pierde.
+/** Nombre visible del ordenador («MacBook de Fernando», «FER-STATION»). */
+function nombreVisible() {
+  if (process.platform === 'darwin') { try { const n = execFileSync('scutil', ['--get', 'ComputerName'], { encoding: 'utf8', timeout: 2000 }).trim(); if (n) return n; } catch {} }
+  return os.hostname().replace(/\.local$/i, '');
+}
 function nombreLocal() {
   let n = '';
   if (process.platform === 'darwin') { try { n = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 2000 }).trim(); } catch {} }
@@ -47,7 +53,13 @@ function crear(o) {
   nombreLocalValido().then((n) => { nombreOk = n; });
   const clientes = new Set();
 
-  const json = (res, st, d) => { res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(d)); };
+  // La Consola abierta desde otro ordenador también puede hablar con este (selector de ordenadores).
+  // No hay riesgo: todo lo que no es emparejar exige el token del aparato.
+  const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, X-Token', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+  const json = (res, st, d) => { res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS }); res.end(JSON.stringify(d)); };
+  const NOMBRE = nombreVisible();
+  // Otros Respondo de la red: cada uno se anuncia por UDP cada 5 s
+  const otros = new Map();
   const leer = (req) => new Promise((resolve) => {
     let b = ''; req.on('data', (c) => { b += c; if (b.length > 1e6) req.destroy(); });
     req.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch { resolve({}); } });
@@ -60,6 +72,7 @@ function crear(o) {
   const servidor = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
+    if (req.method === 'OPTIONS') { res.writeHead(204, CORS); return res.end(); }
     try {
       // Página y recursos (sin datos: se pueden ver antes de emparejar)
       if (p === '/' || p === '/index.html') return fichero(res, 'consola.html');
@@ -79,19 +92,24 @@ function crear(o) {
         fallos = 0;
         const t = crypto.randomBytes(24).toString('hex');
         o.nuevoToken(t, String(d.nombre || 'Aparato').slice(0, 40));
-        return json(res, 200, { token: t, equipo: os.hostname().replace(/\.local$/, '') });
+        return json(res, 200, { token: t, equipo: NOMBRE });
       }
 
       if (!autorizado(req, url)) return json(res, 401, { error: 'Sin emparejar' });
 
       if (p === '/api/eventos') {
-        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', ...CORS });
         res.write('retry: 1500\n\n');
         clientes.add(res);
         const latido = setInterval(() => res.write(': latido\n\n'), 20000);
         req.on('close', () => { clearInterval(latido); clientes.delete(res); });
         o.alConectar?.();
         return;
+      }
+      if (p === '/api/equipos') {
+        const ahora = Date.now();
+        for (const [k, v] of otros) if (ahora - v.visto > 20000) otros.delete(k);
+        return json(res, 200, { yo: { nombre: NOMBRE, base: baseFija() }, otros: [...otros.values()].map(({ nombre, base }) => ({ nombre, base })) });
       }
       if (p === '/api/accion' && req.method === 'POST') {
         const d = await leer(req);
@@ -141,8 +159,35 @@ function crear(o) {
     fs.createReadStream(f).pipe(res);
   }
 
+  const baseFija = () => { const ip = ips()[0]; return nombreOk ? `http://${nombreOk}:${o.puerto}` : ip ? `http://${ip}:${o.puerto}` : ''; };
+  const PUERTO_AVISO = 7782;
+  function anunciar() {
+    let sock;
+    try {
+      sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+      sock.on('error', () => { try { sock.close(); } catch {} });
+      sock.on('message', (buf, rinfo) => {
+        try {
+          const m = JSON.parse(buf.toString());
+          if (m.app !== 'respondo' || ips().includes(rinfo.address)) return;
+          const base = m.base || `http://${rinfo.address}:${m.puerto}`;
+          otros.set(base, { nombre: String(m.nombre || rinfo.address).slice(0, 60), base, visto: Date.now() });
+        } catch {}
+      });
+      sock.bind(PUERTO_AVISO, () => {
+        try { sock.setBroadcast(true); } catch {}
+        const enviar = () => {
+          const b = baseFija(); if (!b) return;
+          const msg = Buffer.from(JSON.stringify({ app: 'respondo', v: 1, nombre: NOMBRE, puerto: o.puerto, base: b }));
+          sock.send(msg, PUERTO_AVISO, '255.255.255.255', () => {});
+        };
+        enviar(); setInterval(enviar, 5000).unref();
+      });
+    } catch {}
+  }
+
   return {
-    arrancar: () => new Promise((resolve, reject) => { servidor.once('error', reject); servidor.listen(o.puerto, '0.0.0.0', () => resolve()); }),
+    arrancar: () => new Promise((resolve, reject) => { servidor.once('error', reject); servidor.listen(o.puerto, '0.0.0.0', () => { anunciar(); resolve(); }); }),
     parar: () => servidor.close(),
     /** Código de 6 cifras para emparejar un aparato nuevo (vale 10 minutos). */
     nuevoCodigo() { codigo = String(crypto.randomInt(0, 1e6)).padStart(6, '0'); codigoHasta = Date.now() + 30 * 60000; fallos = 0; bloqueoHasta = 0; nombreLocalValido().then((n) => { nombreOk = n; }); return codigo; },
@@ -154,6 +199,7 @@ function crear(o) {
       return [...(n ? [`http://${n}:${o.puerto}`] : []), ...ips().map((ip) => `http://${ip}:${o.puerto}`)];
     },
     nombreFijo: () => nombreOk,
+    nombre: () => NOMBRE,
     comprobarNombre: async () => (nombreOk = await nombreLocalValido()),
   };
 }
