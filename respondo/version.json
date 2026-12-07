@@ -1,6 +1,6 @@
 {
- "version": "1.6.0",
- "notas": "Consola: selector de ordenadores (Mac y PC desde la misma app), vincular con foto del QR y cartel «Desconectado» con opciones.",
+ "version": "1.6.1",
+ "notas": "Consola: el trackpad es la vista principal al abrir; el botón «Panel» lleva a los botones grandes.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -13,7 +13,7 @@
   "consola/sistema.js": "84982d4d38ad8f8ae1f3f92a029548e04c502e7e6c9062463ff39c39bee588f9",
   "consola/teclas.js": "87b1a6885ad9571324417bbbce72f8e987e16881a29a55151c728f82cde5d7ac",
   "main.js": "afb16f0e764ac4810efdb8f3f903212029fca033f22cf5b03438574975ed8996",
-  "package.json": "b29f15a0364c6811088fd000d4b1bccf8018151325617ac9f6875935c703c840",
+  "package.json": "27ecf322ba7e19d0277e0cc957a88a9a3d4332c710d20f164462c8eb50999e42",
   "preload.js": "76d2697ce39f2263956d8dbd36bf34a1689ebf1e010d9946728bf976336ded6c",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
@@ -21,7 +21,7 @@
   "ui/ajustes.html": "d13a026adfb21dfd5c3766cb470dedc2eb17fbd31fa3739a0c38bb00e3d9e640",
   "ui/consola-conectar.html": "3b9e9b58410b979c98b57d4af336b5e5935a44038ca8544039530cc74d42bbcc",
   "ui/consola-jsqr.js": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859",
-  "ui/consola.html": "a8eb46923d8fe22cee8833613d2642874d4615ef6b56e14409b832d00eb6f0c9",
+  "ui/consola.html": "56f24e60a1544ef79dc9d49754f94ecba9b3c408f975c4d60beac9ab125141e8",
   "ui/consola.webmanifest": "d89f06fdbf461ac6776313c0db1d28bf80915ba2a716299637cec8b8cb23751f",
   "ui/escucha.html": "ccf32b1df79e8ca51d857966bcb3f39278447fe15569b9ad748afd64640e9923",
   "ui/icono-consola-180.png": "12fdc63bbd72a858b995896a94e29d72f625ec784c09e4f6f80b74359a0363ed",
