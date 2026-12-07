@@ -65,6 +65,27 @@
   .respondo .b{min-height:120px}
   .feed{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px;-webkit-overflow-scrolling:touch}
   .vacio{color:var(--apagado);font-size:14px;text-align:center;margin:auto;max-width:28em;line-height:1.55}
+  /* Sin conexión: se ve la Consola atenuada detrás y un cartel delante */
+  .desc{position:fixed;inset:0;z-index:50;background:rgba(11,11,14,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px}
+  .desc[hidden]{display:none!important}
+  .desc .caja3{width:min(440px,100%);background:var(--panel);border:1px solid var(--borde);border-radius:20px;padding:22px;text-align:center;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+  .desc h2{margin:0;font-size:22px;display:flex;align-items:center;justify-content:center;gap:8px}
+  .desc h2::before{content:'';width:10px;height:10px;border-radius:50%;background:#ef4444;box-shadow:0 0 12px #ef4444}
+  .desc p{margin:0 0 6px;color:var(--apagado);line-height:1.45}
+  .desc .btn{width:100%;padding:13px}
+  /* Selector de ordenadores */
+  #equipo{cursor:pointer;border-bottom:1px dashed rgba(255,255,255,.25)}
+  #equipo::after{content:' ▾'}
+  .selector{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding:60px 14px 14px}
+  .selector[hidden]{display:none!important}
+  .selector .caja2{width:min(520px,100%);background:var(--panel);border:1px solid var(--borde);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:10px;max-height:80vh;overflow:auto}
+  .selector h2{margin:0;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+  .eq{display:flex;align-items:center;gap:10px;border:1px solid var(--borde);border-radius:14px;padding:10px 12px;background:#18181d}
+  .eq .n{flex:1;min-width:0}.eq .n b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.eq .n small{color:var(--apagado);font-size:12px}
+  .eq.actual{border-color:rgba(139,92,246,.6);background:rgba(139,92,246,.12)}
+  .eq input{width:92px;background:#0e0e12;color:var(--texto);border:1px solid var(--borde);border-radius:10px;padding:8px;font:inherit;text-align:center;letter-spacing:2px}
+  .selector .fila2{display:flex;gap:8px}.selector .fila2 input{flex:1;min-width:0;background:#0e0e12;color:var(--texto);border:1px solid var(--borde);border-radius:10px;padding:10px;font:inherit}
+  .selector .nota2{color:var(--apagado);font-size:13px;line-height:1.4}
   .card{background:var(--panel);border:1px solid var(--borde);border-radius:16px;padding:12px 14px;animation:entra .2s ease-out}
   @keyframes entra{from{opacity:0;transform:translateY(6px)}}
   .card .q{font-size:12px;color:var(--apagado);margin-bottom:4px}
@@ -124,7 +145,7 @@
   .tk.vz.ins{border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.1)}
   .tk.vz.ins.activo{background:rgba(56,189,248,.5);border-color:var(--azul)}
   .tk.vz.esperando{opacity:.6}
-  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
+  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
   .tfeed{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
   .tfeed:empty{display:none}
   .tfeed .card textarea{min-height:80px}
@@ -225,7 +246,7 @@
   <div class="sup">
     <b class="tit">Trackpad y teclado</b>
     <label class="sens"><span>Velocidad</span> <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
-    <button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack">Cerrar</button>
+    <button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack">Cerrar</button>
   </div>
   <div class="voz">
     <button class="tk vz" id="tBorrador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>Respuesta</button>
@@ -257,12 +278,37 @@
   </div>
 </div>
 
+<div class="desc" id="desconectado" hidden>
+  <div class="caja3">
+    <h2>Desconectado</h2>
+    <p id="descTxt">No encuentro el ordenador. ¿Está encendido, con Respondo abierto y en esta misma wifi?</p>
+    <button class="btn pri" id="bQR">📷 Vincular un ordenador nuevo</button>
+    <button class="btn" id="bOtroEq">Cambiar de ordenador</button>
+    <button class="btn" id="bReintentar">Reintentar</button>
+    <div class="err" id="errDesc"></div>
+  </div>
+</div>
+<!-- La cámara del iPad hace una foto del QR que muestra Respondo en el ordenador; se lee aquí mismo -->
+<input type="file" id="fotoQR" accept="image/*" capture="environment" hidden>
+
+<div class="selector" id="selector" hidden>
+  <div class="caja2">
+    <h2>Ordenadores <button class="btn" id="cerrarSel">Cerrar</button></h2>
+    <div id="listaEq"></div>
+    <div class="nota2">Los ordenadores con Respondo abierto en esta misma wifi aparecen solos. Para emparejar uno nuevo, escribe el código que muestra en Respondo → «Consola: conectar iPad o iPhone».</div>
+    <button class="btn pri" id="bQR2">📷 Vincular con la cámara (QR)</button>
+    <div class="fila2"><input id="dirEq" placeholder="O escribe su dirección, p. ej. 192.168.1.20" autocapitalize="off" autocorrect="off"><button class="btn" id="bDirEq">Añadir</button></div>
+    <div class="err" id="errSel"></div>
+  </div>
+</div>
+
 <div class="emparejar" id="emparejar" hidden>
   <div class="caja">
     <h1>Consola</h1>
     <p>En el ordenador: <b>Respondo → Consola: conectar iPad o iPhone</b>.<br>Escribe el código que aparece.</p>
     <input id="codigo" inputmode="numeric" maxlength="6" placeholder="······" autocomplete="one-time-code">
     <button class="btn pri" id="bEmparejar">Conectar</button>
+    <button class="btn" id="bQR3">📷 O haz una foto del QR</button>
     <div class="err" id="errEmp"></div>
   </div>
 </div>
@@ -275,8 +321,30 @@ const guardarToken = (t) => {
   try { t ? localStorage.setItem('consola:token', t) : localStorage.removeItem('consola:token'); } catch {}
   document.cookie = t ? `consola_token=${t}; max-age=31536000; path=/; samesite=strict` : 'consola_token=; max-age=0; path=/';
 };
-let token = (() => { try { return localStorage.getItem('consola:token'); } catch { return ''; } })() || leerCookie();
-if (token) guardarToken(token);
+let tokenCasa = (() => { try { return localStorage.getItem('consola:token'); } catch { return ''; } })() || leerCookie();
+if (tokenCasa) guardarToken(tokenCasa);
+
+// Varios ordenadores: la Consola puede manejar cualquier Respondo emparejado, no solo el que la sirve.
+// «Casa» es el ordenador desde el que se abrió esta página; los demás guardan aquí su dirección y su token.
+const CASA = location.origin;
+const leerJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+let equipos = leerJSON('consola:equipos', []); // [{ base, nombre, token? }]
+const guardarEquipos = () => { try { localStorage.setItem('consola:equipos', JSON.stringify(equipos)); } catch {} };
+const tokenDe = (b) => b === CASA ? tokenCasa : (equipos.find((e) => e.base === b)?.token || '');
+function recordarEquipo(b, datos) {
+  let e = equipos.find((x) => x.base === b);
+  if (!e) { e = { base: b }; equipos.push(e); }
+  Object.assign(e, datos); if (b === CASA) delete e.token;
+  guardarEquipos();
+}
+let BASE = (() => { try { return localStorage.getItem('consola:actual'); } catch { return null; } })() || CASA;
+if (BASE !== CASA && !tokenDe(BASE)) BASE = CASA;
+let token = tokenDe(BASE);
+function guardarActual(t, nombre) {
+  token = t;
+  if (BASE === CASA) { tokenCasa = t; guardarToken(t); if (nombre) recordarEquipo(CASA, { nombre }); }
+  else recordarEquipo(BASE, { token: t, ...(nombre ? { nombre } : {}) });
+}
 let paraTexto = 'orden';
 let duda = null; // última pregunta de Claude, para contestarla
 const sigue = (para) => { if (para !== 'orden' || !duda || Date.now() > duda.hasta) return undefined; const id = duda.id; duda.tarjeta.querySelector('.acc')?.remove(); duda = null; return id; };
@@ -285,10 +353,10 @@ const sigue = (para) => { if (para !== 'orden' || !duda || Date.now() > duda.has
 const nombreAparato = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Aparato';
 async function emparejar(codigo) {
   $('errEmp').textContent = '';
-  const r = await fetch('/api/emparejar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, nombre: nombreAparato }) });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { $('emparejar').hidden = false; $('errEmp').textContent = d.error || 'No se pudo conectar.'; return; }
-  token = d.token; guardarToken(token);
+  const r = await fetch(BASE + '/api/emparejar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, nombre: nombreAparato }) }).catch(() => null);
+  const d = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { $('emparejar').hidden = false; $('errEmp').textContent = d.error || 'No se pudo conectar.'; return; }
+  guardarActual(d.token, d.equipo);
   $('emparejar').hidden = true; conectar();
 }
 $('bEmparejar').onclick = () => emparejar($('codigo').value.trim());
@@ -296,8 +364,8 @@ $('codigo').addEventListener('input', (e) => { if (e.target.value.replace(/\D/g,
 
 // ---------- llamadas ----------
 async function api(accion, datos = {}) {
-  const r = await fetch('/api/accion', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ accion, ...datos }) });
-  if (r.status === 401) { guardarToken(''); token = ''; $('emparejar').hidden = false; throw new Error('Hay que volver a emparejar.'); }
+  const r = await fetch(BASE + '/api/accion', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ accion, ...datos }) });
+  if (r.status === 401) { guardarActual(''); $('emparejar').hidden = false; throw new Error('Hay que volver a emparejar.'); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok || d.error) throw new Error(d.error || `Error ${r.status}`);
   return d;
@@ -307,19 +375,25 @@ async function api(accion, datos = {}) {
 let es = null, sinConexionDesde = 0;
 function conectar() {
   es?.close();
-  es = new EventSource('/api/eventos?t=' + encodeURIComponent(token));
-  es.onopen = () => { $('punto').classList.add('ok'); sinConexionDesde = 0; $('frente').textContent = 'Conectado'; };
+  es = new EventSource(BASE + '/api/eventos?t=' + encodeURIComponent(token));
+  es.onopen = () => { $('punto').classList.add('ok'); sinConexionDesde = 0; $('frente').textContent = 'Conectado'; $('desconectado').hidden = true; };
   es.onerror = () => {
     $('punto').classList.remove('ok');
     // EventSource reintenta solo; tras un rato sin conexión damos pistas de qué mirar
     if (!sinConexionDesde) sinConexionDesde = Date.now();
-    $('frente').textContent = Date.now() - sinConexionDesde > 8000
-      ? 'Sin conexión: ¿el ordenador está encendido, con Respondo abierto y en la misma wifi?'
-      : 'Reconectando…';
+    const largo = Date.now() - sinConexionDesde > 6000;
+    $('frente').textContent = largo ? 'Desconectado' : 'Reconectando…';
+    if (largo && $('desconectado').hidden) {
+      const n = equipos.find((x) => x.base === BASE)?.nombre;
+      $('descTxt').textContent = `No encuentro ${n ? '«' + n + '»' : 'el ordenador'}. ¿Está encendido, con Respondo abierto y en esta misma wifi?`;
+      $('errDesc').textContent = ''; $('desconectado').hidden = false;
+    }
   };
   es.addEventListener('app', (e) => { const d = JSON.parse(e.data); $('frente').textContent = d.alFrente || 'Escritorio'; });
   api('hola').then((d) => {
     $('equipo').textContent = d.equipo;
+    $('eqTrackN').textContent = ' ' + d.equipo;
+    recordarEquipo(BASE, { nombre: d.equipo });
     $('frente').textContent = d.alFrente || 'Conectado';
     const mac = d.sistema === 'mac';
     sistemaMac = mac;
@@ -437,7 +511,7 @@ $('caja').addEventListener('keydown', (e) => {
 let ws = null, wsAbierto = false, sistemaMac = true;
 function abrirWs() {
   if (ws && ws.readyState <= 1) return;
-  ws = new WebSocket(`ws://${location.host}/api/ws?t=${encodeURIComponent(token)}`);
+  ws = new WebSocket(`ws://${new URL(BASE).host}/api/ws?t=${encodeURIComponent(token)}`);
   ws.onopen = () => { wsAbierto = true; };
   ws.onclose = () => { wsAbierto = false; if (!$('track').hidden) setTimeout(abrirWs, 800); };
 }
@@ -633,11 +707,102 @@ bBorrar.addEventListener('pointerdown', (e) => {
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => bBorrar.addEventListener(ev, pararBorrar));
 
+// ---------- selector de ordenadores ----------
+const normalizarBase = (t) => { t = t.trim(); if (!t) return ''; if (!/^https?:\/\//.test(t)) t = 'http://' + t; const u = new URL(t); if (!u.port) u.port = '7781'; return u.origin; };
+function cambiarA(b) {
+  BASE = b; token = tokenDe(b);
+  try { localStorage.setItem('consola:actual', b); } catch {}
+  es?.close(); try { ws?.close(); } catch {} ws = null; wsAbierto = false;
+  $('equipo').textContent = equipos.find((e) => e.base === b)?.nombre || '…';
+  $('selector').hidden = true;
+  if (!token) { $('emparejar').hidden = false; return; }
+  $('emparejar').hidden = true; $('desconectado').hidden = true; sinConexionDesde = 0;
+  conectar(); if (!$('track').hidden) abrirWs();
+}
+async function emparejarCon(b, codigo, nombre) {
+  $('errSel').textContent = '';
+  const r = await fetch(b + '/api/emparejar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, nombre: nombreAparato }) }).catch(() => null);
+  const d = r ? await r.json().catch(() => ({})) : {};
+  if (!r || !r.ok) { $('errSel').textContent = $('errDesc').textContent = d.error || 'No responde: ¿está encendido, con Respondo abierto y en esta wifi?'; return; }
+  if (b === CASA) { tokenCasa = d.token; guardarToken(d.token); }
+  recordarEquipo(b, { token: d.token, nombre: d.equipo || nombre });
+  cambiarA(b);
+}
+async function pintarSelector() {
+  let vistos = [];
+  try { const r = await fetch(BASE + '/api/equipos', { headers: { 'X-Token': token } }); if (r.ok) { const d = await r.json(); vistos = [{ ...d.yo, base: BASE }, ...d.otros].filter((x) => x && x.base); } } catch {}
+  const todos = new Map();
+  if (!equipos.some((e) => e.base === CASA)) todos.set(CASA, { base: CASA, nombre: 'Este ordenador' });
+  for (const e of equipos) todos.set(e.base, { ...e });
+  for (const v of vistos) {
+    // El mismo ordenador puede verse con otra dirección (nombre .local o IP): si ya está emparejado con ese nombre, no se repite
+    if (!todos.has(v.base) && [...todos.values()].some((e) => e.nombre === v.nombre && tokenDe(e.base))) continue;
+    todos.set(v.base, { ...(todos.get(v.base) || {}), ...v, visto: true });
+  }
+  $('listaEq').innerHTML = '';
+  for (const e of todos.values()) {
+    const emparejado = !!tokenDe(e.base), fila = document.createElement('div');
+    fila.className = 'eq' + (e.base === BASE ? ' actual' : '');
+    fila.innerHTML = `<div class="n"><b></b><small></small></div>`;
+    fila.querySelector('b').textContent = e.nombre || e.base;
+    fila.querySelector('small').textContent = e.base === BASE ? 'En uso' : emparejado ? 'Emparejado' : 'Sin emparejar';
+    if (e.base === BASE) {}
+    else if (emparejado) { const b = document.createElement('button'); b.className = 'btn pri'; b.textContent = 'Usar'; b.onclick = () => cambiarA(e.base); fila.append(b); }
+    else {
+      const i = document.createElement('input'); i.inputMode = 'numeric'; i.maxLength = 6; i.placeholder = 'Código';
+      i.oninput = () => { if (i.value.replace(/\D/g, '').length === 6) emparejarCon(e.base, i.value.trim(), e.nombre); };
+      const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Emparejar'; b.onclick = () => emparejarCon(e.base, i.value.trim(), e.nombre);
+      fila.append(i, b);
+    }
+    $('listaEq').append(fila);
+  }
+}
+$('eqTrack').onclick = () => $('equipo').onclick();
+$('equipo').onclick = () => { $('errSel').textContent = ''; $('selector').hidden = false; pintarSelector(); };
+$('cerrarSel').onclick = () => { $('selector').hidden = true; };
+$('selector').onclick = (e) => { if (e.target.id === 'selector') $('selector').hidden = true; };
+$('bDirEq').onclick = () => {
+  try { const b = normalizarBase($('dirEq').value); if (!b) return; recordarEquipo(b, { nombre: new URL(b).hostname }); $('dirEq').value = ''; pintarSelector(); }
+  catch { $('errSel').textContent = 'Dirección no válida.'; }
+};
+
+// ---------- vincular con la cámara (foto del QR) ----------
+let jsqrListo = null;
+const cargarJsQR = () => jsqrListo ||= new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = CASA + '/consola-jsqr.js'; sc.onload = ok; sc.onerror = () => { jsqrListo = null; mal(new Error('No pude cargar el lector de QR.')); }; document.head.append(sc); });
+const abrirCamara = () => { $('errDesc').textContent = $('errSel').textContent = ''; cargarJsQR().catch(() => {}); $('fotoQR').value = ''; $('fotoQR').click(); };
+$('bQR').onclick = abrirCamara; $('bQR2').onclick = abrirCamara; $('bQR3').onclick = abrirCamara;
+$('fotoQR').onchange = async () => {
+  const f = $('fotoQR').files[0]; if (!f) return;
+  const fallo = (m) => { $('errDesc').textContent = $('errSel').textContent = $('errEmp').textContent = m; };
+  try {
+    await cargarJsQR();
+    const img = await createImageBitmap(f);
+    // Se prueba a dos tamaños: las fotos del iPad son enormes y el QR suele ocupar poco
+    let leido = null;
+    for (const max of [1400, 2400]) {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, cv.width, cv.height);
+      leido = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
+      if (leido) break;
+    }
+    if (!leido) return fallo('No veo ningún QR en la foto. Acércate a la pantalla y que salga entero.');
+    const u = new URL(leido.data), codigo = u.searchParams.get('c');
+    if (!codigo) return fallo('Ese QR no es de Respondo.');
+    await emparejarCon(u.origin, codigo);
+  } catch (e) { fallo(e.message || 'No pude leer el QR.'); }
+};
+$('bOtroEq').onclick = () => $('equipo').onclick();
+$('bReintentar').onclick = () => { $('desconectado').hidden = true; sinConexionDesde = 0; conectar(); };
+
 // ---------- arranque ----------
 // El código del QR se quita de la dirección en cuanto se lee: si la página se recarga
 // (por ejemplo, al cambiar de app con cuatro dedos), no se vuelve a probar un código ya usado.
 const c = new URLSearchParams(location.search).get('c');
 if (c) history.replaceState(null, '', '/');
+if (c) { BASE = CASA; token = tokenCasa; try { localStorage.setItem('consola:actual', CASA); } catch {} }
+// El lector de QR se carga en cuanto hay conexión: si luego se apaga el ordenador, sigue disponible
+setTimeout(() => cargarJsQR().catch(() => {}), 2500);
 if (!token && c) emparejar(c);
 else if (!token) $('emparejar').hidden = false;
 else conectar();

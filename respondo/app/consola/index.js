@@ -165,7 +165,7 @@ function iniciar(d) {
 
   async function accion(nombre, datos) {
     switch (nombre) {
-      case 'hola': return { ok: true, equipo: os.hostname().replace(/\.local$/, ''), sistema: MAC ? 'mac' : 'win', alFrente, atajoDictado: cfg.atajoDictado };
+      case 'hola': return { ok: true, equipo: srv.nombre(), sistema: MAC ? 'mac' : 'win', alFrente, atajoDictado: cfg.atajoDictado };
       case 'dictar': {
         const abajo = datos.estado === 'abajo';
         clearTimeout(dictando);
