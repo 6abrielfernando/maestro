@@ -32,7 +32,7 @@ const POR_DEFECTO = {
   // Consola (iPad/iPhone)
   consola: true,
   consolaPuerto: 7781,
-  atajoDictado: 'Alt+Space',   // el de Handy: se mantiene pulsado mientras hablas
+  atajoDictado: process.platform === 'darwin' ? 'Alt+Space' : 'Control+Space', // el de Handy: se mantiene pulsado mientras hablas
   carpetaIdeas: '',            // 2brain/RAW
   modeloOrdenes: 'claude-haiku-5-5',
   aparatos: [],                // aparatos emparejados { t, nombre, desde }
@@ -78,6 +78,8 @@ async function instalarActualizacion() {
 // ---------- configuración ----------
 function cargarConfig() {
   try { cfg = { ...POR_DEFECTO, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) }; } catch { cfg = { ...POR_DEFECTO }; }
+  // En Windows, Handy usa Ctrl+Espacio (Alt+Espacio abre el menú de la ventana): se corrige el valor antiguo
+  if (process.platform !== 'darwin' && cfg.atajoDictado === 'Alt+Space') cfg.atajoDictado = 'Control+Space';
 }
 function guardarConfig() {
   fs.mkdirSync(DATOS, { recursive: true });
