@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const servidor = require('./servidor');
 const teclas = require('./teclas');
 const sistema = require('./sistema');
+const tailscale = require('./tailscale');
 const ordenes = require('./ordenes');
 const puntero = require('./puntero');
 
@@ -165,7 +166,7 @@ function iniciar(d) {
 
   async function accion(nombre, datos) {
     switch (nombre) {
-      case 'hola': return { ok: true, equipo: srv.nombre(), sistema: MAC ? 'mac' : 'win', alFrente, atajoDictado: cfg.atajoDictado };
+      case 'hola': return { ok: true, equipo: srv.nombre(), remota: srv.remota(), sistema: MAC ? 'mac' : 'win', alFrente, atajoDictado: cfg.atajoDictado };
       case 'dictar': {
         const abajo = datos.estado === 'abajo';
         clearTimeout(dictando);
@@ -262,6 +263,24 @@ function iniciar(d) {
     codigo: srv.nuevoCodigo(), fijo: await srv.comprobarNombre(), direcciones: srv.direcciones(),
     aparatos: cfg.aparatos.map((a) => ({ nombre: a.nombre, desde: a.desde, id: a.t.slice(0, 8) })),
   }));
+  // Acceso remoto con Tailscale
+  let remota = '';
+  const refrescarRemota = async () => { const e = await tailscale.estado(cfg.consolaPuerto); remota = e.activo ? e.base : ''; srv.ponerRemota(remota); return e; };
+  ipcMain.handle('consola:remoto', async () => refrescarRemota());
+  ipcMain.handle('consola:abrirTailscale', (_e, url) => { if (/^https:\/\/(login\.tailscale\.com|tailscale\.com)\//.test(String(url))) require('electron').shell.openExternal(url); });
+  ipcMain.handle('consola:remotoActivar', async () => {
+    const r = await tailscale.activar(cfg.consolaPuerto);
+    if (r.ok) { cfg.consolaRemota = true; d.guardarConfig(); }
+    return { ...r, estado: await refrescarRemota() };
+  });
+  ipcMain.handle('consola:remotoDesactivar', async () => { await tailscale.desactivar(); cfg.consolaRemota = false; d.guardarConfig(); return refrescarRemota(); });
+  // Al arrancar: si se había activado, se comprueba y se vuelve a publicar si hiciera falta
+  setTimeout(async () => {
+    try {
+      const e = await refrescarRemota();
+      if (cfg.consolaRemota && e.conectado && !e.activo) { const r = await tailscale.activar(cfg.consolaPuerto); if (r.ok) await refrescarRemota(); }
+    } catch {}
+  }, 4000);
   ipcMain.handle('consola:olvidar', (_e, id) => { cfg.aparatos = cfg.aparatos.filter((a) => !a.t.startsWith(id)); d.guardarConfig(); return true; });
   ipcMain.handle('consola:carpeta', async () => {
     const r = await dialog.showOpenDialog({ title: 'Carpeta para las ideas (2brain/RAW)', properties: ['openDirectory', 'createDirectory'], defaultPath: carpetaIdeas() });
@@ -270,7 +289,7 @@ function iniciar(d) {
   });
   function abrirConectar() {
     if (vConectar && !vConectar.isDestroyed()) { vConectar.focus(); return; }
-    vConectar = new BrowserWindow({ width: 460, height: 640, title: 'Consola · Conectar', resizable: false, webPreferences: { preload: d.preload } });
+    vConectar = new BrowserWindow({ width: 460, height: 860, title: 'Consola · Conectar', resizable: false, webPreferences: { preload: d.preload } });
     vConectar.setMenu?.(null);
     vConectar.loadFile(path.join(d.ui, 'consola-conectar.html'));
     if (MAC) app.focus({ steal: true });

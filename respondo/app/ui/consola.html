@@ -394,7 +394,7 @@ function conectar() {
   api('hola').then((d) => {
     $('equipo').textContent = d.equipo;
     $('eqTrackN').textContent = ' ' + d.equipo;
-    recordarEquipo(BASE, { nombre: d.equipo });
+    recordarEquipo(BASE, { nombre: d.equipo, ...(d.remota ? { remota: d.remota } : {}) });
     $('frente').textContent = d.alFrente || 'Conectado';
     const mac = d.sistema === 'mac';
     sistemaMac = mac;
@@ -512,7 +512,8 @@ $('caja').addEventListener('keydown', (e) => {
 let ws = null, wsAbierto = false, sistemaMac = true;
 function abrirWs() {
   if (ws && ws.readyState <= 1) return;
-  ws = new WebSocket(`ws://${new URL(BASE).host}/api/ws?t=${encodeURIComponent(token)}`);
+  const u = new URL(BASE);
+  ws = new WebSocket(`${u.protocol === 'https:' ? 'wss' : 'ws'}://${u.host}/api/ws?t=${encodeURIComponent(token)}`);
   ws.onopen = () => { wsAbierto = true; tx({ t: 'p', on: punteroOn }); };
   ws.onclose = () => { wsAbierto = false; if (!$('track').hidden) setTimeout(abrirWs, 800); };
 }
@@ -738,7 +739,12 @@ async function emparejarCon(b, codigo, nombre) {
 }
 async function pintarSelector() {
   let vistos = [];
-  try { const r = await fetch(BASE + '/api/equipos', { headers: { 'X-Token': token } }); if (r.ok) { const d = await r.json(); vistos = [{ ...d.yo, base: BASE }, ...d.otros].filter((x) => x && x.base); } } catch {}
+  try { const r = await fetch(BASE + '/api/equipos', { headers: { 'X-Token': token } }); if (r.ok) {
+    const d = await r.json();
+    // Abierta con conexión segura (Tailscale), la Consola solo puede hablar con direcciones seguras: se usa la remota de cada ordenador
+    const SEGURA = location.protocol === 'https:';
+    vistos = [{ ...d.yo, base: BASE }, ...d.otros.map((o) => ({ ...o, base: SEGURA ? o.remota : o.base }))].filter((x) => x && x.base);
+  } } catch {}
   const todos = new Map();
   if (!equipos.some((e) => e.base === CASA)) todos.set(CASA, { base: CASA, nombre: 'Este ordenador' });
   for (const e of equipos) todos.set(e.base, { ...e });

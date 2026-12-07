@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld('respondo', {
   consolaOlvidar: (t) => ipcRenderer.invoke('consola:olvidar', t),
   elegirCarpetaIdeas: () => ipcRenderer.invoke('consola:carpeta'),
   abrirConectar: () => ipcRenderer.invoke('consola:conectar'),
+  consolaRemoto: () => ipcRenderer.invoke('consola:remoto'),
+  abrirTailscale: (url) => ipcRenderer.invoke('consola:abrirTailscale', url),
+  consolaRemotoActivar: () => ipcRenderer.invoke('consola:remotoActivar'),
+  consolaRemotoDesactivar: () => ipcRenderer.invoke('consola:remotoDesactivar'),
   buscarActualizacion: () => ipcRenderer.invoke('ajustes:buscarActualizacion'),
   instalarActualizacion: () => ipcRenderer.invoke('ajustes:instalarActualizacion'),
 });

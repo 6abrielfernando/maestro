@@ -13,6 +13,9 @@
   .sub{text-align:center;color:#9a9aa6;font-size:12px;margin-bottom:18px}
   .dir{font:12px ui-monospace,Menlo,monospace;background:#17171c;border:1px solid #26262e;border-radius:8px;padding:8px 10px;margin:4px 0;user-select:all}
   h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#9a9aa6;margin:20px 0 8px}
+  .rem{background:#17171c;border:1px solid #26262e;border-radius:12px;padding:12px 14px;margin:6px 0}
+  .rem .qr{width:180px;height:180px;margin:10px auto}
+  .rem .pri{background:#7c5cf0;border-color:#7c5cf0;font-weight:600;padding:8px 14px;font-size:13px}
   .ap{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #1f1f26}
   button{background:#1d1d24;color:#ececf1;border:1px solid #2e2e38;border-radius:7px;padding:5px 10px;cursor:pointer;font:inherit;font-size:12px}
 </style></head>
@@ -21,9 +24,11 @@
   <p>Mismo wifi que este ordenador. Escanea el código con la cámara y, en Safari, <b>Compartir → Añadir a pantalla de inicio</b>.</p>
   <div class="qr" id="qr"></div>
   <div class="codigo" id="codigo">······</div>
-  <div class="sub">Código de emparejado · vale 10 minutos y un solo uso</div>
+  <div class="sub">Código de emparejado · vale 30 minutos</div>
   <div>O abre en el navegador:</div>
   <div id="dirs"></div>
+  <h2>Fuera de casa (Tailscale)</h2>
+  <div id="remoto" class="nota">Comprobando Tailscale…</div>
   <h2>Aparatos conectados</h2>
   <div id="aparatos"></div>
 </main>
@@ -32,7 +37,7 @@
   const $ = (id) => document.getElementById(id);
   async function cargar() {
     const d = await window.respondo.consolaDatos();
-    $('codigo').textContent = d.codigo;
+    $('codigo').textContent = d.codigo; codigoActual = d.codigo;
     // QR: la dirección fija por nombre (.local) si responde. Así el iPad guarda siempre la misma
     // dirección y no hay que volver a emparejar al cambiar de wifi. Si no responde, la IP de ahora.
     const ip = d.direcciones.find((u) => /\d+\.\d+\.\d+\.\d+/.test(u)) || d.direcciones[0];
@@ -48,5 +53,25 @@
       : '<div style="color:#6b6b78">Ninguno todavía.</div>';
     document.querySelectorAll('[data-id]').forEach((b) => b.onclick = async () => { await window.respondo.consolaOlvidar(b.dataset.id); cargar(); });
   }
-  cargar();
+  // ---------- acceso remoto ----------
+  let codigoActual = '';
+  async function pintarRemoto(e, aviso, enlace) {
+    e = e || await window.respondo.consolaRemoto();
+    const r = $('remoto'); r.className = 'rem';
+    if (!e.instalado) { r.innerHTML = 'Para usar la Consola fuera de casa, instala <b>Tailscale</b> en este ordenador y en el iPad o iPhone, con la misma cuenta. La conexión directa por wifi sigue funcionando igual, sin internet.'; return; }
+    if (!e.conectado) { r.innerHTML = 'Tailscale está instalado, pero no conectado. Ábrelo e inicia sesión.'; return; }
+    if (!e.activo) {
+      r.innerHTML = `<div>Este ordenador está en tu red de Tailscale como <b>${e.nombre}</b>.</div><div style="margin-top:8px"><button class="pri" id="bAct">Activar acceso remoto</button></div>`
+        + (aviso ? `<div style="color:#fca5a5;margin-top:8px">${aviso}</div>` : '')
+        + (enlace ? `<div style="margin-top:6px"><button id="bEnl">Abrir la página de Tailscale</button></div>` : '');
+      $('bAct').onclick = async () => { $('bAct').disabled = true; $('bAct').textContent = 'Activando…'; const x = await window.respondo.consolaRemotoActivar(); pintarRemoto(x.estado, x.ok ? '' : x.aviso, x.enlace); };
+      if (enlace) $('bEnl').onclick = () => window.respondo.abrirTailscale(enlace);
+      return;
+    }
+    r.innerHTML = `<div>Activo: <b>${e.base}</b></div><div class="nota" style="margin-top:6px">Escanea este código desde el iPad o el iPhone con Tailscale encendido y añade la Consola a la pantalla de inicio. Funciona desde cualquier sitio y con conexión segura.</div><div class="qr" id="qrRem"></div><button id="bDes">Desactivar acceso remoto</button>`;
+    const q = qrcode(0, 'M'); q.addData(`${e.base}/?c=${codigoActual}`); q.make();
+    $('qrRem').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0 });
+    $('bDes').onclick = async () => pintarRemoto(await window.respondo.consolaRemotoDesactivar());
+  }
+  cargar().then(() => pintarRemoto());
 </script></body></html>
