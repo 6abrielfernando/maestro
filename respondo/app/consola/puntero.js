@@ -78,7 +78,7 @@ while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
     switch ($p[0]) {
       'm' { [R.M]::mouse_event(1, [int]$p[1], [int]$p[2], 0, [System.UIntPtr]::Zero) }
       'b' { $f = if ($p[1] -eq 'r') { if ($p[2] -eq '1') { 8 } else { 16 } } else { if ($p[2] -eq '1') { 2 } else { 4 } }; [R.M]::mouse_event($f, 0, 0, 0, [System.UIntPtr]::Zero) }
-      'w' { [R.M]::mouse_event(0x800, 0, 0, [int](-[double]$p[1] * 3), [System.UIntPtr]::Zero); if ([double]$p[2] -ne 0) { [R.M]::mouse_event(0x1000, 0, 0, [int]([double]$p[2] * 3), [System.UIntPtr]::Zero) } }
+      'w' { [R.M]::mouse_event(0x800, 0, 0, [int]([double]$p[1] * 3), [System.UIntPtr]::Zero); if ([double]$p[2] -ne 0) { [R.M]::mouse_event(0x1000, 0, 0, [int](-[double]$p[2] * 3), [System.UIntPtr]::Zero) } }
       'd' { [System.Windows.Forms.SendKeys]::SendWait("{BS $([int]$p[1])}") }
       't' { $t = [Uri]::UnescapeDataString(($p[1..($p.Length-1)] -join ' ')); [System.Windows.Forms.SendKeys]::SendWait(($t -replace '([+^%~(){}\\[\\]])', '{$1}')) }
     }
