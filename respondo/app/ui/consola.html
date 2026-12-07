@@ -145,7 +145,8 @@
   .tk.vz.ins{border-color:rgba(56,189,248,.5);background:rgba(56,189,248,.1)}
   .tk.vz.ins.activo{background:rgba(56,189,248,.5);border-color:var(--azul)}
   .tk.vz.esperando{opacity:.6}
-  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
+    #bPuntero.on{border-color:rgba(56,189,248,.7);background:rgba(56,189,248,.18)}
+  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN,#bPuntero span{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
   .tfeed{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
   .tfeed:empty{display:none}
   .tfeed .card textarea{min-height:80px}
@@ -246,7 +247,7 @@
   <div class="sup">
     <b class="tit">Trackpad y teclado</b>
     <label class="sens"><span>Velocidad</span> <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
-    <button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack" title="Ir al panel con los botones grandes y los avisos">Panel</button>
+    <button class="tk x" id="bPuntero" title="Dibujar un puntero visible en el ordenador (para las Quest y otras pantallas remotas)">🖱<span> Puntero</span></button><button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack" title="Ir al panel con los botones grandes y los avisos">Panel</button>
   </div>
   <div class="voz">
     <button class="tk vz" id="tBorrador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>Respuesta</button>
@@ -512,10 +513,15 @@ let ws = null, wsAbierto = false, sistemaMac = true;
 function abrirWs() {
   if (ws && ws.readyState <= 1) return;
   ws = new WebSocket(`ws://${new URL(BASE).host}/api/ws?t=${encodeURIComponent(token)}`);
-  ws.onopen = () => { wsAbierto = true; };
+  ws.onopen = () => { wsAbierto = true; tx({ t: 'p', on: punteroOn }); };
   ws.onclose = () => { wsAbierto = false; if (!$('track').hidden) setTimeout(abrirWs, 800); };
 }
 const tx = (m) => { if (wsAbierto) ws.send(JSON.stringify(m)); };
+// «Puntero»: Respondo dibuja su propio puntero en el ordenador (para pantallas remotas que no lo muestran, como las Quest)
+let punteroOn = (() => { try { return localStorage.getItem('consola:puntero') === '1'; } catch { return false; } })();
+const pintarPuntero = () => $('bPuntero').classList.toggle('on', punteroOn);
+$('bPuntero').onclick = () => { punteroOn = !punteroOn; try { localStorage.setItem('consola:puntero', punteroOn ? '1' : '0'); } catch {} pintarPuntero(); tx({ t: 'p', on: punteroOn }); };
+pintarPuntero();
 let sens = Number(localStorage.getItem('consola:sens') || 1.4);
 $('sens').value = sens;
 $('sens').oninput = (e) => { sens = Number(e.target.value); localStorage.setItem('consola:sens', sens); };
