@@ -73,6 +73,15 @@
   .desc h2::before{content:'';width:10px;height:10px;border-radius:50%;background:#ef4444;box-shadow:0 0 12px #ef4444}
   .desc p{margin:0 0 6px;color:var(--apagado);line-height:1.45}
   .desc .btn{width:100%;padding:13px}
+  .burbuja{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:40;max-width:min(680px,90vw);background:rgba(20,20,26,.92);border:1px solid rgba(239,68,68,.6);border-radius:16px;padding:12px 16px;font-size:18px;line-height:1.4;box-shadow:0 10px 40px rgba(0,0,0,.5);pointer-events:none}
+  .burbuja[hidden]{display:none!important}
+  .burbuja::before{content:'● ';color:#ef4444}
+  #bMic.on{border-color:rgba(239,68,68,.6);background:rgba(239,68,68,.15)}
+  .escaner{position:fixed;inset:0;z-index:70;background:#000;display:flex;align-items:center;justify-content:center}
+  .escaner[hidden]{display:none!important}
+  .escaner video{width:100%;height:100%;object-fit:cover}
+  .escaner .marco{position:absolute;width:min(70vw,70vh);aspect-ratio:1;border:3px solid rgba(255,255,255,.85);border-radius:20px;box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}
+  .escaner .pie{position:absolute;bottom:calc(24px + env(safe-area-inset-bottom));left:16px;right:16px;color:#fff;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center;font-weight:600}
   /* Selector de ordenadores */
   #equipo{cursor:pointer;border-bottom:1px dashed rgba(255,255,255,.25)}
   #equipo::after{content:' ▾'}
@@ -146,7 +155,7 @@
   .tk.vz.ins.activo{background:rgba(56,189,248,.5);border-color:var(--azul)}
   .tk.vz.esperando{opacity:.6}
     #bPuntero.on{border-color:rgba(56,189,248,.7);background:rgba(56,189,248,.18)}
-  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN,#bPuntero span{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
+  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN,#bPuntero span,#bMicN{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
   .tfeed{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
   .tfeed:empty{display:none}
   .tfeed .card textarea{min-height:80px}
@@ -247,7 +256,7 @@
   <div class="sup">
     <b class="tit">Trackpad y teclado</b>
     <label class="sens"><span>Velocidad</span> <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
-    <button class="tk x" id="bPuntero" title="Dibujar un puntero visible en el ordenador (para las Quest y otras pantallas remotas)">🖱<span> Puntero</span></button><button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack" title="Ir al panel con los botones grandes y los avisos">Panel</button>
+    <button class="tk x" id="bMic" hidden title="Con qué micrófono se dicta">🎤<span id="bMicN"> iPhone</span></button><button class="tk x" id="bPuntero" title="Dibujar un puntero visible en el ordenador (para las Quest y otras pantallas remotas)">🖱<span> Puntero</span></button><button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack" title="Ir al panel con los botones grandes y los avisos">Panel</button>
   </div>
   <div class="voz">
     <button class="tk vz" id="tBorrador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>Respuesta</button>
@@ -288,6 +297,12 @@
     <button class="btn" id="bReintentar">Reintentar</button>
     <div class="err" id="errDesc"></div>
   </div>
+</div>
+<div class="burbuja" id="burbuja" hidden></div>
+<div class="escaner" id="escaner" hidden>
+  <video id="vidQR" playsinline muted></video>
+  <div class="marco"></div>
+  <div class="pie">Apunta al QR de Respondo en la pantalla del ordenador <button class="btn" id="cerrarEscaner">Cancelar</button></div>
 </div>
 <!-- La cámara del iPad hace una foto del QR que muestra Respondo en el ordenador; se lee aquí mismo -->
 <input type="file" id="fotoQR" accept="image/*" capture="environment" hidden>
@@ -457,19 +472,83 @@ function mostrar(d) {
 }
 
 // ---------- botones de mantener pulsado ----------
+// ---------- micrófono del iPhone o iPad ----------
+// Con conexión segura (Tailscale), el dictado puede hacerse con el micrófono de este aparato, con el
+// reconocimiento de voz de iOS. Así no hace falta estar al lado del ordenador. Sin ella, se usa Handy.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const micDisponible = !!SR && window.isSecureContext;
+let micAqui = micDisponible && (() => { try { return localStorage.getItem('consola:mic') !== 'ordenador'; } catch { return true; } })();
+function pintarMic() {
+  $('bMic').hidden = !micDisponible;
+  $('bMic').classList.toggle('on', micAqui);
+  $('bMicN').textContent = micAqui ? ' Aquí' : ' Ordenador';
+  $('bMic').title = micAqui ? 'Dictas con el micrófono de este aparato' : 'Dictas con Handy, en el micrófono del ordenador';
+}
+$('bMic').onclick = () => { micAqui = !micAqui; try { localStorage.setItem('consola:mic', micAqui ? 'aqui' : 'ordenador'); } catch {} pintarMic(); };
+pintarMic();
+function escucharAqui(alTexto) {
+  const r = new SR(); r.lang = 'es-ES'; r.interimResults = true; r.continuous = true;
+  let final = '', ultimo = '', error = '', fin;
+  const terminado = new Promise((res) => { fin = res; });
+  r.onresult = (e) => {
+    let provisional = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) final += t; else provisional += t; }
+    ultimo = (final + provisional).replace(/\s+/g, ' ').trimStart();
+    alTexto(ultimo);
+  };
+  r.onerror = (e) => { error = e.error || 'error'; };
+  r.onend = () => fin();
+  r.start();
+  return {
+    parar: async () => { try { r.stop(); } catch {} await Promise.race([terminado, new Promise((x) => setTimeout(x, 2500))]); if (!ultimo && error) throw new Error(error === 'not-allowed' || error === 'service-not-allowed' ? 'iOS no deja usar el micrófono aquí. Permite el micrófono para esta página en Ajustes › Safari, o abre la Consola en Safari.' : 'No te he entendido. Prueba otra vez.'); return ultimo.trim(); },
+    cancelar: () => { try { r.abort(); } catch {} },
+  };
+}
+// Escribe en el ordenador lo dictado mientras hablas, corrigiendo lo que iOS va cambiando
+let dictadoEnviado = '';
+function enviarDictado(t) {
+  if (!wsAbierto) return;
+  let p = 0; while (p < dictadoEnviado.length && p < t.length && dictadoEnviado[p] === t[p]) p++;
+  const borrar = dictadoEnviado.length - p;
+  if (borrar > 0) tx({ t: 'd', n: borrar });
+  if (t.length > p) tx({ t: 'k', s: t.slice(p) });
+  dictadoEnviado = t;
+}
+
 document.querySelectorAll('[data-modo]').forEach((b) => {
-  let activo = false;
+  let activo = false, sesion = null;
   const bajar = async (e) => {
     e.preventDefault();
     if (activo || b.classList.contains('esperando')) return;
     try { b.setPointerCapture(e.pointerId); } catch {}
     activo = true; b.classList.add('activo');
+    if (micAqui) {
+      // Micrófono de este aparato
+      dictadoEnviado = ''; if (b.dataset.modo === 'dictar') abrirWs();
+      $('burbuja').textContent = 'Escuchando…'; $('burbuja').hidden = false;
+      try { sesion = escucharAqui((t) => { $('burbuja').textContent = t || 'Escuchando…'; if (b.dataset.modo === 'dictar') enviarDictado(t); }); }
+      catch (err) { activo = false; b.classList.remove('activo'); $('burbuja').hidden = true; tarjeta(`<div class="r">No pude usar el micrófono: ${esc(err.message)}</div>`, 'error'); }
+      return;
+    }
     try { await api(b.dataset.modo, { estado: 'abajo', para: b.dataset.para }); }
     catch (err) { activo = false; b.classList.remove('activo'); tarjeta(`<div class="r">${esc(err.message)}</div>`, 'error'); }
   };
   const subir = async () => {
     if (!activo) return;
     activo = false; b.classList.remove('activo');
+    if (sesion) {
+      const s = sesion; sesion = null;
+      try {
+        const texto = await s.parar();
+        $('burbuja').hidden = true;
+        if (!texto) return;
+        if (b.dataset.modo === 'dictar') { if (wsAbierto) enviarDictado(texto); else await api('pegar', { texto }); return; }
+        b.classList.add('esperando');
+        mostrar(await api('texto', { para: b.dataset.para, texto, sigue: sigue(b.dataset.para) }));
+      } catch (err) { $('burbuja').hidden = true; tarjeta(`<div class="r">${esc(err.message)}</div>`, 'error'); }
+      finally { b.classList.remove('esperando'); }
+      return;
+    }
     if (b.dataset.modo === 'dictar') { api('dictar', { estado: 'arriba' }).catch(() => {}); return; }
     b.classList.add('esperando');
     try { mostrar(await api('escuchar', { estado: 'arriba', para: b.dataset.para, sigue: sigue(b.dataset.para) })); }
@@ -783,28 +862,65 @@ $('bDirEq').onclick = () => {
 // ---------- vincular con la cámara (foto del QR) ----------
 let jsqrListo = null;
 const cargarJsQR = () => jsqrListo ||= new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = CASA + '/consola-jsqr.js'; sc.onload = ok; sc.onerror = () => { jsqrListo = null; mal(new Error('No pude cargar el lector de QR.')); }; document.head.append(sc); });
-const abrirCamara = () => { $('errDesc').textContent = $('errSel').textContent = ''; cargarJsQR().catch(() => {}); $('fotoQR').value = ''; $('fotoQR').click(); };
+const falloQR = (m) => { $('errDesc').textContent = $('errSel').textContent = $('errEmp').textContent = m; };
+async function usarQR(texto) {
+  let u; try { u = new URL(texto); } catch { return falloQR('Ese QR no es de Respondo.'); }
+  const codigo = u.searchParams.get('c');
+  if (!codigo) return falloQR('Ese QR no es de Respondo.');
+  // Con la Consola abierta por conexión segura (Tailscale) no se puede hablar con direcciones sin cifrar
+  if (location.protocol === 'https:' && u.protocol === 'http:') return falloQR('Ese es el QR de la conexión por wifi. Escanea el de «Fuera de casa (Tailscale)».');
+  await emparejarCon(u.origin, codigo);
+}
+// Lee el QR de una imagen: se prueban varios tamaños y el centro ampliado (las fotos de pantallas cuestan)
+function leerQREnImagen(img) {
+  const W = img.videoWidth || img.width, H = img.videoHeight || img.height;
+  const intentos = [];
+  for (const max of [900, 1300, 1800, 2600]) intentos.push({ x: 0, y: 0, w: W, h: H, max });
+  for (const f of [0.6, 0.4]) intentos.push({ x: W * (1 - f) / 2, y: H * (1 - f) / 2, w: W * f, h: H * f, max: 1400 });
+  for (const t of intentos) {
+    const k = Math.min(1, t.max / Math.max(t.w, t.h)), cw = Math.max(1, Math.round(t.w * k)), ch = Math.max(1, Math.round(t.h * k));
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, t.x, t.y, t.w, t.h, 0, 0, cw, ch);
+    const r = jsQR(cx.getImageData(0, 0, cw, ch).data, cw, ch, { inversionAttempts: 'attemptBoth' });
+    if (r && r.data) return r.data;
+  }
+  return null;
+}
+// Con conexión segura: cámara en vivo, lee el QR solo. Sin ella (wifi): foto con la cámara del sistema.
+let escaner = null;
+function cerrarEscaner() { if (!escaner) return; clearInterval(escaner.t); escaner.flujo.getTracks().forEach((x) => x.stop()); $('escaner').hidden = true; escaner = null; }
+async function abrirCamara() {
+  falloQR(''); cargarJsQR().catch(() => {});
+  if (window.isSecureContext && navigator.mediaDevices?.getUserMedia) {
+    try {
+      const flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } }, audio: false });
+      await cargarJsQR();
+      const v = $('vidQR'); v.srcObject = flujo; await v.play().catch(() => {});
+      $('escaner').hidden = false;
+      escaner = { flujo, t: setInterval(() => {
+        if (!v.videoWidth) return;
+        const k = Math.min(1, 1000 / Math.max(v.videoWidth, v.videoHeight)), cw = Math.round(v.videoWidth * k), ch = Math.round(v.videoHeight * k);
+        const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+        const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(v, 0, 0, cw, ch);
+        const r = jsQR(cx.getImageData(0, 0, cw, ch).data, cw, ch);
+        if (r && r.data) { cerrarEscaner(); usarQR(r.data); }
+      }, 250) };
+      return;
+    } catch (e) { /* sin permiso de cámara: se usa la foto */ }
+  }
+  $('fotoQR').value = ''; $('fotoQR').click();
+}
 $('bQR').onclick = abrirCamara; $('bQR2').onclick = abrirCamara; $('bQR3').onclick = abrirCamara;
+$('cerrarEscaner').onclick = cerrarEscaner;
 $('fotoQR').onchange = async () => {
   const f = $('fotoQR').files[0]; if (!f) return;
-  const fallo = (m) => { $('errDesc').textContent = $('errSel').textContent = $('errEmp').textContent = m; };
   try {
     await cargarJsQR();
     const img = await createImageBitmap(f);
-    // Se prueba a dos tamaños: las fotos del iPad son enormes y el QR suele ocupar poco
-    let leido = null;
-    for (const max of [1400, 2400]) {
-      const k = Math.min(1, max / Math.max(img.width, img.height));
-      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
-      const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, cv.width, cv.height);
-      leido = jsQR(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
-      if (leido) break;
-    }
-    if (!leido) return fallo('No veo ningún QR en la foto. Acércate a la pantalla y que salga entero.');
-    const u = new URL(leido.data), codigo = u.searchParams.get('c');
-    if (!codigo) return fallo('Ese QR no es de Respondo.');
-    await emparejarCon(u.origin, codigo);
-  } catch (e) { fallo(e.message || 'No pude leer el QR.'); }
+    const texto = leerQREnImagen(img);
+    if (!texto) return falloQR('No veo ningún QR en la foto. Acércate a la pantalla, que salga entero y sin reflejos.');
+    await usarQR(texto);
+  } catch (e) { falloQR(e.message || 'No pude leer el QR.'); }
 };
 $('bOtroEq').onclick = () => $('equipo').onclick();
 $('bReintentar').onclick = () => { $('desconectado').hidden = true; sinConexionDesde = 0; conectar(); };
