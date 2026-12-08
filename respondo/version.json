@@ -1,6 +1,6 @@
 {
- "version": "1.7.7",
- "notas": "Consola: al cerrar el teclado se olvida lo escrito. Aviso al tocar con 4 dedos y versión visible en el trackpad.",
+ "version": "1.7.8",
+ "notas": "Windows: los gestos de 4 dedos ya llegan (cambiar de escritorio, vista de tareas, Inicio).",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -12,9 +12,9 @@
   "consola/servidor.js": "bbab2bb77f21d8c54fc75d0a415b5aad6786098bf3aa01b3397419a6c67f5ecb",
   "consola/sistema.js": "144da93d9696442e4111b317ea330382222a75fcbd874ee7653823c76d3aa099",
   "consola/tailscale.js": "ad96ff2bbdb35686f7ce344f8f25e59ac223ca91284a2baa6198cbe10530bf73",
-  "consola/teclas.js": "87b1a6885ad9571324417bbbce72f8e987e16881a29a55151c728f82cde5d7ac",
+  "consola/teclas.js": "f5a72eda7517052f061e35404dec48a79eb93db30c9d311c88abd0b7d2092dee",
   "main.js": "76e40db9d86b0ade6d03533816a617497ab0e8f76879493798eb1fc868d30da8",
-  "package.json": "47a556b9b5c609ebee67ca8ae92e3b41adebf5d6d2bedde4e1f7c0fad0b9d58d",
+  "package.json": "6aab1f2028aac33a7b2688271f76055729eda22f21ebf51b97f7fa5a1aaa0cda",
   "preload.js": "2c18494db36f9dc3eb3a9c4c996c846982a5669b0bd67b1d172b359cbf52fb58",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
