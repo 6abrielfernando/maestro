@@ -132,6 +132,7 @@
   .superficie.arrastra{border-color:var(--morado);background:rgba(139,92,246,.12)}
   .fila{display:flex;gap:8px;flex-wrap:wrap}
   .atj{color:var(--apagado);font-size:12px;margin-left:6px}
+  .superficie[data-version]::before{content:attr(data-version);position:absolute;right:12px;bottom:8px;font-size:11px;color:#3a3a44}
   /* Vista normal: las filas de botones van encima del trackpad, para que la mano no las tape al usarlo */
   .track:not(.plegado) .sup{order:0}
   .track:not(.plegado) .voz{order:1}
@@ -434,6 +435,7 @@ function conectar() {
   api('hola').then((d) => {
     $('equipo').textContent = d.equipo;
     $('eqTrackN').textContent = ' ' + d.equipo;
+    if (d.version) $('superficie').dataset.version = 'Respondo ' + d.version;
     recordarEquipo(BASE, { nombre: d.equipo, ...(d.remota ? { remota: d.remota } : {}) });
     $('frente').textContent = d.alFrente || 'Conectado';
     const mac = d.sistema === 'mac';
@@ -752,7 +754,7 @@ function gestoVarios(n, lista) {
   const G = (k, nombre) => { tx({ t: 'a', k }); aviso(nombre); };
   if (esc < 0.65 && n >= 4) { tx({ t: 'g', g: 'launchpad' }); return aviso(M ? 'Launchpad' : 'Inicio'); }
   if (esc > 1.5 && n >= 4) return G(M ? 'F11' : 'Command+D', 'Escritorio');
-  if (Math.hypot(dx, dy) < 30) return;
+  if (Math.hypot(dx, dy) < 30) return aviso(n + ' dedos: desliza un poco más');
   const horiz = Math.abs(dx) > Math.abs(dy);
   // 4 dedos: ←→ cambiar de escritorio, ↑ Mission Control, ↓ ventanas de la app (como el trackpad del Mac)
   if (horiz) return dx < 0 ? G(M ? 'Control+Right' : 'Control+Command+Right', 'Escritorio siguiente →') : G(M ? 'Control+Left' : 'Control+Command+Left', '← Escritorio anterior');
@@ -783,6 +785,7 @@ sup.addEventListener('touchstart', (e) => {
   if (e.touches.length === e.changedTouches.length) { toques.clear(); toqueMax = 0; }
   for (const t of e.changedTouches) toques.set(t.identifier, { x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY });
   toqueMax = Math.max(toqueMax, e.touches.length);
+  if (e.touches.length >= 4) aviso(e.touches.length + ' dedos');
   if (toqueMax >= 4 && arrastrando) { soltarArrastre(); tres = false; } // el cuarto dedo cancela un arrastre de tres
 }, { passive: false });
 sup.addEventListener('touchmove', (e) => { e.preventDefault(); leerToques(e); }, { passive: false });
@@ -829,7 +832,10 @@ document.querySelectorAll('[data-txt]').forEach((b) => b.onclick = () => {
 // incluidas las correcciones del corrector (se borra lo que cambió y se escribe lo nuevo)
 const ent = $('entrada');
 let enviado = '';
-$('bTeclado').onclick = () => { const e = $('escribir'); e.hidden = !e.hidden; if (!e.hidden) { ent.value = ''; enviado = ''; ent.focus(); } };
+const olvidarTexto = () => { ent.value = ''; enviado = ''; };
+$('bTeclado').onclick = () => { const e = $('escribir'); e.hidden = !e.hidden; olvidarTexto(); if (!e.hidden) ent.focus(); else ent.blur(); };
+// Al cerrar el teclado del iPhone/iPad (o tocar fuera), lo escrito no se arrastra al siguiente campo
+ent.addEventListener('blur', olvidarTexto);
 let modoLista = (() => { try { return localStorage.getItem('consola:lista') === '1'; } catch { return false; } })();
 const pintarLista = () => { $('bLista').classList.toggle('on', modoLista); ent.setAttribute('enterkeyhint', modoLista ? 'enter' : 'send'); };
 pintarLista();

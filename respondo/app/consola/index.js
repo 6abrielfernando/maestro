@@ -166,7 +166,7 @@ function iniciar(d) {
 
   async function accion(nombre, datos) {
     switch (nombre) {
-      case 'hola': return { ok: true, equipo: srv.nombre(), remota: srv.remota(), sistema: MAC ? 'mac' : 'win', alFrente, atajoDictado: cfg.atajoDictado };
+      case 'hola': return { ok: true, version: (() => { try { return require('../package.json').version; } catch { return ''; } })(), equipo: srv.nombre(), remota: srv.remota(), sistema: MAC ? 'mac' : 'win', alFrente, atajoDictado: cfg.atajoDictado };
       case 'dictar': {
         const abajo = datos.estado === 'abajo';
         clearTimeout(dictando);
