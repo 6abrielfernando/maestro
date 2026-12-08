@@ -1,6 +1,6 @@
 {
  "version": "1.7.4",
- "notas": "Windows: ya no se cuelga al instalar programas. Consola: botón ⇧↵ Salto y modo Lista para escribir listas sin enviar. iPad: gestos de 4 dedos más fiables. Puntero visible más pequeño.",
+ "notas": "Windows: ya no se cuelga al instalar programas. Consola: botón ⇧↵ Salto y modo Lista para escribir listas sin enviar. iPad: gestos de 4 dedos leídos de los toques. Puntero visible más pequeño.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -22,7 +22,7 @@
   "ui/ajustes.html": "cfdb5acc525eda5a2a8e2e4d19e5c7e03a841dbda6b3b72ea219c266d3e1af4b",
   "ui/consola-conectar.html": "25aef5b1b249c189e2218053d8c24f75ca6aba8b560fad105a3ec21c5556891a",
   "ui/consola-jsqr.js": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859",
-  "ui/consola.html": "3166dca906ee00decb7103c194c7e44a921d98ef6b7e13e1fe5e5d59f21c28f8",
+  "ui/consola.html": "31e83c582776aab68a9b9563593cc1d31ce213ad58b1fde009c42ac5c8f1131c",
   "ui/consola.webmanifest": "d89f06fdbf461ac6776313c0db1d28bf80915ba2a716299637cec8b8cb23751f",
   "ui/escucha.html": "ccf32b1df79e8ca51d857966bcb3f39278447fe15569b9ad748afd64640e9923",
   "ui/icono-consola-180.png": "12fdc63bbd72a858b995896a94e29d72f625ec784c09e4f6f80b74359a0363ed",
