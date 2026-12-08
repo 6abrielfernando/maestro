@@ -131,6 +131,7 @@
   .superficie.gesto::after{content:attr(data-aviso);position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(139,92,246,.9);color:#fff;font-weight:800;font-size:20px;padding:12px 20px;border-radius:14px}
   .superficie.arrastra{border-color:var(--morado);background:rgba(139,92,246,.12)}
   .fila{display:flex;gap:8px;flex-wrap:wrap}
+  .atj{color:var(--apagado);font-size:12px;margin-left:6px}
   /* Modo plegado (iPhone plegable doblado como un portátil, en vertical):
      arriba los botones, empezando por Dictar, Intro y Borrar en fila; abajo, el trackpad ocupando su mitad */
   .track.plegado .zona{display:contents}
@@ -289,8 +290,9 @@
     </div>
   </div>
   <div class="fila">
-    <button class="tk ancho" data-clic="l">Clic</button>
-    <button class="tk ancho" data-clic="r">Clic derecho</button>
+    <button class="tk ancho" data-edicion="C" title="Copiar (Ctrl+C · ⌘C en Mac)">Copiar <small class="atj">Ctrl C</small></button>
+    <button class="tk ancho" data-edicion="V" title="Pegar (Ctrl+V · ⌘V en Mac)">Pegar <small class="atj">Ctrl V</small></button>
+    <button class="tk ancho" data-edicion="Z" title="Deshacer (Ctrl+Z · ⌘Z en Mac)">Deshacer <small class="atj">Ctrl Z</small></button>
     <button class="tk ancho" id="bTeclado">⌨︎ Teclado</button>
   </div>
   <div class="fila">
@@ -428,7 +430,7 @@ function conectar() {
     recordarEquipo(BASE, { nombre: d.equipo, ...(d.remota ? { remota: d.remota } : {}) });
     $('frente').textContent = d.alFrente || 'Conectado';
     const mac = d.sistema === 'mac';
-    sistemaMac = mac;
+    sistemaMac = mac; pintarEdicion();
     if (!mac) { $('mCmd').textContent = 'Ctrl'; $('mCmd').dataset.mod = 'Control'; $('mCtrl').textContent = 'Win'; $('mCtrl').dataset.mod = 'Command'; $('mAlt').textContent = 'Alt'; }
     $('kDictar').textContent = (d.atajoDictado || 'Alt+Space').replace(/Alt|Option/i, mac ? '⌥' : 'Alt').replace(/Control/i, mac ? '⌃' : 'Ctrl').replace(/Command/i, '⌘').replace(/Shift/i, '⇧').replace(/\+/g, ' ').replace('Space', 'Espacio');
   }).catch(() => {});
@@ -768,6 +770,9 @@ function atajo(tecla) {
   mods.clear(); pintarMods();
 }
 document.querySelectorAll('[data-k]').forEach((b) => b.onclick = () => atajo(b.dataset.k));
+// Copiar, pegar y deshacer: Ctrl en Windows, ⌘ en Mac (según el ordenador conectado)
+document.querySelectorAll('[data-edicion]').forEach((b) => b.onclick = () => { tx({ t: 'a', k: (sistemaMac ? 'Command+' : 'Control+') + b.dataset.edicion }); mods.clear(); pintarMods(); });
+function pintarEdicion() { document.querySelectorAll('.atj').forEach((x) => { x.textContent = (sistemaMac ? '⌘' : 'Ctrl ') + x.closest('[data-edicion]').dataset.edicion; }); }
 // Captura de pantalla. Mac: ⌘⇧3 toda la pantalla, ⌘⇧4 una zona (se arrastra con el trackpad); se guardan en el escritorio.
 // Windows: Win+Impr Pant guarda la pantalla en Imágenes › Capturas; Win+Mayús+S abre el recorte.
 document.querySelectorAll('[data-captura]').forEach((b) => b.onclick = () => {
