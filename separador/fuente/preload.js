@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('sep', {
   elegirCarpeta: () => ipcRenderer.invoke('elegirCarpeta'),
   abrirCarpeta: (p) => ipcRenderer.invoke('abrirCarpeta', p),
   mostrar: (p) => ipcRenderer.invoke('mostrar', p),
+  registro: () => ipcRenderer.invoke('registro'),
+  borrar: (c) => ipcRenderer.invoke('borrar', c),
   arrastrar: (archivos) => ipcRenderer.send('arrastrar', archivos),
   rutaDe: (archivo) => webUtils.getPathForFile(archivo),
   alMotor: (fn) => ipcRenderer.on('motor', (_e, d) => fn(d)),

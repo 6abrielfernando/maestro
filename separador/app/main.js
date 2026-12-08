@@ -76,6 +76,16 @@ ipcMain.handle('elegirCarpeta', async () => {
 });
 ipcMain.handle('abrirCarpeta', (_e, p) => shell.openPath(p || carpetaSalida()));
 ipcMain.handle('mostrar', (_e, p) => shell.showItemInFolder(p));
+ipcMain.handle('registro', () => shell.openPath(motor.registro()));
+// Borrar una separación: va a la papelera (se puede recuperar), previa confirmación
+ipcMain.handle('borrar', async (_e, carpeta) => {
+  const raiz = path.resolve(carpetaSalida());
+  if (!path.resolve(carpeta).startsWith(raiz + path.sep) || !/ - stems$/.test(carpeta)) return { ok: false, error: 'Solo se borran carpetas de pistas de Separador' };
+  const r = await dialog.showMessageBox(ventana, { type: 'question', buttons: ['Mover a la papelera', 'Cancelar'], defaultId: 1, cancelId: 1,
+    message: '¿Borrar las pistas de esta canción?', detail: carpeta + '\n\nIrán a la papelera: se pueden recuperar.' });
+  if (r.response !== 0) return { ok: false };
+  try { await shell.trashItem(carpeta); return { ok: true }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
+});
 
 // Arrastrar pistas a Cubase (o a cualquier carpeta / DAW)
 const ICONO = nativeImage.createFromDataURL('data:image/svg+xml;base64,' + Buffer.from(
