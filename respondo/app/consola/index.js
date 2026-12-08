@@ -229,11 +229,11 @@ function iniciar(d) {
   // el ratón es simulado. Respondo dibuja el suyo en una ventanita transparente que sigue al ratón:
   // al formar parte de la imagen de la pantalla, se ve en cualquier visor.
   let vPuntero = null, tPuntero = null, ultimoP = '';
-  const SVG_PUNTERO = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="32" viewBox="0 0 24 32"><path d="M2 2 L2 26 L8 20 L12 30 L16 28 L12 18 L21 18 Z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>');
+  const SVG_PUNTERO = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="21" viewBox="0 0 24 32"><path d="M2 2 L2 26 L8 20 L12 30 L16 28 L12 18 L21 18 Z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linejoin="round"/></svg>');
   function punteroVisible(on) {
     if (!on) { clearInterval(tPuntero); tPuntero = null; if (vPuntero && !vPuntero.isDestroyed()) vPuntero.destroy(); vPuntero = null; ultimoP = ''; return; }
     if (vPuntero && !vPuntero.isDestroyed()) return;
-    vPuntero = new BrowserWindow({ width: 24, height: 32, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, hasShadow: false, alwaysOnTop: true, show: false, webPreferences: { sandbox: true } });
+    vPuntero = new BrowserWindow({ width: 16, height: 21, frame: false, transparent: true, resizable: false, movable: false, focusable: false, skipTaskbar: true, hasShadow: false, alwaysOnTop: true, show: false, webPreferences: { sandbox: true } });
     vPuntero.setAlwaysOnTop(true, 'screen-saver');
     vPuntero.setIgnoreMouseEvents(true);
     try { vPuntero.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch {}
