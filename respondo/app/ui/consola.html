@@ -720,10 +720,10 @@ sup.addEventListener('pointermove', (e) => {
   d.x = e.clientX; d.y = e.clientY;
   movido += Math.abs(dx) + Math.abs(dy);
   if (movido > 8) clearTimeout(tMantener);
-  if (!tres && dedos.size === 3 && maxDedos === 3 && toqueMax < 4 && movido > 18 && !arrastrando) {
+  if (!tres && dedos.size === 3 && maxDedos === 3 && toqueMax < 4 && !gesto4 && movido > 18 && !arrastrando) {
     arrastrando = true; tres = true; sup.classList.add('arrastra'); tx({ t: 'b', b: 'l', d: 1 });
   }
-  if (toqueMax >= 4) return; // cuatro dedos en pantalla: solo cuenta el gesto
+  if (toqueMax >= 4 || gesto4) return; // cuatro dedos en pantalla: solo cuenta el gesto
   if (tres) { // arrastre con tres dedos: el puntero sigue al centro de los dedos
     const acel = sens * 1.3 / dedos.size;
     tx({ t: 'm', x: dx * acel, y: dy * acel });
@@ -767,7 +767,7 @@ function finDedo(e) {
   clearTimeout(tMantener);
   const corto = performance.now() - inicio < 260 && movido < 12;
   if (arrastrando) { soltarArrastre(); tres = false; }
-  else if (TACTIL && (maxDedos >= 4 || toqueMax >= 4)) { /* lo decide la lectura de toques (abajo) */ }
+  else if (TACTIL && (maxDedos >= 4 || toqueMax >= 4 || gesto4)) { /* lo decide la lectura de toques (abajo) */ }
   else if (cancelado) { /* el sistema se quedó el gesto: no se hace nada en el ordenador */ }
   else if (maxDedos >= 4) gestoVarios(maxDedos);
   else if (modo2 === 'rueda') lanzarInercia();
@@ -778,13 +778,14 @@ function finDedo(e) {
 // Gestos de 4 dedos leídos de los toques de la pantalla: en el iPad, Safari corta los «pointer» de 4 dedos
 // (pointercancel) aunque los gestos del sistema estén desactivados; los toques llegan siempre.
 const TACTIL = 'ontouchstart' in window;
-const toques = new Map(); let toqueMax = 0;
+const toques = new Map(); let toqueMax = 0, gesto4 = false; // gesto4: este gesto fue de 4+ dedos (se borra al empezar el siguiente)
 function leerToques(e) { for (const t of e.changedTouches) { const d = toques.get(t.identifier); if (d) { d.x = t.clientX; d.y = t.clientY; } } }
 sup.addEventListener('touchstart', (e) => {
   e.preventDefault(); // la superficie es nuestra: que el navegador no intente hacer zoom ni desplazar
-  if (e.touches.length === e.changedTouches.length) { toques.clear(); toqueMax = 0; }
+  if (e.touches.length === e.changedTouches.length) { toques.clear(); toqueMax = 0; gesto4 = false; }
   for (const t of e.changedTouches) toques.set(t.identifier, { x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY });
   toqueMax = Math.max(toqueMax, e.touches.length);
+  if (toqueMax >= 4) gesto4 = true;
   if (e.touches.length >= 4) aviso(e.touches.length + ' dedos');
   if (toqueMax >= 4 && arrastrando) { soltarArrastre(); tres = false; } // el cuarto dedo cancela un arrastre de tres
 }, { passive: false });
