@@ -1,0 +1,16 @@
+{
+ "version": "0.1.0",
+ "notas": "Primera versión: 6 pistas + voz/coros + batería por piezas, grabar lo que suena y actualizaciones con un clic.",
+ "electronMinimo": 45,
+ "descarga": "",
+ "archivos": {
+  "arranque.js": "722c7384e1b220bf6ff6421edce12fc18af85c69a93ae366553015e37b90adca",
+  "main.js": "c77320ce36c3b48ff2cc25c7a54d9a91e85a5efa73fa87dcdd35b92f4547ff9a",
+  "motor.js": "5952e214d7cd006407f6e64368214ee5e4a04068f6a6e2d82172356a36aa84d5",
+  "preload.js": "ab4d6948ad3d5c69a25a2c75b9354d5ff956dadacefe5a2efaa46dd5fda46dd8",
+  "actualizador.js": "ab43af472f722a840567cb369b17898576098f3e3f65ca6f32f4c338f182d56a",
+  "package.json": "430eb6068d6540f5c7ed52605dd6c231efd5894c8df35cfce1772a00392a5d7a",
+  "motor/motor.py": "a02d9b2be572528973ad734d00d67ae6af67a448d4195551c8d535d81d5719a5",
+  "ui/index.html": "9a32345ffdd5cc0b037f1ade86c0e69665b2adda6315cdbe020e1ed24b9588e6"
+ }
+}

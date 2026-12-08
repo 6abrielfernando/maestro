@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src file:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Separador</title>
+<style>
+  :root{--fondo:#0f0f13;--panel:#17171d;--borde:#26262f;--texto:#ececf1;--suave:#8b8b99;--acento:#8b5cf6;--rojo:#ef4444;--verde:#22c55e}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--fondo);color:var(--texto);height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--borde)}
+  header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
+  .act{display:none;align-items:center;gap:10px;background:rgba(139,92,246,.14);border:1px solid rgba(139,92,246,.5);border-radius:10px;padding:5px 6px 5px 12px;font-size:13px}
+  .act.on{display:flex}
+  .act button{padding:5px 12px}
+  #actTxt{max-width:380px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  header .ver{color:#55556a;font-size:12px}
+  header .salida{margin-left:auto;color:var(--suave);font-size:12px;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+  header .salida:hover{color:var(--texto)}
+  main{flex:1;display:grid;grid-template-columns:340px 1fr;min-height:0}
+  aside{border-right:1px solid var(--borde);padding:18px;display:flex;flex-direction:column;gap:16px;overflow:auto}
+  section.res{padding:18px 20px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--suave);margin:0 0 8px;font-weight:600}
+  .soltar{border:1.5px dashed #3a3a46;border-radius:14px;padding:26px 16px;text-align:center;color:var(--suave);cursor:pointer;transition:.15s}
+  .soltar b{display:block;color:var(--texto);font-size:15px;margin-bottom:4px}
+  .soltar.sobre{border-color:var(--acento);background:rgba(139,92,246,.08);color:var(--texto)}
+  .caja{background:var(--panel);border:1px solid var(--borde);border-radius:14px;padding:14px}
+  select,button{font:inherit;color:inherit}
+  select{width:100%;background:#0f0f13;border:1px solid var(--borde);border-radius:9px;padding:8px}
+  button{background:#23232c;border:1px solid var(--borde);border-radius:10px;padding:9px 14px;cursor:pointer}
+  button:hover{background:#2b2b36}
+  button.prim{background:var(--acento);border-color:var(--acento);color:#fff;font-weight:600}
+  button.prim:hover{filter:brightness(1.1)}
+  button.rec{background:var(--rojo);border-color:var(--rojo);color:#fff;font-weight:600;width:100%;margin-top:10px}
+  button:disabled{opacity:.45;cursor:default}
+  .medidor{height:6px;border-radius:3px;background:#0f0f13;margin-top:10px;overflow:hidden}
+  .medidor i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--verde),#eab308 75%,var(--rojo));transition:width .1s}
+  .tiempo{font-variant-numeric:tabular-nums;color:var(--suave);font-size:12px;margin-top:6px}
+  label.op{display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer}
+  label.op small{display:block;color:var(--suave)}
+  input[type=checkbox]{accent-color:var(--acento);width:16px;height:16px}
+  .prog{display:none}.prog.on{display:block}
+  .barra{height:8px;border-radius:4px;background:#0f0f13;overflow:hidden;margin:10px 0 6px}
+  .barra i{display:block;height:100%;width:0;background:var(--acento);transition:width .3s}
+  .prog .txt{color:var(--suave);font-size:13px}
+  .vacio{color:var(--suave);text-align:center;margin:auto;max-width:360px}
+  .vacio b{display:block;color:var(--texto);font-size:16px;margin-bottom:6px}
+  .grupo{display:flex;align-items:center;gap:10px;margin-bottom:4px}
+  .grupo h3{margin:0;font-size:15px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pista{display:grid;grid-template-columns:22px 150px 1fr auto;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--borde);border-radius:12px;padding:8px 12px;cursor:grab}
+  .pista:active{cursor:grabbing}
+  .pista.sub{margin-left:22px}
+  .pista .asa{color:#55556a;font-size:16px;text-align:center}
+  .pista .nom{font-weight:600}
+  .pista audio{width:100%;height:32px}
+  .aviso{background:#2a1215;border:1px solid #5b1d22;color:#fca5a5;border-radius:12px;padding:10px 12px;font-size:13px;white-space:pre-wrap;display:none}
+  .aviso.on{display:block}
+  .instalar{position:fixed;inset:0;background:rgba(10,10,14,.92);display:none;align-items:center;justify-content:center;z-index:5}
+  .instalar.on{display:flex}
+  .instalar .caja{max-width:460px;text-align:center;padding:26px}
+  .instalar p{color:var(--suave)}
+  .instalar .linea{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--suave);min-height:18px;margin-top:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+</style>
+</head>
+<body>
+<header>
+  <h1>Separador</h1><span class="ver" id="ver"></span>
+  <div class="act" id="act"><span id="actTxt"></span><button class="prim" id="bAct">Actualizar</button></div>
+  <span class="salida" id="salida" title="Carpeta donde se guardan las pistas (clic para cambiarla)"></span>
+</header>
+<main>
+  <aside>
+    <div>
+      <h2>Canción</h2>
+      <div class="soltar" id="soltar"><b>Suelta aquí un audio</b>o haz clic para elegirlo · también desde Cubase</div>
+    </div>
+    <div>
+      <h2>Grabar lo que suena</h2>
+      <div class="caja">
+        <select id="dispositivo"><option>Buscando entradas…</option></select>
+        <button class="rec" id="bGrabar" disabled>● Grabar</button>
+        <div class="medidor"><i id="nivel"></i></div>
+        <div class="tiempo" id="tiempo">Elige el canal loopback de tu tarjeta y dale a reproducir en Cubase.</div>
+      </div>
+    </div>
+    <div>
+      <h2>Qué separar</h2>
+      <div class="caja">
+        <label class="op"><input type="checkbox" checked disabled> <span>6 pistas<small>Voz, bajo, batería, guitarra, piano y otros</small></span></label>
+        <label class="op"><input type="checkbox" id="oCoros" checked> <span>Voz principal y coros</span></label>
+        <label class="op"><input type="checkbox" id="oBateria" checked> <span>Batería por piezas<small>Bombo, caja, toms, hi-hat, ride y crash</small></span></label>
+        <label class="op"><input type="checkbox" id="oVoz"> <span>Voz en máxima calidad<small>Un paso más: algo más lento</small></span></label>
+      </div>
+    </div>
+    <div class="caja prog" id="prog">
+      <div class="txt" id="progTxt">Preparando…</div>
+      <div class="barra"><i id="progBarra"></i></div>
+      <div class="txt" id="progSub"></div>
+    </div>
+    <div class="aviso" id="aviso"></div>
+  </aside>
+  <section class="res" id="res">
+    <div class="vacio" id="vacio"><b>Las pistas aparecerán aquí</b>Arrástralas a Cubase una a una, o todas a la vez con «Arrastrar todas».</div>
+  </section>
+</main>
+
+<div class="instalar" id="instalar">
+  <div class="caja">
+    <h2 style="font-size:16px;color:var(--texto);text-transform:none;letter-spacing:0">Preparar el motor de separación</h2>
+    <p>La primera vez hay que instalar Python, PyTorch y los modelos en esta app (unos 4 GB). Solo se hace una vez y no toca nada más de tu ordenador.</p>
+    <button class="prim" id="bInstalar">Instalar</button>
+    <div class="linea" id="instLinea"></div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let ocupado = false, grabando = false, cola = [];
+const opciones = () => ({ coros: $('oCoros').checked, bateria: $('oBateria').checked, voz_max: $('oVoz').checked });
+
+function aviso(t) { $('aviso').textContent = t || ''; $('aviso').classList.toggle('on', !!t); }
+function progreso(on, txt, pct, sub) {
+  $('prog').classList.toggle('on', on);
+  if (txt != null) $('progTxt').textContent = txt;
+  if (pct != null) $('progBarra').style.width = Math.max(0, Math.min(100, pct)) + '%';
+  if (sub != null) $('progSub').textContent = sub;
+}
+
+// ---------- separar ----------
+let pasoActual = 0, pasosTot = 1;
+function separar(archivo) {
+  if (!archivo) return;
+  if (ocupado) { cola.push(archivo); progreso(true, null, null, `En cola: ${cola.length}`); return; }
+  ocupado = true; aviso(''); pasoActual = 0; pasosTot = 1;
+  progreso(true, 'Preparando…', 0, archivo.split(/[\\/]/).pop());
+  window.sep.orden({ orden: 'separar', archivo, ...opciones() });
+}
+function siguiente() { ocupado = false; if (cola.length) separar(cola.shift()); }
+
+function mostrarResultado(d) {
+  $('vacio')?.remove();
+  const bloque = document.createElement('div');
+  const titulo = d.carpeta.split(/[\\/]/).pop().replace(/ - stems$/, '');
+  const todos = d.pistas.map((p) => p.archivo);
+  bloque.innerHTML = `<div class="grupo"><h3></h3><button class="prim" data-todas>⇣ Arrastrar todas</button><button data-carpeta>Carpeta</button></div>`;
+  bloque.querySelector('h3').textContent = titulo + `  ·  ${d.pistas.length} pistas · ${Math.round(d.segundos)} s`;
+  const btn = bloque.querySelector('[data-todas]');
+  btn.draggable = true;
+  btn.addEventListener('dragstart', (e) => { e.preventDefault(); window.sep.arrastrar(todos); });
+  btn.onclick = () => aviso('Mantén pulsado «Arrastrar todas» y suéltalo en Cubase: entran como pistas nuevas.');
+  bloque.querySelector('[data-carpeta]').onclick = () => window.sep.abrirCarpeta(d.carpeta);
+  for (const p of d.pistas) {
+    const fila = document.createElement('div');
+    fila.className = 'pista' + (p.nombre.startsWith('Bateria - ') || p.nombre === 'Voz principal' || p.nombre === 'Coros' ? ' sub' : '');
+    fila.draggable = true;
+    fila.innerHTML = `<span class="asa">⠿</span><span class="nom"></span><audio controls preload="none"></audio><button title="Mostrar en la carpeta">↗</button>`;
+    fila.querySelector('.nom').textContent = p.nombre.replace('Bateria - ', '').replace('Bateria', 'Batería');
+    fila.querySelector('audio').src = 'file:///' + p.archivo.replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:');
+    fila.querySelector('button').onclick = () => window.sep.mostrar(p.archivo);
+    fila.addEventListener('dragstart', (e) => { e.preventDefault(); window.sep.arrastrar(p.archivo); });
+    bloque.appendChild(fila);
+  }
+  bloque.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-bottom:18px';
+  $('res').prepend(bloque);
+}
+
+// ---------- grabar ----------
+async function cargarDispositivos() { window.sep.orden({ orden: 'dispositivos' }); }
+$('bGrabar').onclick = async () => {
+  if (!grabando) {
+    const id = +$('dispositivo').value; if (Number.isNaN(id)) return;
+    window.sep.ajustes({ dispositivo: $('dispositivo').selectedOptions[0]?.textContent });
+    grabando = true; $('bGrabar').textContent = '■ Parar y separar'; $('dispositivo').disabled = true;
+    window.sep.orden({ orden: 'grabar', dispositivo: id });
+  } else {
+    window.sep.orden({ orden: 'parar' });
+  }
+};
+
+// ---------- eventos del motor ----------
+window.sep.alMotor((e) => {
+  switch (e.evento) {
+    case 'listo': cargarDispositivos(); break;
+    case 'dispositivos': {
+      const s = $('dispositivo'); s.innerHTML = '';
+      window.sep.estado().then((st) => {
+        const guardado = st.ajustes?.dispositivo;
+        // En Windows, la misma entrada sale por varias vías (MME, DirectSound, WASAPI…): se prefiere WASAPI
+        const lista = e.lista.filter((d) => st.plataforma !== 'win32' || /WASAPI/i.test(d.api) || !e.lista.some((x) => /WASAPI/i.test(x.api)));
+        for (const d of lista) { const o = document.createElement('option'); o.value = d.id; o.textContent = d.nombre + (st.plataforma === 'win32' ? '' : ''); s.appendChild(o); }
+        const pref = [...s.options].find((o) => o.textContent === guardado) || [...s.options].find((o) => /loop/i.test(o.textContent));
+        if (pref) s.value = pref.value;
+        $('bGrabar').disabled = !s.options.length;
+        if (!s.options.length) s.innerHTML = '<option>No hay entradas de audio</option>';
+      });
+      break;
+    }
+    case 'grabando': $('tiempo').textContent = 'Grabando…'; break;
+    case 'nivel': {
+      $('nivel').style.width = Math.min(100, Math.round(Math.sqrt(e.pico) * 100)) + '%';
+      const s = Math.floor(e.segundos); $('tiempo').textContent = `Grabando ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` + (e.pico < 0.001 && e.segundos > 3 ? ' · no llega sonido: ¿está sonando Cubase por este canal?' : '');
+      break;
+    }
+    case 'grabado':
+      grabando = false; $('bGrabar').textContent = '● Grabar'; $('dispositivo').disabled = false; $('nivel').style.width = '0';
+      $('tiempo').textContent = 'Grabación guardada. Separando…';
+      separar(e.archivo); break;
+    case 'progreso':
+      if (e.fase === 'separar') { pasoActual = e.paso; pasosTot = e.pasos; progreso(true, `Paso ${e.paso} de ${e.pasos}: ${e.texto}`, ((e.paso - 1) / e.pasos) * 100); }
+      else progreso(true, null, null, e.texto);
+      break;
+    case 'porcentaje': if (ocupado) progreso(true, null, ((pasoActual - 1 + e.valor / 100) / pasosTot) * 100); break;
+    case 'hecho': progreso(false); mostrarResultado(e); siguiente(); break;
+    case 'error':
+      if (grabando) { grabando = false; $('bGrabar').textContent = '● Grabar'; $('dispositivo').disabled = false; }
+      aviso(e.texto); progreso(false); siguiente(); break;
+    case 'caido':
+      aviso('El motor se ha cerrado inesperadamente.\n' + (e.detalle || '')); progreso(false); ocupado = false; grabando = false;
+      setTimeout(() => window.sep.arrancar(), 1000); break;
+  }
+});
+
+// ---------- soltar / elegir archivo ----------
+const zona = $('soltar');
+zona.onclick = async () => separar(await window.sep.elegirArchivo());
+for (const el of [zona, document.body]) {
+  el.addEventListener('dragover', (e) => { e.preventDefault(); zona.classList.add('sobre'); });
+  el.addEventListener('dragleave', () => zona.classList.remove('sobre'));
+  el.addEventListener('drop', (e) => {
+    e.preventDefault(); zona.classList.remove('sobre');
+    for (const f of e.dataTransfer.files) { const p = window.sep.rutaDe(f); if (p && /\.(wav|mp3|flac|aiff?|m4a|ogg|opus)$/i.test(p)) separar(p); }
+  });
+}
+
+// ---------- carpeta de salida ----------
+$('salida').onclick = async () => { const c = await window.sep.elegirCarpeta(); if (c) $('salida').textContent = 'Guardar en: ' + c; };
+
+// ---------- actualizaciones ----------
+window.sep.version().then((v) => { $('ver').textContent = 'v' + v; });
+window.sep.alActualizacion((d) => {
+  $('actTxt').textContent = `Nueva versión ${d.version}` + (d.notas ? ` · ${d.notas}` : '');
+  $('actTxt').title = d.notas || '';
+  $('act').classList.add('on');
+});
+window.sep.alActualizando((p) => { $('bAct').textContent = `Descargando ${Math.round(p * 100)} %`; });
+$('bAct').onclick = async () => {
+  if (ocupado || grabando) { aviso('Espera a que termine la separación o la grabación para actualizar.'); return; }
+  $('bAct').disabled = true; $('bAct').textContent = 'Descargando…';
+  const r = await window.sep.actualizar();
+  if (!r.ok) { $('bAct').disabled = false; $('bAct').textContent = 'Reintentar'; aviso('No se pudo actualizar: ' + r.error); }
+  else $('bAct').textContent = 'Reiniciando…';
+};
+
+// ---------- arranque ----------
+window.sep.alInstalar((t) => { $('instLinea').textContent = t; });
+$('bInstalar').onclick = async () => {
+  $('bInstalar').disabled = true; $('bInstalar').textContent = 'Instalando… (puede tardar 10-20 min)';
+  const r = await window.sep.instalar();
+  if (r.ok) { $('instalar').classList.remove('on'); }
+  else { $('bInstalar').disabled = false; $('bInstalar').textContent = 'Reintentar'; $('instLinea').textContent = r.error; }
+};
+window.sep.estado().then((st) => {
+  $('salida').textContent = 'Guardar en: ' + st.salida;
+  if (st.listo) window.sep.arrancar(); else $('instalar').classList.add('on');
+});
+</script>
+</body>
+</html>

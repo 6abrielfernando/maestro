@@ -1,0 +1,217 @@
+"""Motor de Separador (Windows y Mac).
+
+Se usa desde la app con una orden por línea en la entrada y responde con JSON por línea en la salida:
+  {"orden":"separar","archivo":"...","salida":"...","modo":"auto","coros":true,"bateria":true}
+  {"orden":"dispositivos"}
+  {"orden":"grabar","dispositivo":3,"archivo":"..."}   → graba hasta recibir {"orden":"parar"}
+  {"orden":"salir"}
+
+La separación va en cadena:
+  1) BS-Roformer SW → voz, bajo, batería, guitarra, piano, otros
+  2) (opcional) la voz → voz principal y coros (karaoke RoFormer)
+  3) (opcional) la batería → bombo, caja, toms, hi-hat, ride, crash (DrumSep)
+Usa la gráfica NVIDIA (CUDA) en Windows y el chip de Apple (MPS) en Mac; si no hay, el procesador.
+"""
+import json, os, sys, threading, time, shutil, tempfile, logging
+
+MODELOS = {
+    'seis': 'BS-Roformer-SW.ckpt',
+    'voz': 'vocals_mel_band_roformer.ckpt',             # voz de máxima calidad (Kimberley Jensen)
+    'coros': 'mel_band_roformer_karaoke_becruily.ckpt', # voz principal / coros
+    'bateria': 'MDX23C-DrumSep-aufr33-jarredou.ckpt',   # piezas de la batería
+}
+NOMBRES = {  # cómo llama cada modelo a sus pistas → nombre en español
+    'vocals': 'Voz', 'bass': 'Bajo', 'drums': 'Bateria', 'guitar': 'Guitarra', 'piano': 'Piano', 'other': 'Otros',
+    'instrumental': 'Coros', 'karaoke': 'Coros', 'no vocals': 'Coros',
+    'kick': 'Bombo', 'snare': 'Caja', 'toms': 'Toms', 'hh': 'Hi-hat', 'ride': 'Ride', 'crash': 'Crash',
+}
+
+_salida = sys.stdout
+sys.stdout = sys.stderr  # cualquier print de las librerías va a stderr: stdout es solo para el JSON
+_lock = threading.Lock()
+
+
+def decir(**d):
+    with _lock:
+        _salida.write(json.dumps(d, ensure_ascii=False) + '\n'); _salida.flush()
+
+
+def carpeta_modelos():
+    base = os.environ.get('SEPARADOR_MODELOS')
+    if not base:
+        if sys.platform == 'win32': base = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'Separador', 'modelos')
+        elif sys.platform == 'darwin': base = os.path.expanduser('~/Library/Application Support/Separador/modelos')
+        else: base = os.path.expanduser('~/.local/share/separador/modelos')
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def nombre_pista(ruta):
+    """audio-separator nombra «archivo_(Vocals)_modelo.wav»: devuelve la etiqueta entre paréntesis."""
+    b = os.path.basename(ruta)
+    i = b.rfind('_('); j = b.find(')', i)  # la última etiqueta: en la cadena el nombre arrastra las anteriores
+    return b[i + 2:j].strip().lower() if i >= 0 and j > i else b.lower()
+
+
+class Separador:
+    def __init__(self):
+        self.sep = None
+        self.cargado = None
+
+    def _sep(self, salida):
+        if self.sep is None:
+            from audio_separator.separator import Separator
+            # Sin mensajes por la salida estándar: esa vía es solo para el JSON
+            self.sep = Separator(log_level=logging.WARNING, model_file_dir=carpeta_modelos(), output_dir=salida,
+                                 output_format='WAV', use_autocast=True)
+        self.sep.output_dir = salida
+        if self.sep.model_instance is not None: self.sep.model_instance.output_dir = salida
+        return self.sep
+
+    def _usar(self, clave, salida):
+        s = self._sep(salida)
+        if self.cargado != clave:
+            decir(evento='progreso', fase='modelo', texto='Cargando modelo ' + clave + ' (la primera vez se descarga)')
+            s.load_model(MODELOS[clave])
+            self.cargado = clave
+        else:
+            s.model_instance.output_dir = salida
+        return s
+
+    def separar(self, archivo, salida, coros=True, bateria=True, voz_max=False):
+        t0 = time.time()
+        base = os.path.splitext(os.path.basename(archivo))[0]
+        destino = os.path.join(salida, base + ' - stems')
+        os.makedirs(destino, exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix='separador-')
+        pistas = {}
+        try:
+            pasos = 1 + (1 if voz_max else 0) + (1 if coros else 0) + (1 if bateria else 0)
+            n = 0
+
+            def paso(texto):
+                nonlocal n
+                n += 1
+                decir(evento='progreso', fase='separar', paso=n, pasos=pasos, texto=texto)
+
+            paso('Separando en 6 pistas')
+            for f in self._usar('seis', tmp).separate(archivo):
+                f = os.path.join(tmp, os.path.basename(f))
+                pistas[NOMBRES.get(nombre_pista(f), nombre_pista(f).title())] = f
+
+            if voz_max:
+                paso('Afinando la voz')
+                for f in self._usar('voz', tmp).separate(archivo):
+                    f = os.path.join(tmp, os.path.basename(f))
+                    if nombre_pista(f) == 'vocals': pistas['Voz'] = f
+
+            if coros and 'Voz' in pistas:
+                paso('Separando voz principal y coros')
+                for f in self._usar('coros', tmp).separate(pistas['Voz']):
+                    f = os.path.join(tmp, os.path.basename(f))
+                    et = nombre_pista(f)
+                    pistas['Voz principal' if et == 'vocals' else 'Coros'] = f
+
+            if bateria and 'Bateria' in pistas:
+                paso('Separando la batería por piezas')
+                for f in self._usar('bateria', tmp).separate(pistas['Bateria']):
+                    f = os.path.join(tmp, os.path.basename(f))
+                    et = nombre_pista(f)
+                    pistas['Bateria - ' + NOMBRES.get(et, et.title())] = f
+
+            orden = ['Voz', 'Voz principal', 'Coros', 'Bateria', 'Bateria - Bombo', 'Bateria - Caja', 'Bateria - Toms',
+                     'Bateria - Hi-hat', 'Bateria - Ride', 'Bateria - Crash', 'Bajo', 'Guitarra', 'Piano', 'Otros']
+            finales = []
+            for nombre in sorted(pistas, key=lambda k: orden.index(k) if k in orden else 99):
+                d = os.path.join(destino, f'{base} - {nombre}.wav')
+                shutil.copyfile(pistas[nombre], d)
+                finales.append({'nombre': nombre, 'archivo': d})
+            decir(evento='hecho', carpeta=destino, pistas=finales, segundos=round(time.time() - t0, 1))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class Grabador:
+    """Graba de una entrada de la tarjeta (el canal loopback) a WAV de 32 bits flotantes."""
+    def __init__(self):
+        self.parar = threading.Event()
+        self.hilo = None
+
+    @staticmethod
+    def dispositivos():
+        import sounddevice as sd
+        apis = sd.query_hostapis()
+        res = []
+        for i, d in enumerate(sd.query_devices()):
+            if d['max_input_channels'] > 0:
+                res.append({'id': i, 'nombre': d['name'], 'api': apis[d['hostapi']]['name'],
+                            'canales': d['max_input_channels'], 'hz': int(d['default_samplerate']),
+                            'loopback': 'loop' in d['name'].lower()})
+        return res
+
+    def grabar(self, dispositivo, archivo):
+        import sounddevice as sd, soundfile as sf
+        info = sd.query_devices(dispositivo)
+        hz = int(info['default_samplerate']); canales = min(2, int(info['max_input_channels']))
+        self.parar.clear()
+
+        def trabajo():
+            try:
+                with sf.SoundFile(archivo, 'w', samplerate=hz, channels=canales, subtype='FLOAT') as f, \
+                     sd.InputStream(device=dispositivo, channels=canales, samplerate=hz, dtype='float32') as st:
+                    decir(evento='grabando', archivo=archivo)
+                    t0 = time.time(); ult = 0
+                    while not self.parar.is_set():
+                        datos, _ = st.read(hz // 10)
+                        f.write(datos)
+                        if time.time() - ult > 0.25:
+                            ult = time.time()
+                            decir(evento='nivel', pico=float(abs(datos).max()) if len(datos) else 0.0, segundos=round(time.time() - t0, 1))
+                decir(evento='grabado', archivo=archivo)
+            except Exception as e:
+                decir(evento='error', texto='No pude grabar: ' + str(e))
+
+        self.hilo = threading.Thread(target=trabajo, daemon=True); self.hilo.start()
+
+    def detener(self):
+        self.parar.set()
+        if self.hilo: self.hilo.join(timeout=5)
+
+
+def main():
+    sep, grab = Separador(), Grabador()
+    decir(evento='listo', plataforma=sys.platform)
+    cola = []
+    hay = threading.Event()
+
+    def leer():
+        for linea in sys.stdin:
+            linea = linea.strip()
+            if not linea: continue
+            try: o = json.loads(linea)
+            except ValueError: decir(evento='error', texto='Orden no válida'); continue
+            if o.get('orden') == 'parar': grab.detener(); continue  # inmediato, aunque esté separando
+            cola.append(o); hay.set()
+        cola.append({'orden': 'salir'}); hay.set()
+
+    threading.Thread(target=leer, daemon=True).start()
+    while True:
+        hay.wait(); hay.clear()
+        while cola:
+            o = cola.pop(0); q = o.get('orden')
+            try:
+                if q == 'salir': grab.detener(); return
+                if q == 'dispositivos':
+                    try: decir(evento='dispositivos', lista=Grabador.dispositivos())
+                    except Exception as e: decir(evento='dispositivos', lista=[], error=str(e))
+                elif q == 'grabar': grab.grabar(o['dispositivo'], o['archivo'])
+                elif q == 'separar':
+                    sep.separar(o['archivo'], o.get('salida') or os.path.dirname(o['archivo']),
+                                coros=o.get('coros', True), bateria=o.get('bateria', True), voz_max=o.get('voz_max', False))
+                else: decir(evento='error', texto='Orden desconocida: ' + str(q))
+            except Exception as e:
+                decir(evento='error', texto=str(e))
+
+
+if __name__ == '__main__':
+    main()
