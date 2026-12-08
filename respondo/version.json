@@ -1,6 +1,6 @@
 {
- "version": "1.7.4",
- "notas": "Windows: ya no se cuelga al instalar programas. Consola: botón ⇧↵ Salto y modo Lista para escribir listas sin enviar. iPad: gestos de 4 dedos más fiables. Puntero visible más pequeño.",
+ "version": "1.7.5",
+ "notas": "iPad: los gestos de 4 dedos se leen de los toques de la pantalla y vuelven a funcionar con los gestos del sistema desactivados.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -14,7 +14,7 @@
   "consola/tailscale.js": "ad96ff2bbdb35686f7ce344f8f25e59ac223ca91284a2baa6198cbe10530bf73",
   "consola/teclas.js": "87b1a6885ad9571324417bbbce72f8e987e16881a29a55151c728f82cde5d7ac",
   "main.js": "76e40db9d86b0ade6d03533816a617497ab0e8f76879493798eb1fc868d30da8",
-  "package.json": "c02e530a021659331cf7ec62fed5d6f21898f026ac409519ecb47d385ee98045",
+  "package.json": "582be3ad8668841d0571e27035a337f7b30cb2e7a9b76ca534cc1c5fd77f5a73",
   "preload.js": "2c18494db36f9dc3eb3a9c4c996c846982a5669b0bd67b1d172b359cbf52fb58",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
@@ -22,7 +22,7 @@
   "ui/ajustes.html": "cfdb5acc525eda5a2a8e2e4d19e5c7e03a841dbda6b3b72ea219c266d3e1af4b",
   "ui/consola-conectar.html": "25aef5b1b249c189e2218053d8c24f75ca6aba8b560fad105a3ec21c5556891a",
   "ui/consola-jsqr.js": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859",
-  "ui/consola.html": "3166dca906ee00decb7103c194c7e44a921d98ef6b7e13e1fe5e5d59f21c28f8",
+  "ui/consola.html": "31e83c582776aab68a9b9563593cc1d31ce213ad58b1fde009c42ac5c8f1131c",
   "ui/consola.webmanifest": "d89f06fdbf461ac6776313c0db1d28bf80915ba2a716299637cec8b8cb23751f",
   "ui/escucha.html": "ccf32b1df79e8ca51d857966bcb3f39278447fe15569b9ad748afd64640e9923",
   "ui/icono-consola-180.png": "12fdc63bbd72a858b995896a94e29d72f625ec784c09e4f6f80b74359a0363ed",
