@@ -297,12 +297,12 @@
   </div>
   <div class="fila">
     <button class="tk" data-mod="Command" id="mCmd">⌘</button><button class="tk" data-mod="Alt" id="mAlt">⌥</button><button class="tk" data-mod="Control" id="mCtrl">⌃</button><button class="tk" data-mod="Shift">⇧</button>
-    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk ancha" data-captura="pantalla" title="Captura de toda la pantalla">📷 Captura</button><button class="tk ancha" data-captura="recorte" title="Captura de una zona: arrastra con el trackpad">✂︎ Recorte</button><button class="tk" data-txt="¿">¿</button><button class="tk" data-txt="?">?</button><button class="tk ancha" data-txt=" ">Espacio</button>
+    <button class="tk" data-k="Escape">Esc</button><button class="tk" data-k="Tab">⇥</button><button class="tk ancha" data-captura="pantalla" title="Captura de toda la pantalla">📷 Captura</button><button class="tk ancha" data-captura="recorte" title="Captura de una zona: arrastra con el trackpad">✂︎ Recorte</button><button class="tk" data-txt="¿">¿</button><button class="tk" data-txt="?">?</button><button class="tk ancha" data-txt=" ">Espacio</button><button class="tk ancha" data-k="Shift+Return" title="Salto de línea sin enviar (Mayús+Intro)">⇧↵ Salto</button>
     <button class="tk" data-k="Left">←</button><button class="tk" data-k="Up">↑</button><button class="tk" data-k="Down">↓</button><button class="tk" data-k="Right">→</button>
   </div>
   <div class="escribir" id="escribir" hidden>
     <textarea id="entrada" rows="2" placeholder="Escribe: se copia en el ordenador mientras escribes (con el corrector del teclado)" enterkeyhint="enter"></textarea>
-    <button class="tk" id="limpiar" title="Empezar una línea nueva sin borrar nada en el ordenador">Nueva</button>
+    <button class="tk" id="bLista" title="Modo lista: el Intro del teclado hace salto de línea (Mayús+Intro); para enviar, usa el botón grande Intro">☰ Lista</button><button class="tk" id="limpiar" title="Empezar una línea nueva sin borrar nada en el ordenador">Nueva</button>
   </div>
 </div>
 
@@ -679,6 +679,11 @@ function lanzarInercia() {
   inercia = requestAnimationFrame(paso);
 }
 let inicio = 0, movido = 0, maxDedos = 0, arrastrando = false, tMantener = null, modo2 = null, distRef = 0, zoomAcum = 0;
+let cancelado = false;
+function reiniciarGesto() { clearTimeout(tMantener); soltarArrastre(); tres = false; dedos.clear(); levantados.clear(); maxDedos = 0; modo2 = null; muestras = []; cancelado = false; }
+// Si el iPad se lleva el gesto (cambiar de app, inicio…) o la página pasa a segundo plano, se empieza de cero
+document.addEventListener('visibilitychange', () => { if (document.hidden) reiniciarGesto(); });
+window.addEventListener('blur', reiniciarGesto);
 function soltarArrastre() { if (arrastrando) { tx({ t: 'b', b: 'l', d: 0 }); arrastrando = false; sup.classList.remove('arrastra'); } }
 const todos = () => [...dedos.values(), ...levantados.values()];
 const centro = (l, k) => ({ x: l.reduce((s, d) => s + d['x' + k], 0) / l.length, y: l.reduce((s, d) => s + d['y' + k], 0) / l.length });
@@ -689,7 +694,9 @@ function aviso(t) { sup.dataset.aviso = t; sup.classList.add('gesto'); clearTime
 sup.addEventListener('pointerdown', (e) => {
   e.preventDefault(); try { sup.setPointerCapture(e.pointerId); } catch {}
   pararInercia(); // tocar la superficie frena el desplazamiento, como en el Mac
-  if (dedos.size === 0) { levantados.clear(); inicio = performance.now(); movido = 0; maxDedos = 0; modo2 = null; zoomAcum = 0; }
+  // Primer dedo de un gesto nuevo: si quedaron dedos «colgados» (el iPad se quedó un gesto a medias), se limpian
+  if (e.isPrimary && dedos.size) reiniciarGesto();
+  if (dedos.size === 0) { levantados.clear(); inicio = performance.now(); movido = 0; maxDedos = 0; modo2 = null; zoomAcum = 0; cancelado = false; }
   dedos.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
   maxDedos = Math.max(maxDedos, dedos.size);
   if (dedos.size === 2) distRef = dist2();
@@ -750,6 +757,7 @@ function finDedo(e) {
   clearTimeout(tMantener);
   const corto = performance.now() - inicio < 260 && movido < 12;
   if (arrastrando) { soltarArrastre(); tres = false; }
+  else if (cancelado) { /* el sistema se quedó el gesto: no se hace nada en el ordenador */ }
   else if (maxDedos >= 4) gestoVarios(maxDedos);
   else if (modo2 === 'rueda') lanzarInercia();
   else if (corto && maxDedos === 2) tx({ t: 'c', b: 'r' });
@@ -757,7 +765,7 @@ function finDedo(e) {
   maxDedos = 0; modo2 = null; muestras = [];
 }
 sup.addEventListener('pointerup', finDedo);
-sup.addEventListener('pointercancel', finDedo);
+sup.addEventListener('pointercancel', (e) => { if (maxDedos >= 4) cancelado = true; finDedo(e); });
 
 document.querySelectorAll('[data-clic]').forEach((b) => b.onclick = () => tx({ t: 'c', b: b.dataset.clic }));
 
@@ -792,12 +800,23 @@ document.querySelectorAll('[data-txt]').forEach((b) => b.onclick = () => {
 const ent = $('entrada');
 let enviado = '';
 $('bTeclado').onclick = () => { const e = $('escribir'); e.hidden = !e.hidden; if (!e.hidden) { ent.value = ''; enviado = ''; ent.focus(); } };
+let modoLista = (() => { try { return localStorage.getItem('consola:lista') === '1'; } catch { return false; } })();
+const pintarLista = () => { $('bLista').classList.toggle('on', modoLista); ent.setAttribute('enterkeyhint', modoLista ? 'enter' : 'send'); };
+pintarLista();
+$('bLista').onclick = () => { modoLista = !modoLista; try { localStorage.setItem('consola:lista', modoLista ? '1' : '0'); } catch {} pintarLista(); ent.focus(); };
 $('limpiar').onclick = () => { ent.value = ''; enviado = ''; ent.focus(); };
 function sincronizar() {
   const v = ent.value;
-  if (v.includes('\n')) { // Intro: se manda y se empieza otra línea
-    const antes = v.slice(0, v.indexOf('\n'));
-    replicar(antes); atajo('Return'); ent.value = ''; enviado = ''; return;
+  if (v.includes('\n')) {
+    // Intro del teclado: envía (Intro). En modo lista, o con ⇧ activo, es un salto de línea (Mayús+Intro) y no envía.
+    const partes = v.split('\n'), ultima = partes.pop();
+    for (const p of partes) {
+      replicar(p); enviado = '';
+      if (modoLista || mods.has('Shift')) { tx({ t: 'a', k: 'Shift+Return' }); mods.delete('Shift'); pintarMods(); }
+      else atajo('Return');
+    }
+    ent.value = ultima; enviado = ''; if (ultima) replicar(ultima);
+    return;
   }
   replicar(v);
 }
