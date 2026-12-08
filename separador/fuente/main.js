@@ -60,7 +60,8 @@ ipcMain.handle('orden', (_e, o) => {
   if (o.orden === 'grabar') {
     const dir = path.join(carpetaSalida(), 'Grabaciones'); fs.mkdirSync(dir, { recursive: true });
     const d = new Date(), z = (n) => String(n).padStart(2, '0');
-    o.archivo = path.join(dir, `Grabación ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}.wav`);
+    const nombre = limpiarNombre(o.nombre) || `Grabación ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}`;
+    o.archivo = libre(path.join(dir, nombre + '.wav'));
   }
   motor.mandar(o); return o;
 });
@@ -76,6 +77,57 @@ ipcMain.handle('elegirCarpeta', async () => {
 });
 ipcMain.handle('abrirCarpeta', (_e, p) => shell.openPath(p || carpetaSalida()));
 ipcMain.handle('mostrar', (_e, p) => shell.showItemInFolder(p));
+// Separaciones anteriores: cada carpeta «… - stems» con su ficha separador.json
+ipcMain.handle('historial', () => {
+  const raiz = carpetaSalida(), res = [];
+  try {
+    for (const d of fs.readdirSync(raiz)) {
+      if (!/ - stems$/.test(d)) continue;
+      const carpeta = path.join(raiz, d), ficha = path.join(carpeta, 'separador.json');
+      try {
+        const info = JSON.parse(fs.readFileSync(ficha, 'utf8'));
+        info.carpeta = carpeta; info.mtime = fs.statSync(ficha).mtimeMs;
+        info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(carpeta, p.archivo) })).filter((p) => fs.existsSync(p.archivo));
+        if (info.pistas.length) res.push(info);
+      } catch { /* carpeta sin ficha (versión anterior) */ }
+    }
+  } catch {}
+  return res.sort((a, b) => b.mtime - a.mtime).slice(0, 40);
+});
+// Nombres de archivo válidos en Windows y Mac
+function limpiarNombre(n) { return String(n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 120); }
+function libre(ruta) { // «nombre.wav», «nombre (2).wav»…
+  if (!fs.existsSync(ruta)) return ruta;
+  const { dir, name, ext } = path.parse(ruta);
+  for (let i = 2; ; i++) { const r = path.join(dir, `${name} (${i})${ext}`); if (!fs.existsSync(r)) return r; }
+}
+// Renombrar una canción separada: carpeta, pistas, ficha y (si es una grabación de la app) el audio original
+ipcMain.handle('renombrar', (_e, carpeta, nuevo) => {
+  try {
+    nuevo = limpiarNombre(nuevo); if (!nuevo) return { ok: false, error: 'Nombre vacío' };
+    const raiz = path.resolve(carpetaSalida());
+    if (!path.resolve(carpeta).startsWith(raiz + path.sep)) return { ok: false, error: 'Fuera de la carpeta de Separador' };
+    const ficha = path.join(carpeta, 'separador.json');
+    const info = JSON.parse(fs.readFileSync(ficha, 'utf8'));
+    const viejo = info.titulo;
+    const destino = path.join(path.dirname(carpeta), nuevo + ' - stems');
+    if (path.resolve(destino) !== path.resolve(carpeta) && fs.existsSync(destino)) return { ok: false, error: 'Ya hay una canción con ese nombre' };
+    for (const p of info.pistas) {
+      const n = p.archivo.startsWith(viejo + ' - ') ? nuevo + p.archivo.slice(viejo.length) : p.archivo;
+      if (n !== p.archivo) { fs.renameSync(path.join(carpeta, p.archivo), path.join(carpeta, n)); p.archivo = n; }
+    }
+    if (info.origen && path.resolve(path.dirname(info.origen)) === path.resolve(path.join(raiz, 'Grabaciones')) && fs.existsSync(info.origen)) {
+      const o = libre(path.join(path.dirname(info.origen), nuevo + path.extname(info.origen)));
+      fs.renameSync(info.origen, o); info.origen = o;
+    }
+    info.titulo = nuevo;
+    fs.writeFileSync(ficha, JSON.stringify(info));
+    if (path.resolve(destino) !== path.resolve(carpeta)) fs.renameSync(carpeta, destino);
+    info.carpeta = destino;
+    info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(destino, p.archivo) }));
+    return { ok: true, info };
+  } catch (e) { return { ok: false, error: 'No se pudo renombrar: ' + (e.code === 'EBUSY' || e.code === 'EPERM' ? 'algún archivo está abierto en otro programa (¿Cubase?)' : e.message) }; }
+});
 ipcMain.handle('registro', () => shell.openPath(motor.registro()));
 // Borrar una separación: va a la papelera (se puede recuperar), previa confirmación
 ipcMain.handle('borrar', async (_e, carpeta) => {
@@ -88,10 +140,11 @@ ipcMain.handle('borrar', async (_e, carpeta) => {
 });
 
 // Arrastrar pistas a Cubase (o a cualquier carpeta / DAW)
-const ICONO = nativeImage.createFromDataURL('data:image/svg+xml;base64,' + Buffer.from(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" rx="7" fill="#8b5cf6"/><path d="M6 16h3l2-6 3 12 3-9 2 5 2-2h5" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>').toString('base64'));
+// Icono del arrastre: tiene que ser PNG (con SVG, Windows cancela el arrastre sin avisar)
+const ICONO = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABpklEQVR4nO2bTY7CMAyF02g2cEa4BZxiuAWcEZawyiiT5s/UyXMTf5sRnYj6vTxbKVIXQ+D39HxT1qO4Po5L7driwr2ITlEyw+b+uXfxpkJD1J0RhMeIpWGVgFHFm4Q2W1owGqHG7AyYgT8DZth9h6/VhhdmwWnWFkAXgGaZMf4+0ydADUAXgEYNQBeARg1AF4BmegN+uL/wcj+srt3OL+7bsDF9AlgNiO2+dLokQLIx8BYIzeltFtsQ3FI4MiHNElAz+VPCexrSrQWkzgEWA6SKq4H9IGSYDj6X+8Hczq9/f1vcv2kL5AoJBcXWujUtE0ZOwNZpL+1YzJ4AaQJLNJkBJVIpKvV6C3NZExArsKZorjXfQE7A1kK+mSEt2wr+LBDSe4bADUgJdtdbG9LFAKqIXuKNhASggRog4cygCeh1Iwm7HUN/D0AXgKbbs4DfApKeCiEJkCLeaAuoAWqAGoAuAI0aQHnBaDSuj+OiCUAXgMYa4nt2o+A02/DCDPhatQX8DzOkINS4SsDIJsS0ZcWO8jZJblOzM2CENJQ0kATuJRGUjfsArzOU7aycfNoAAAAASUVORK5CYII=');
 ipcMain.on('arrastrar', (e, archivos) => {
   const lista = (Array.isArray(archivos) ? archivos : [archivos]).filter((f) => fs.existsSync(f));
   if (!lista.length) return;
-  e.sender.startDrag(lista.length === 1 ? { file: lista[0], icon: ICONO } : { files: lista, file: lista[0], icon: ICONO });
+  try { e.sender.startDrag(lista.length === 1 ? { file: lista[0], icon: ICONO } : { files: lista, file: lista[0], icon: ICONO }); }
+  catch (err) { e.sender.send('motor', { evento: 'error', texto: 'No se pudo arrastrar: ' + err.message }); }
 });

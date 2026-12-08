@@ -1,16 +1,17 @@
 {
- "version": "0.1.2",
- "notas": "El motor se precarga al abrir la app, trae su propio ffmpeg y deja diagnóstico en el registro si algo se atasca.",
+ "version": "0.1.3",
+ "notas": "Mezclador tipo Logic por canción, arrastrar a Cubase arreglado, renombrar canciones y nombre de toma.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "722c7384e1b220bf6ff6421edce12fc18af85c69a93ae366553015e37b90adca",
-  "main.js": "8f4fd9b7fb296900d7526f5dc374e9b44920b4d68cf5e699aae9657d48c296fc",
+  "main.js": "95baa15b2881660362340150810c2f5d8364c7fb25df8e718b31bd305f804db6",
   "motor.js": "5bced57cc0951858e1960c06df51c1d9d7da253050095f855afc90b78a1b44be",
-  "preload.js": "64e2baf74408b4af648db02a9d30ba6427398255bf669d2a8355966e9a50c251",
+  "preload.js": "c9a4aaaf1cdd0ae6b9e37d538b7820446e42d25f3fe0792cc85412e09ec7523f",
   "actualizador.js": "ab43af472f722a840567cb369b17898576098f3e3f65ca6f32f4c338f182d56a",
-  "package.json": "3593f8b298abebc1c93d0e63a39bb8f9f6bce0a98656a816a1fc0a10b3a43673",
-  "motor/motor.py": "a6d75a4cc46d43a231ad0800ec4726a8db6b11058fbd64fab7c210cf29376512",
-  "ui/index.html": "2b16aaca196642267652fe416c0a096967b1db28fef190083098ef529e5ed516"
+  "package.json": "2a5d2fd336a401d2e75f5d08e0e17d9799ccdcca941495b9326b06939984ec12",
+  "motor/motor.py": "64a181241f0dcc0b50c6039c4bd8b85dcb4c463a35755153c570b0b5ff3fdadd",
+  "ui/index.html": "4d502954a62d8341595d8eec00e5df8790a159edf3b5680dad30ad43d3ad8d42",
+  "ui/mezclador.js": "4112dbb9a23a2b78f84756ab8daddca54ac29414f2fe79bd1fd71564b40bc89c"
  }
 }
