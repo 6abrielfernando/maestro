@@ -32,7 +32,7 @@ const WIN_COD = {
   home: 0x24, end: 0x23, pageup: 0x21, pagedown: 0x22,
   'num*': 0x6a, 'num+': 0x6b, 'num-': 0x6d, 'num/': 0x6f, 'num.': 0x6e,
   '=': 0xbb, '+': 0xbb, '-': 0xbd, ',': 0xbc, '.': 0xbe,
-  printscreen: 0x2c, impr: 0x2c,
+  printscreen: 0x2c, impr: 0x2c, command: 0x5b, win: 0x5b, meta: 0x5b,
   volumemute: 0xad, volumedown: 0xae, volumeup: 0xaf, playpause: 0xb3,
 };
 for (let i = 1; i <= 12; i++) WIN_COD['f' + i] = 0x6f + i;
@@ -86,16 +86,20 @@ function winProceso() {
   if (ps && !ps.killed) return ps;
   const script = `Add-Type -Name K -Namespace R -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, System.UIntPtr e);'
 while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
-  foreach ($p in $l.Split(' ')) { if ($p) { $x = $p.Split(':'); [R.K]::keybd_event([byte]$x[0], 0, [uint32]$(if ($x[1] -eq '0') { 2 } else { 0 }), [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 8 } } }`;
+  foreach ($p in $l.Split(' ')) { if ($p) { $x = $p.Split(':'); $f = 0; if ($x[1] -eq '0') { $f = 2 }; if ($x.Length -gt 2 -and $x[2] -eq '1') { $f = $f -bor 1 }; [R.K]::keybd_event([byte]$x[0], 0, [uint32]$f, [System.UIntPtr]::Zero); Start-Sleep -Milliseconds 8 } } }`;
   ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { windowsHide: true });
   ps.on('exit', () => { ps = null; });
   return ps;
 }
+// Teclas «extendidas»: sin esta marca, Windows toma las flechas como las del teclado numérico y la tecla Windows
+// puede no contar, así que atajos como Ctrl+Win+→ (cambiar de escritorio) no hacían nada.
+const WIN_EXT = new Set([0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2c, 0x2d, 0x2e, 0x5b, 0x5c, 0x6f]);
+const ev = (vk, abajo) => `${vk}:${abajo ? 1 : 0}${WIN_EXT.has(vk) ? ':1' : ''}`;
 function winEventos({ mods, tecla }, abajo) {
   const vk = WIN_COD[tecla] ?? (tecla.length === 1 ? tecla.toUpperCase().charCodeAt(0) : undefined);
   if (vk === undefined) throw new Error(`No conozco la tecla «${tecla}».`);
   const ms = mods.map((m) => WIN_MOD[m]).filter(Boolean);
-  return abajo ? [...ms.map((m) => `${m}:1`), `${vk}:1`] : [`${vk}:0`, ...[...ms].reverse().map((m) => `${m}:0`)];
+  return abajo ? [...ms.map((m) => ev(m, true)), ev(vk, true)] : [ev(vk, false), ...[...ms].reverse().map((m) => ev(m, false))];
 }
 
 // ---------------- Linux (xdotool; útil para pruebas) ----------------
