@@ -289,7 +289,7 @@
   </div>
   <div class="tfeed" id="tfeed"></div>
   <div class="zona izq" id="zona">
-    <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: arrastrar (mover ventanas, seleccionar)<br>Cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app · juntar: Launchpad · separar: escritorio</div>
+    <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · de lado: atrás/adelante · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: arrastrar (mover ventanas, seleccionar)<br>Cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app · juntar: Launchpad · separar: escritorio</div>
     <!-- Lo que más se usa seguido, a mano del pulgar: Dictar, Intro y Borrar -->
     <div class="pulgar">
       <button class="tk vz dic grande" data-modo="dictar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Dictar<small>mantén</small></button>
@@ -733,7 +733,12 @@ sup.addEventListener('pointermove', (e) => {
   if (dedos.size === 2) {
     // ¿Pellizco (zoom) o desplazamiento? Se decide al empezar a moverse
     const dd = dist2();
-    if (!modo2 && movido > 14) modo2 = Math.abs(dd - distRef) > 22 ? 'zoom' : 'rueda';
+    if (!modo2 && movido > 14) {
+      // Windows: dos dedos claramente de lado = atrás / adelante (en el Mac lo hace el propio sistema con la rueda horizontal)
+      const l = [...dedos.values()], c0 = centro(l, '0'), c1 = centro(l, '');
+      const hx = c1.x - c0.x, hy = c1.y - c0.y;
+      modo2 = Math.abs(dd - distRef) > 22 ? 'zoom' : (!sistemaMac && Math.abs(hx) > 2 * Math.abs(hy)) ? 'nav' : 'rueda';
+    }
     if (modo2 === 'zoom') {
       zoomAcum += dd - distRef; distRef = dd;
       while (Math.abs(zoomAcum) > 60) { const mas = zoomAcum > 0; tx({ t: 'a', k: (sistemaMac ? 'Command+' : 'Control+') + (mas ? '=' : '-') }); zoomAcum -= mas ? 60 : -60; aviso(mas ? 'Acercar' : 'Alejar'); }
@@ -770,6 +775,12 @@ function finDedo(e) {
   else if (TACTIL && (maxDedos >= 4 || toqueMax >= 4 || gesto4)) { /* lo decide la lectura de toques (abajo) */ }
   else if (cancelado) { /* el sistema se quedó el gesto: no se hace nada en el ordenador */ }
   else if (maxDedos >= 4) gestoVarios(maxDedos);
+  else if (modo2 === 'nav' && maxDedos === 2) {
+    const l = todos(), dx = centro(l, '').x - centro(l, '0').x;
+    // Como en el Mac: los dedos hacia la derecha = atrás; hacia la izquierda = adelante
+    if (dx > 60) { tx({ t: 'a', k: 'Alt+Left' }); aviso('← Atrás'); }
+    else if (dx < -60) { tx({ t: 'a', k: 'Alt+Right' }); aviso('Adelante →'); }
+  }
   else if (modo2 === 'rueda') lanzarInercia();
   else if (corto && maxDedos === 2) tx({ t: 'c', b: 'r' });
   else if (corto) tx({ t: 'c', b: 'l' });
