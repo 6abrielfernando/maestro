@@ -69,6 +69,38 @@
   .disp{font-size:12px;padding:3px 10px;border-radius:20px;background:#23232c;color:var(--suave)}
   .disp.gpu{background:rgba(34,197,94,.12);color:#86efac}
   .disp.cpu{background:rgba(239,68,68,.15);color:#fca5a5;cursor:help}
+  .mezcla .cuerpo{display:flex;flex-direction:column;gap:6px}
+  .mezcla.cerrado .cuerpo{display:none}
+  .transporte{display:flex;align-items:center;gap:8px;padding:2px 2px 4px}
+  .tp{width:38px;height:32px;padding:0;font-size:13px}
+  .mezcla.sonando .tp[data-play]{background:var(--acento);border-color:var(--acento);color:#fff}
+  .tiempo-m{font-variant-numeric:tabular-nums;color:var(--suave);font-size:13px;margin-left:4px}
+  .tiempo-m b{color:var(--texto);font-weight:600}
+  .pista-ayuda{margin-left:auto;color:#55556a;font-size:11px}
+  .canales{position:relative;display:flex;flex-direction:column;gap:3px;user-select:none}
+  .canal{display:grid;grid-template-columns:270px 1fr;height:46px;background:#16161d;border-radius:8px;overflow:hidden}
+  .canal.hijo{height:38px;background:#121218}
+  .canal.hijo .tira{padding-left:22px}
+  .canal.oculto{display:none}
+  .canal.apagado .onda{opacity:.28}
+  .canal.apagado .nombre{color:var(--suave)}
+  .tira{display:flex;align-items:center;gap:6px;padding:0 8px 0 0;background:#1c1c24;border-right:1px solid #0f0f13}
+  .tira .color{width:5px;align-self:stretch}
+  .tira .abrir{border:none;background:none;padding:0 2px;width:18px;color:var(--suave);transition:transform .15s}
+  .tira .abrir.on{transform:rotate(90deg);color:var(--texto)}
+  .tira .nombre{flex:1;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:grab}
+  .tira .ms{width:24px;height:22px;padding:0;font-size:11px;font-weight:700;border-radius:5px}
+  .tira .m.on{background:#0ea5e9;border-color:#0ea5e9;color:#fff}
+  .tira .s.on{background:#eab308;border-color:#eab308;color:#111}
+  .tira input[type=range]{width:64px;accent-color:#a1a1aa}
+  .onda{position:relative;cursor:text}
+  .onda canvas{position:absolute;inset:4px 0;width:100%;height:calc(100% - 8px)}
+  .cabezal{position:absolute;top:0;width:2px;background:#fff;box-shadow:0 0 6px rgba(255,255,255,.6);pointer-events:none;z-index:2;left:270px}
+  .bloque .grupo h3 .meta{color:var(--suave);font-weight:400}
+  .ren{border:none;background:none;padding:2px 6px;color:var(--suave);font-size:14px}
+  .ren:hover{color:var(--texto);background:#23232c}
+  .ren-in{font:inherit;font-size:15px;font-weight:700;background:#0f0f13;color:var(--texto);border:1px solid var(--acento);border-radius:6px;padding:3px 8px;width:min(420px,60%)}
+  .nombre-toma{width:100%;margin-top:10px;background:#0f0f13;border:1px solid var(--borde);border-radius:9px;padding:8px;color:var(--texto);font:inherit}
   .vacio{color:var(--suave);text-align:center;margin:auto;max-width:360px}
   .vacio b{display:block;color:var(--texto);font-size:16px;margin-bottom:6px}
   .grupo{display:flex;align-items:center;gap:10px;margin-bottom:4px}
@@ -104,6 +136,7 @@
       <h2>Grabar lo que suena</h2>
       <div class="caja">
         <select id="dispositivo"><option>Buscando entradas…</option></select>
+        <input class="nombre-toma" id="nombreToma" placeholder="Nombre de la toma (opcional)" maxlength="120">
         <button class="rec" id="bGrabar" disabled>● Grabar</button>
         <div class="medidor"><i id="nivel"></i></div>
         <div class="tiempo" id="tiempo">Elige el canal loopback de tu tarjeta y dale a reproducir en Cubase.</div>
@@ -137,6 +170,7 @@
   </div>
 </div>
 
+<script src="mezclador.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let grabando = false;
@@ -196,41 +230,21 @@ function terminar(estado, texto) {
   if (estado === 'hecho') setTimeout(() => { const k = trabajos.indexOf(t); if (k >= 0) { trabajos.splice(k, 1); t.el.remove(); actualizarLista(); } }, 10000);
 }
 
-function mostrarResultado(d) {
+const api = {
+  abrirCarpeta: (c) => window.sep.abrirCarpeta(c), borrar: (c) => window.sep.borrar(c),
+  arrastrar: (f) => window.sep.arrastrar(f), aviso: (t) => aviso(t), renombrar: (c, n) => window.sep.renombrar(c, n),
+};
+function mostrarResultado(d, alFinal) {
   $('vacio')?.remove();
-  // Las separaciones anteriores se pliegan para que la nueva quede a la vista
-  for (const b of document.querySelectorAll('.bloque')) b.classList.add('cerrado');
-  const bloque = document.createElement('div'); bloque.className = 'bloque';
-  const titulo = d.carpeta.split(/[\\/]/).pop().replace(/ - stems$/, '');
-  const todos = d.pistas.map((p) => p.archivo);
-  bloque.innerHTML = `<div class="grupo"><button class="pl" title="Plegar / desplegar">▾</button><h3></h3>
-    <button class="prim" data-todas title="Mantén pulsado y suelta en Cubase">⇣ Arrastrar a Cubase</button>
-    <button data-carpeta>Carpeta</button><button class="peligro" data-borrar title="Mover las pistas a la papelera">Borrar</button></div>`;
-  bloque.querySelector('h3').textContent = `${titulo}  ·  ${d.pistas.length} pistas · ${Math.round(d.segundos)} s`;
-  const plegar = () => bloque.classList.toggle('cerrado');
-  bloque.querySelector('.pl').onclick = plegar; bloque.querySelector('h3').onclick = plegar;
-  const btn = bloque.querySelector('[data-todas]');
-  btn.draggable = true;
-  btn.addEventListener('dragstart', (e) => { e.preventDefault(); window.sep.arrastrar(todos); });
-  btn.onclick = () => aviso('Mantén pulsado «Arrastrar a Cubase» y suéltalo en el proyecto: entran como pistas nuevas, alineadas al inicio.');
-  bloque.querySelector('[data-carpeta]').onclick = () => window.sep.abrirCarpeta(d.carpeta);
-  bloque.querySelector('[data-borrar]').onclick = async () => {
-    const r = await window.sep.borrar(d.carpeta);
-    if (r.ok) bloque.remove(); else if (r.error) aviso(r.error);
-  };
-  for (const p of d.pistas) {
-    const fila = document.createElement('div');
-    fila.className = 'pista' + (p.nombre.startsWith('Bateria - ') || p.nombre === 'Voz principal' || p.nombre === 'Coros' ? ' sub' : '');
-    fila.draggable = true;
-    fila.innerHTML = `<span class="asa">⠿</span><span class="nom"></span><audio controls preload="none"></audio><button title="Mostrar en la carpeta">↗</button>`;
-    fila.querySelector('.nom').textContent = p.nombre.replace('Bateria - ', '').replace('Bateria', 'Batería');
-    fila.querySelector('audio').src = 'file:///' + p.archivo.replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:');
-    fila.querySelector('button').onclick = () => window.sep.mostrar(p.archivo);
-    fila.addEventListener('dragstart', (e) => { e.preventDefault(); window.sep.arrastrar(p.archivo); });
-    bloque.appendChild(fila);
-  }
-  $('res').prepend(bloque);
+  const info = d.titulo ? d : { titulo: d.carpeta.split(/[\\/]/).pop().replace(/ - stems$/, ''), carpeta: d.carpeta, duracion: d.duracion, pistas: d.pistas };
+  if (!alFinal) for (const b of document.querySelectorAll('.bloque')) b.classList.add('cerrado');
+  const m = new window.Mezclador(info, api);
+  if (alFinal) { m.el.classList.add('cerrado'); $('res').appendChild(m.el); } else $('res').prepend(m.el);
 }
+// Al abrir la app: las separaciones anteriores (plegadas salvo la última)
+window.sep.historial().then((lista) => {
+  lista.forEach((info, k) => { mostrarResultado(info, true); if (k === 0) document.querySelector('.bloque').classList.remove('cerrado'); });
+});
 
 // ---------- grabar ----------
 async function cargarDispositivos() { window.sep.orden({ orden: 'dispositivos' }); }
@@ -240,7 +254,8 @@ $('bGrabar').onclick = async () => {
     window.sep.ajustes({ dispositivo: $('dispositivo').selectedOptions[0]?.textContent });
     grabando = true; $('bGrabar').textContent = '■ Parar y separar'; $('bGrabar').classList.add('on'); $('dispositivo').disabled = true;
     $('tiempo').textContent = 'Empezando…';
-    window.sep.orden({ orden: 'grabar', dispositivo: id });
+    window.sep.orden({ orden: 'grabar', dispositivo: id, nombre: $('nombreToma').value.trim() });
+    $('nombreToma').value = '';
   } else {
     $('bGrabar').disabled = true; $('bGrabar').textContent = 'Guardando…';
     window.sep.orden({ orden: 'parar' });

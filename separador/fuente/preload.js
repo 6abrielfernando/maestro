@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('sep', {
   elegirCarpeta: () => ipcRenderer.invoke('elegirCarpeta'),
   abrirCarpeta: (p) => ipcRenderer.invoke('abrirCarpeta', p),
   mostrar: (p) => ipcRenderer.invoke('mostrar', p),
+  historial: () => ipcRenderer.invoke('historial'),
+  renombrar: (c, n) => ipcRenderer.invoke('renombrar', c, n),
   registro: () => ipcRenderer.invoke('registro'),
   borrar: (c) => ipcRenderer.invoke('borrar', c),
   arrastrar: (archivos) => ipcRenderer.send('arrastrar', archivos),

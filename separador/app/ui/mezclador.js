@@ -1,0 +1,212 @@
+// Mezclador por canción, al estilo de Logic: un canal por pista con su forma de onda, mute / solo / volumen,
+// transporte común y un cabezal que recorre todos los canales a la vez.
+// Los grupos (Voz → voz principal y coros; Batería → piezas) se despliegan: al abrir un grupo se escuchan sus
+// partes y se silencia la pista completa; al cerrarlo, al revés.
+(function () {
+  const COLORES = { Voz: '#f472b6', Bateria: '#fbbf24', Bajo: '#60a5fa', Guitarra: '#fb923c', Piano: '#a78bfa', Otros: '#34d399' };
+  const PADRE = (n) => (n === 'Voz principal' || n === 'Coros' ? 'Voz' : n.startsWith('Bateria - ') ? 'Bateria' : null);
+  const NOMBRE = (n) => n.replace('Bateria - ', '').replace(/^Bateria$/, 'Batería');
+  const urlDe = (ruta) => 'file:///' + ruta.replace(/\\/g, '/').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:');
+  const reloj = (s) => { s = Math.max(0, s || 0); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
+  const todos = new Set();
+
+  class Mezclador {
+    constructor(info, api) {
+      this.info = info; this.api = api; this.sonando = false; this.dur = info.duracion || 0;
+      this.canales = info.pistas.map((p) => ({
+        ...p, padre: PADRE(p.nombre), color: COLORES[PADRE(p.nombre) || p.nombre] || '#94a3b8',
+        mute: !!PADRE(p.nombre), solo: false, vol: 0.85,
+      }));
+      for (const c of this.canales) c.hijos = this.canales.filter((h) => h.padre === c.nombre);
+      this.abiertos = new Set();
+      this.el = this._dom();
+      todos.add(this);
+    }
+
+    // ---------- interfaz ----------
+    _dom() {
+      const el = document.createElement('div'); el.className = 'bloque mezcla';
+      el.innerHTML = `
+        <div class="grupo"><button class="pl" title="Plegar / desplegar">▾</button><h3></h3>
+          <button class="prim" data-arr title="Mantén pulsado y suelta en Cubase: entran las pistas que estás escuchando">⇣ Arrastrar a Cubase</button>
+          <button data-carpeta>Carpeta</button><button class="peligro" data-borrar>Borrar</button></div>
+        <div class="cuerpo">
+          <div class="transporte"><button class="tp" data-play title="Reproducir / pausa (espacio)">▶</button><button class="tp" data-stop title="Al principio">■</button>
+            <span class="tiempo-m"><b data-t>0:00</b> / <span data-d>0:00</span></span><span class="pista-ayuda">Clic en una onda para saltar · arrastra el nombre de un canal a Cubase</span></div>
+          <div class="canales"><div class="cabezal"></div></div>
+        </div>`;
+      el.querySelector('h3').innerHTML = `<span class="tit"></span><span class="meta"></span>`;
+      el.querySelector('.tit').textContent = this.info.titulo;
+      el.querySelector('.meta').textContent = `  ·  ${reloj(this.dur)}  ·  ${this.canales.length} pistas`;
+      const ren = document.createElement('button'); ren.className = 'ren'; ren.title = 'Renombrar'; ren.textContent = '✎';
+      el.querySelector('h3').after(ren);
+      ren.onclick = (e) => { e.stopPropagation(); this.renombrar(); };
+      el.querySelector('.tit').ondblclick = (e) => { e.stopPropagation(); this.renombrar(); };
+      el.querySelector('[data-d]').textContent = reloj(this.dur);
+      const plegar = () => { el.classList.toggle('cerrado'); if (el.classList.contains('cerrado')) this.pausa(); else this._dibujar(); };
+      el.querySelector('.pl').onclick = plegar; el.querySelector('h3').onclick = plegar;
+      el.querySelector('[data-carpeta]').onclick = () => this.api.abrirCarpeta(this.info.carpeta);
+      el.querySelector('[data-borrar]').onclick = async () => { const r = await this.api.borrar(this.info.carpeta); if (r.ok) this.destruir(); else if (r.error) this.api.aviso(r.error); };
+      const arr = el.querySelector('[data-arr]'); arr.draggable = true;
+      arr.addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(this.canales.filter((c) => this._suena(c)).map((c) => c.archivo)); });
+      arr.onclick = () => this.api.aviso('Mantén pulsado «Arrastrar a Cubase» y suéltalo en el proyecto: entran como pistas nuevas las que estás escuchando. Cada canal también se arrastra por su nombre.');
+      el.querySelector('[data-play]').onclick = () => (this.sonando ? this.pausa() : this.play());
+      el.querySelector('[data-stop]').onclick = () => { this.pausa(); this.ir(0); };
+
+      const cont = el.querySelector('.canales');
+      for (const c of this.canales) {
+        const f = document.createElement('div'); f.className = 'canal' + (c.padre ? ' hijo' : ''); c.fila = f;
+        f.innerHTML = `<div class="tira"><span class="color"></span>
+            <button class="abrir" title="Ver sus partes">▸</button>
+            <span class="nombre" draggable="true" title="Arrastra a Cubase"></span>
+            <button class="ms m" title="Silenciar">M</button><button class="ms s" title="Solo">S</button>
+            <input type="range" min="0" max="1" step="0.01" title="Volumen"></div>
+          <div class="onda"><canvas></canvas></div>`;
+        f.querySelector('.color').style.background = c.color;
+        f.querySelector('.nombre').textContent = NOMBRE(c.nombre);
+        const ab = f.querySelector('.abrir');
+        if (c.hijos.length) ab.onclick = () => this.alternarGrupo(c); else ab.style.visibility = 'hidden';
+        f.querySelector('.nombre').addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(c.archivo); });
+        f.querySelector('.m').onclick = () => { c.mute = !c.mute; this._aplicar(); };
+        f.querySelector('.s').onclick = () => { c.solo = !c.solo; this._aplicar(); };
+        const r = f.querySelector('input'); r.value = c.vol; r.oninput = () => { c.vol = +r.value; this._aplicar(); };
+        const onda = f.querySelector('.onda');
+        onda.addEventListener('pointerdown', (e) => {
+          const ir = (ev) => { const b = onda.getBoundingClientRect(); this.ir(((ev.clientX - b.left) / b.width) * this.dur); };
+          ir(e); onda.setPointerCapture(e.pointerId);
+          onda.onpointermove = (ev) => { if (ev.buttons) ir(ev); };
+        });
+        c.audio = new Audio(); c.audio.preload = 'auto'; c.audio.src = urlDe(c.archivo);
+        c.audio.addEventListener('loadedmetadata', () => { if (!this.dur && c.audio.duration) { this.dur = c.audio.duration; el.querySelector('[data-d]').textContent = reloj(this.dur); } });
+        c.audio.addEventListener('ended', () => { if (c === this._maestro()) { this.pausa(); this.ir(0); } });
+        cont.appendChild(f);
+      }
+      this.cabezal = cont.querySelector('.cabezal');
+      new ResizeObserver(() => this._dibujar()).observe(cont);
+      this._aplicar();
+      return el;
+    }
+
+    alternarGrupo(c) {
+      const abrir = !this.abiertos.has(c.nombre);
+      if (abrir) this.abiertos.add(c.nombre); else this.abiertos.delete(c.nombre);
+      // Abrir = escuchar las partes; cerrar = escuchar la pista completa
+      c.mute = abrir; for (const h of c.hijos) h.mute = !abrir;
+      this._aplicar(); this._dibujar();
+    }
+
+    _suena(c) {
+      const haySolo = this.canales.some((x) => x.solo);
+      return !c.mute && (!haySolo || c.solo);
+    }
+
+    _aplicar() {
+      for (const c of this.canales) {
+        const visible = !c.padre || this.abiertos.has(c.padre);
+        c.fila.classList.toggle('oculto', !visible);
+        c.fila.querySelector('.abrir').classList.toggle('on', this.abiertos.has(c.nombre));
+        c.fila.querySelector('.m').classList.toggle('on', c.mute);
+        c.fila.querySelector('.s').classList.toggle('on', c.solo);
+        const suena = this._suena(c);
+        c.fila.classList.toggle('apagado', !suena);
+        c.audio.volume = c.vol; c.audio.muted = !suena;
+      }
+    }
+
+    _dibujar() {
+      if (this.el.classList.contains('cerrado')) return;
+      for (const c of this.canales) {
+        if (c.fila.classList.contains('oculto')) continue;
+        const cv = c.fila.querySelector('canvas'), w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+        if (!w || !h) continue;
+        cv.width = w * dpr; cv.height = h * dpr;
+        const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+        const p = c.picos || [], n = p.length, mid = h / 2;
+        g.fillStyle = c.color; g.globalAlpha = 0.9;
+        for (let x = 0; x < w; x++) {
+          const a = Math.floor((x / w) * n), b = Math.max(a + 1, Math.floor(((x + 1) / w) * n));
+          let m = 0; for (let i = a; i < b && i < n; i++) if (p[i] > m) m = p[i];
+          const alto = Math.max(1, Math.sqrt(m) * (h / 2 - 2));
+          g.fillRect(x, mid - alto, 1, alto * 2);
+        }
+      }
+      this._cabezal();
+    }
+
+    _maestro() { return this.canales.find((c) => this._suena(c)) || this.canales[0]; }
+    tiempo() { return this._maestro().audio.currentTime || 0; }
+
+    _cabezal() {
+      const fila = this.canales.find((c) => !c.fila.classList.contains('oculto'))?.fila; if (!fila) return;
+      const onda = fila.querySelector('.onda'), cont = this.cabezal.parentElement;
+      const x = onda.offsetLeft + (this.dur ? (this.tiempo() / this.dur) : 0) * onda.clientWidth;
+      this.cabezal.style.left = x + 'px'; this.cabezal.style.height = cont.scrollHeight + 'px';
+      this.el.querySelector('[data-t]').textContent = reloj(this.tiempo());
+    }
+
+    play() {
+      for (const m of todos) if (m !== this) m.pausa();   // una canción cada vez
+      const t = this.tiempo();
+      for (const c of this.canales) { c.audio.currentTime = t; }
+      Promise.all(this.canales.map((c) => c.audio.play().catch(() => {}))).then(() => {});
+      this.sonando = true; this.el.querySelector('[data-play]').textContent = '❚❚'; this.el.classList.add('sonando');
+      const bucle = () => {
+        if (!this.sonando) return;
+        // Corrige la deriva: todos los canales siguen al primero que suena
+        const t0 = this.tiempo();
+        for (const c of this.canales) if (Math.abs(c.audio.currentTime - t0) > 0.06) c.audio.currentTime = t0;
+        this._cabezal(); this.raf = requestAnimationFrame(bucle);
+      };
+      this.raf = requestAnimationFrame(bucle);
+    }
+
+    pausa() {
+      if (!this.sonando) return;
+      this.sonando = false; cancelAnimationFrame(this.raf);
+      const t = this.tiempo();
+      for (const c of this.canales) { c.audio.pause(); c.audio.currentTime = t; }
+      this.el.querySelector('[data-play]').textContent = '▶'; this.el.classList.remove('sonando'); this._cabezal();
+    }
+
+    ir(s) {
+      s = Math.max(0, Math.min(this.dur || 0, s));
+      for (const c of this.canales) c.audio.currentTime = s;
+      this._cabezal();
+    }
+
+    renombrar() {
+      const h3 = this.el.querySelector('h3'), tit = h3.querySelector('.tit');
+      if (h3.querySelector('input')) return;
+      const inp = document.createElement('input'); inp.className = 'ren-in'; inp.value = this.info.titulo;
+      tit.replaceWith(inp); inp.focus(); inp.select();
+      inp.onclick = (e) => e.stopPropagation();
+      let hecho = false;
+      const acabar = async (guardar) => {
+        if (hecho) return; hecho = true;
+        const nuevo = inp.value.trim();
+        if (!guardar || !nuevo || nuevo === this.info.titulo) { inp.replaceWith(tit); return; }
+        // Windows no deja renombrar archivos abiertos: se sueltan los audios antes
+        this.pausa(); for (const c of this.canales) { c.audio.removeAttribute('src'); c.audio.load(); }
+        const r = await this.api.renombrar(this.info.carpeta, nuevo);
+        if (!r.ok) { this.api.aviso(r.error); for (const c of this.canales) c.audio.src = urlDe(c.archivo); inp.replaceWith(tit); return; }
+        const abierto = !this.el.classList.contains('cerrado');
+        const otro = new Mezclador(r.info, this.api);
+        if (!abierto) otro.el.classList.add('cerrado');
+        this.el.replaceWith(otro.el); todos.delete(this);
+      };
+      inp.onkeydown = (e) => { if (e.key === 'Enter') acabar(true); if (e.key === 'Escape') acabar(false); };
+      inp.onblur = () => acabar(true);
+    }
+
+    destruir() { this.pausa(); for (const c of this.canales) { c.audio.src = ''; } todos.delete(this); this.el.remove(); }
+  }
+
+  // Espacio: reproduce / pausa la canción desplegada más arriba
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || /INPUT|SELECT|TEXTAREA|BUTTON/.test(document.activeElement?.tagName)) return;
+    const m = [...todos].find((x) => x.sonando) || [...todos].find((x) => !x.el.classList.contains('cerrado'));
+    if (m) { e.preventDefault(); m.sonando ? m.pausa() : m.play(); }
+  });
+
+  window.Mezclador = Mezclador;
+})();

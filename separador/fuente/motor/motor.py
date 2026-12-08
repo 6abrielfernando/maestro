@@ -46,6 +46,26 @@ def carpeta_modelos():
     return base
 
 
+def calcular_picos(ruta, n=1600):
+    """Forma de onda resumida: n valores de pico (0-1) para dibujarla, y la duración en segundos."""
+    import numpy as np, soundfile as sf
+    info = sf.info(ruta)
+    total = max(1, info.frames)
+    paso = max(1, total // n)
+    picos = np.zeros(n, dtype=np.float32)
+    i = 0
+    with sf.SoundFile(ruta) as f:
+        for bloque in f.blocks(blocksize=paso * 64, dtype='float32', always_2d=True):
+            m = np.abs(bloque).max(axis=1)
+            k = len(m) // paso
+            if k: 
+                v = m[:k * paso].reshape(k, paso).max(axis=1)
+                picos[i:i + k] = v[:max(0, n - i)][:k]
+                i += k
+            if i >= n: break
+    return [round(float(x), 3) for x in np.clip(picos, 0, 1)], round(total / info.samplerate, 3)
+
+
 def nombre_pista(ruta):
     """audio-separator nombra «archivo_(Vocals)_modelo.wav»: devuelve la etiqueta entre paréntesis."""
     b = os.path.basename(ruta)
@@ -125,11 +145,18 @@ class Separador:
             orden = ['Voz', 'Voz principal', 'Coros', 'Bateria', 'Bateria - Bombo', 'Bateria - Caja', 'Bateria - Toms',
                      'Bateria - Hi-hat', 'Bateria - Ride', 'Bateria - Crash', 'Bajo', 'Guitarra', 'Piano', 'Otros']
             finales = []
+            decir(evento='progreso', fase='modelo', texto='Dibujando las formas de onda')
             for nombre in sorted(pistas, key=lambda k: orden.index(k) if k in orden else 99):
                 d = os.path.join(destino, f'{base} - {nombre}.wav')
                 shutil.copyfile(pistas[nombre], d)
-                finales.append({'nombre': nombre, 'archivo': d})
-            decir(evento='hecho', origen=archivo, carpeta=destino, pistas=finales, segundos=round(time.time() - t0, 1))
+                picos, dur = calcular_picos(d)
+                finales.append({'nombre': nombre, 'archivo': os.path.basename(d), 'picos': picos})
+            info = {'version': 1, 'titulo': base, 'origen': archivo, 'duracion': dur, 'segundos': round(time.time() - t0, 1),
+                    'fecha': time.strftime('%Y-%m-%d %H:%M'), 'pistas': finales}
+            # Ficha de la separación: la app la usa para volver a mostrarla al abrirse
+            with open(os.path.join(destino, 'separador.json'), 'w', encoding='utf-8') as f: json.dump(info, f, ensure_ascii=False)
+            for p in finales: p['archivo'] = os.path.join(destino, p['archivo'])
+            decir(evento='hecho', origen=archivo, carpeta=destino, pistas=finales, duracion=dur, segundos=info['segundos'])
         finally:
             faulthandler.cancel_dump_traceback_later()
             shutil.rmtree(tmp, ignore_errors=True)
