@@ -71,16 +71,20 @@ class Motor extends EventEmitter {
     if (this.proc) return;
     const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', SEPARADOR_MODELOS: path.join(this.dir, 'modelos') };
     this.proc = spawn(this.py, ['-u', path.join(this.codigo, 'motor.py')], { env, windowsHide: true });
+    const log = fs.createWriteStream(path.join(this.dir, 'motor.log'), { flags: 'w' });
     this.proc.stdout.on('data', (d) => {
       this.resto += d.toString('utf8'); let i;
       while ((i = this.resto.indexOf('\n')) >= 0) {
         const l = this.resto.slice(0, i).trim(); this.resto = this.resto.slice(i + 1);
         if (!l) continue;
+        log.write('» ' + l + '\n');
         try { this.emit('evento', JSON.parse(l)); } catch { /* línea que no es JSON */ }
       }
     });
     let err = '';
+    // (el registro del motor, motor.log, se rehace en cada arranque)
     this.proc.stderr.on('data', (d) => {
+      log.write(d);
       err = (err + d.toString()).slice(-3000);
       // barras de progreso de la separación: «37%|███   | 5/14»
       const m = d.toString().match(/(\d+)%\|[^|]*\|\s*(\d+)\/(\d+)/g);
@@ -89,6 +93,7 @@ class Motor extends EventEmitter {
     this.proc.on('exit', (c) => { this.proc = null; this.emit('evento', { evento: 'caido', codigo: c, detalle: err.split('\n').slice(-5).join('\n') }); });
   }
 
+  registro() { return path.join(this.dir, 'motor.log'); }
   mandar(o) { this.arrancar(); this.proc.stdin.write(JSON.stringify(o) + '\n'); }
   cerrar() { try { this.proc?.stdin.write('{"orden":"salir"}\n'); } catch {} setTimeout(() => { try { this.proc?.kill(); } catch {} }, 1500); }
 }

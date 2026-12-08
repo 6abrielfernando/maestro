@@ -74,6 +74,7 @@ class Separador:
             decir(evento='progreso', fase='modelo', texto='Cargando modelo ' + clave + ' (la primera vez se descarga)')
             s.load_model(MODELOS[clave])
             self.cargado = clave
+            decir(evento='progreso', fase='cargado')
         else:
             s.model_instance.output_dir = salida
         return s
@@ -126,7 +127,7 @@ class Separador:
                 d = os.path.join(destino, f'{base} - {nombre}.wav')
                 shutil.copyfile(pistas[nombre], d)
                 finales.append({'nombre': nombre, 'archivo': d})
-            decir(evento='hecho', carpeta=destino, pistas=finales, segundos=round(time.time() - t0, 1))
+            decir(evento='hecho', origen=archivo, carpeta=destino, pistas=finales, segundos=round(time.time() - t0, 1))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
@@ -180,7 +181,16 @@ class Grabador:
 
 def main():
     sep, grab = Separador(), Grabador()
-    decir(evento='listo', plataforma=sys.platform)
+    # Con qué va a procesar: la gráfica NVIDIA, el chip de Apple o (muy lento) el procesador
+    disp, detalle = 'cpu', 'Procesador (sin gráfica: va muy lento)'
+    try:
+        import torch
+        if torch.cuda.is_available(): disp, detalle = 'cuda', torch.cuda.get_device_name(0)
+        elif getattr(torch.backends, 'mps', None) and torch.backends.mps.is_available(): disp, detalle = 'mps', 'Chip de Apple'
+        else: detalle += ' · PyTorch ' + torch.__version__
+    except Exception as e:
+        detalle = 'No se pudo cargar PyTorch: ' + str(e)
+    decir(evento='listo', plataforma=sys.platform, dispositivo=disp, detalle=detalle)
     cola = []
     hay = threading.Event()
 
@@ -190,7 +200,20 @@ def main():
             if not linea: continue
             try: o = json.loads(linea)
             except ValueError: decir(evento='error', texto='Orden no válida'); continue
-            if o.get('orden') == 'parar': grab.detener(); continue  # inmediato, aunque esté separando
+            q = o.get('orden')
+            # Grabar, parar y listar entradas se atienden al momento, aunque se esté separando una canción:
+            # así se pueden grabar más tomas mientras la anterior se procesa.
+            try:
+                if q == 'parar': grab.detener(); continue
+                if q == 'grabar':
+                    if grab.hilo and grab.hilo.is_alive(): decir(evento='error', texto='Ya se está grabando'); continue
+                    grab.grabar(o['dispositivo'], o['archivo']); continue
+                if q == 'dispositivos':
+                    try: decir(evento='dispositivos', lista=Grabador.dispositivos())
+                    except Exception as e: decir(evento='dispositivos', lista=[], error=str(e))
+                    continue
+            except Exception as e:
+                decir(evento='error', texto=str(e)); continue
             cola.append(o); hay.set()
         cola.append({'orden': 'salir'}); hay.set()
 
@@ -210,7 +233,7 @@ def main():
                                 coros=o.get('coros', True), bateria=o.get('bateria', True), voz_max=o.get('voz_max', False))
                 else: decir(evento='error', texto='Orden desconocida: ' + str(q))
             except Exception as e:
-                decir(evento='error', texto=str(e))
+                decir(evento='error', texto=str(e), origen=o.get('archivo') if q == 'separar' else None)
 
 
 if __name__ == '__main__':

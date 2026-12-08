@@ -7,6 +7,8 @@
 <style>
   :root{--fondo:#0f0f13;--panel:#17171d;--borde:#26262f;--texto:#ececf1;--suave:#8b8b99;--acento:#8b5cf6;--rojo:#ef4444;--verde:#22c55e}
   *{box-sizing:border-box}
+  ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#2b2b36;border-radius:5px;border:2px solid var(--fondo)}
   body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--fondo);color:var(--texto);height:100vh;display:flex;flex-direction:column}
   header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--borde)}
   header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
@@ -43,6 +45,30 @@
   .barra{height:8px;border-radius:4px;background:#0f0f13;overflow:hidden;margin:10px 0 6px}
   .barra i{display:block;height:100%;width:0;background:var(--acento);transition:width .3s}
   .prog .txt{color:var(--suave);font-size:13px}
+  .trabajos{display:none;flex-direction:column;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--borde)}.trabajos.on{display:flex}
+  .trab{background:var(--panel);border:1px solid var(--borde);border-radius:12px;padding:10px 12px}
+  .trab .fila1{display:flex;align-items:center;gap:8px}
+  .trab .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px}
+  .trab .e{font-size:11px;padding:2px 8px;border-radius:20px;background:#23232c;color:var(--suave);white-space:nowrap}
+  .trab.proceso .e{background:rgba(139,92,246,.2);color:#c4b5fd}
+  .trab.hecho .e{background:rgba(34,197,94,.15);color:#86efac}
+  .trab.error .e{background:rgba(239,68,68,.15);color:#fca5a5}
+  .trab .t{color:var(--suave);font-size:12px;margin-top:6px}
+  .trab .barra{margin:8px 0 0}
+  .trab.espera .barra,.trab.hecho .barra,.trab.error .barra{display:none}
+  .trab button{padding:2px 8px;font-size:12px}
+  button.rec.on{background:#7f1d1d;border-color:var(--rojo);animation:latido 1.2s infinite}
+  @keyframes latido{50%{box-shadow:0 0 0 4px rgba(239,68,68,.25)}}
+  .bloque{background:#13131a;border:1px solid var(--borde);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px}
+  .bloque .grupo{margin:0}
+  .bloque .pl{border:none;background:none;padding:2px 6px;font-size:14px;color:var(--suave);transition:transform .15s}
+  .bloque.cerrado .pl{transform:rotate(-90deg)}
+  .bloque.cerrado .pista{display:none}
+  .bloque .grupo h3{cursor:pointer}
+  button.peligro:hover{background:#3a1519;border-color:#7f1d1d;color:#fca5a5}
+  .disp{font-size:12px;padding:3px 10px;border-radius:20px;background:#23232c;color:var(--suave)}
+  .disp.gpu{background:rgba(34,197,94,.12);color:#86efac}
+  .disp.cpu{background:rgba(239,68,68,.15);color:#fca5a5;cursor:help}
   .vacio{color:var(--suave);text-align:center;margin:auto;max-width:360px}
   .vacio b{display:block;color:var(--texto);font-size:16px;margin-bottom:6px}
   .grupo{display:flex;align-items:center;gap:10px;margin-bottom:4px}
@@ -64,7 +90,7 @@
 </head>
 <body>
 <header>
-  <h1>Separador</h1><span class="ver" id="ver"></span>
+  <h1>Separador</h1><span class="ver" id="ver"></span><span class="disp" id="disp">Arrancando motor…</span>
   <div class="act" id="act"><span id="actTxt"></span><button class="prim" id="bAct">Actualizar</button></div>
   <span class="salida" id="salida" title="Carpeta donde se guardan las pistas (clic para cambiarla)"></span>
 </header>
@@ -92,15 +118,13 @@
         <label class="op"><input type="checkbox" id="oVoz"> <span>Voz en máxima calidad<small>Un paso más: algo más lento</small></span></label>
       </div>
     </div>
-    <div class="caja prog" id="prog">
-      <div class="txt" id="progTxt">Preparando…</div>
-      <div class="barra"><i id="progBarra"></i></div>
-      <div class="txt" id="progSub"></div>
-    </div>
     <div class="aviso" id="aviso"></div>
   </aside>
-  <section class="res" id="res">
-    <div class="vacio" id="vacio"><b>Las pistas aparecerán aquí</b>Arrástralas a Cubase una a una, o todas a la vez con «Arrastrar todas».</div>
+  <section class="res">
+    <div class="trabajos" id="trabajos"></div>
+    <div id="res" style="display:flex;flex-direction:column;gap:12px;flex:1">
+    <div class="vacio" id="vacio"><b>Las pistas aparecerán aquí</b>Arrástralas a Cubase una a una, o todas a la vez con «Arrastrar a Cubase».</div>
+    </div>
   </section>
 </main>
 
@@ -115,40 +139,85 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-let ocupado = false, grabando = false, cola = [];
+let grabando = false;
 const opciones = () => ({ coros: $('oCoros').checked, bateria: $('oBateria').checked, voz_max: $('oVoz').checked });
 
 function aviso(t) { $('aviso').textContent = t || ''; $('aviso').classList.toggle('on', !!t); }
-function progreso(on, txt, pct, sub) {
-  $('prog').classList.toggle('on', on);
-  if (txt != null) $('progTxt').textContent = txt;
-  if (pct != null) $('progBarra').style.width = Math.max(0, Math.min(100, pct)) + '%';
-  if (sub != null) $('progSub').textContent = sub;
-}
+$('aviso').title = 'Clic para abrir el registro del motor'; $('aviso').style.cursor = 'pointer';
+$('aviso').onclick = () => window.sep.registro();
 
-// ---------- separar ----------
+// ---------- trabajos (cola de separación) ----------
+// Cada canción o toma grabada es un trabajo: en espera → procesando → hecho / error.
+// Se separan de una en una; mientras tanto se puede seguir grabando tomas, que entran en la cola.
+const trabajos = []; let nTrab = 0;
 let pasoActual = 0, pasosTot = 1;
+const ocupadoAhora = () => trabajos.some((t) => t.estado === 'proceso');
+function pintarTrab(t) {
+  if (!t.el) {
+    t.el = document.createElement('div');
+    t.el.innerHTML = `<div class="fila1"><span class="n"></span><span class="e"></span><button title="Quitar de la cola" hidden>✕</button></div><div class="barra"><i></i></div><div class="t"></div>`;
+    t.el.querySelector('button').onclick = () => { const k = trabajos.indexOf(t); if (k >= 0 && t.estado === 'espera') { trabajos.splice(k, 1); t.el.remove(); actualizarLista(); } };
+    $('trabajos').appendChild(t.el);
+  }
+  t.el.className = 'trab ' + t.estado;
+  t.el.querySelector('.n').textContent = t.nombre;
+  t.el.querySelector('.e').textContent = { espera: 'En cola', proceso: 'Procesando', hecho: 'Hecho', error: 'Error' }[t.estado];
+  const seg = t.inicio ? Math.floor(((t.fin || Date.now()) - t.inicio) / 1000) : 0;
+  t.el.querySelector('.t').textContent = (t.texto || '') + (t.inicio && t.estado === 'proceso' ? `  ·  ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}` : '');
+  t.el.querySelector('.barra i').style.width = (t.pct || 0) + '%';
+  t.el.querySelector('button').hidden = t.estado !== 'espera';
+}
+setInterval(() => { const t = actual(); if (t) pintarTrab(t); }, 1000);
+function actualizarLista() {
+  // Los terminados hace rato se quitan para que la lista no crezca sin fin
+  while (trabajos.filter((t) => t.estado === 'hecho' || t.estado === 'error').length > 4) {
+    const k = trabajos.findIndex((t) => t.estado === 'hecho' || t.estado === 'error'); trabajos[k].el.remove(); trabajos.splice(k, 1);
+  }
+  $('trabajos').classList.toggle('on', trabajos.length > 0);
+  const n = trabajos.filter((t) => t.estado === 'espera').length;
+  document.title = ocupadoAhora() ? `Separador · procesando${n ? ` (+${n} en cola)` : ''}` : 'Separador';
+}
 function separar(archivo) {
   if (!archivo) return;
-  if (ocupado) { cola.push(archivo); progreso(true, null, null, `En cola: ${cola.length}`); return; }
-  ocupado = true; aviso(''); pasoActual = 0; pasosTot = 1;
-  progreso(true, 'Preparando…', 0, archivo.split(/[\\/]/).pop());
-  window.sep.orden({ orden: 'separar', archivo, ...opciones() });
+  const t = { id: ++nTrab, archivo, nombre: archivo.split(/[\\/]/).pop(), estado: 'espera', pct: 0, texto: 'Esperando turno', opciones: opciones() };
+  trabajos.push(t); pintarTrab(t); actualizarLista(); siguiente();
 }
-function siguiente() { ocupado = false; if (cola.length) separar(cola.shift()); }
+function siguiente() {
+  if (ocupadoAhora()) return;
+  const t = trabajos.find((x) => x.estado === 'espera'); if (!t) { actualizarLista(); return; }
+  t.estado = 'proceso'; t.inicio = Date.now(); t.texto = 'Preparando…'; t.pct = 0; pasoActual = 0; pasosTot = 1; pintarTrab(t); actualizarLista();
+  window.sep.orden({ orden: 'separar', archivo: t.archivo, ...t.opciones });
+}
+const actual = () => trabajos.find((t) => t.estado === 'proceso');
+function terminar(estado, texto) {
+  const t = actual(); if (!t) return;
+  t.estado = estado; t.texto = texto; t.pct = 100; t.fin = Date.now(); pintarTrab(t); actualizarLista(); siguiente();
+  // Los terminados bien se retiran de la lista al rato (los errores se quedan para poder leerlos)
+  if (estado === 'hecho') setTimeout(() => { const k = trabajos.indexOf(t); if (k >= 0) { trabajos.splice(k, 1); t.el.remove(); actualizarLista(); } }, 10000);
+}
 
 function mostrarResultado(d) {
   $('vacio')?.remove();
-  const bloque = document.createElement('div');
+  // Las separaciones anteriores se pliegan para que la nueva quede a la vista
+  for (const b of document.querySelectorAll('.bloque')) b.classList.add('cerrado');
+  const bloque = document.createElement('div'); bloque.className = 'bloque';
   const titulo = d.carpeta.split(/[\\/]/).pop().replace(/ - stems$/, '');
   const todos = d.pistas.map((p) => p.archivo);
-  bloque.innerHTML = `<div class="grupo"><h3></h3><button class="prim" data-todas>⇣ Arrastrar todas</button><button data-carpeta>Carpeta</button></div>`;
-  bloque.querySelector('h3').textContent = titulo + `  ·  ${d.pistas.length} pistas · ${Math.round(d.segundos)} s`;
+  bloque.innerHTML = `<div class="grupo"><button class="pl" title="Plegar / desplegar">▾</button><h3></h3>
+    <button class="prim" data-todas title="Mantén pulsado y suelta en Cubase">⇣ Arrastrar a Cubase</button>
+    <button data-carpeta>Carpeta</button><button class="peligro" data-borrar title="Mover las pistas a la papelera">Borrar</button></div>`;
+  bloque.querySelector('h3').textContent = `${titulo}  ·  ${d.pistas.length} pistas · ${Math.round(d.segundos)} s`;
+  const plegar = () => bloque.classList.toggle('cerrado');
+  bloque.querySelector('.pl').onclick = plegar; bloque.querySelector('h3').onclick = plegar;
   const btn = bloque.querySelector('[data-todas]');
   btn.draggable = true;
   btn.addEventListener('dragstart', (e) => { e.preventDefault(); window.sep.arrastrar(todos); });
-  btn.onclick = () => aviso('Mantén pulsado «Arrastrar todas» y suéltalo en Cubase: entran como pistas nuevas.');
+  btn.onclick = () => aviso('Mantén pulsado «Arrastrar a Cubase» y suéltalo en el proyecto: entran como pistas nuevas, alineadas al inicio.');
   bloque.querySelector('[data-carpeta]').onclick = () => window.sep.abrirCarpeta(d.carpeta);
+  bloque.querySelector('[data-borrar]').onclick = async () => {
+    const r = await window.sep.borrar(d.carpeta);
+    if (r.ok) bloque.remove(); else if (r.error) aviso(r.error);
+  };
   for (const p of d.pistas) {
     const fila = document.createElement('div');
     fila.className = 'pista' + (p.nombre.startsWith('Bateria - ') || p.nombre === 'Voz principal' || p.nombre === 'Coros' ? ' sub' : '');
@@ -160,7 +229,6 @@ function mostrarResultado(d) {
     fila.addEventListener('dragstart', (e) => { e.preventDefault(); window.sep.arrastrar(p.archivo); });
     bloque.appendChild(fila);
   }
-  bloque.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-bottom:18px';
   $('res').prepend(bloque);
 }
 
@@ -170,17 +238,30 @@ $('bGrabar').onclick = async () => {
   if (!grabando) {
     const id = +$('dispositivo').value; if (Number.isNaN(id)) return;
     window.sep.ajustes({ dispositivo: $('dispositivo').selectedOptions[0]?.textContent });
-    grabando = true; $('bGrabar').textContent = '■ Parar y separar'; $('dispositivo').disabled = true;
+    grabando = true; $('bGrabar').textContent = '■ Parar y separar'; $('bGrabar').classList.add('on'); $('dispositivo').disabled = true;
+    $('tiempo').textContent = 'Empezando…';
     window.sep.orden({ orden: 'grabar', dispositivo: id });
   } else {
+    $('bGrabar').disabled = true; $('bGrabar').textContent = 'Guardando…';
     window.sep.orden({ orden: 'parar' });
   }
 };
+function finGrabacion() {
+  grabando = false; $('bGrabar').disabled = false; $('bGrabar').textContent = '● Grabar'; $('bGrabar').classList.remove('on');
+  $('dispositivo').disabled = false; $('nivel').style.width = '0';
+}
 
 // ---------- eventos del motor ----------
 window.sep.alMotor((e) => {
   switch (e.evento) {
-    case 'listo': cargarDispositivos(); break;
+    case 'listo': {
+      cargarDispositivos();
+      const d = $('disp'); d.className = 'disp ' + (e.dispositivo === 'cpu' ? 'cpu' : 'gpu');
+      d.textContent = e.dispositivo === 'cpu' ? '⚠ Sin gráfica' : (e.dispositivo === 'cuda' ? 'Gráfica: ' : '') + e.detalle;
+      d.title = e.detalle + (e.dispositivo === 'cpu' ? '\nSepara con el procesador: una canción puede tardar más de media hora. Clic para ver el registro.' : '');
+      d.onclick = () => window.sep.registro();
+      break;
+    }
     case 'dispositivos': {
       const s = $('dispositivo'); s.innerHTML = '';
       window.sep.estado().then((st) => {
@@ -202,21 +283,33 @@ window.sep.alMotor((e) => {
       break;
     }
     case 'grabado':
-      grabando = false; $('bGrabar').textContent = '● Grabar'; $('dispositivo').disabled = false; $('nivel').style.width = '0';
-      $('tiempo').textContent = 'Grabación guardada. Separando…';
+      finGrabacion();
+      $('tiempo').textContent = ocupadoAhora() ? 'Toma guardada y añadida a la cola. Puedes grabar otra.' : 'Toma guardada. Separando…';
       separar(e.archivo); break;
-    case 'progreso':
-      if (e.fase === 'separar') { pasoActual = e.paso; pasosTot = e.pasos; progreso(true, `Paso ${e.paso} de ${e.pasos}: ${e.texto}`, ((e.paso - 1) / e.pasos) * 100); }
-      else progreso(true, null, null, e.texto);
-      break;
-    case 'porcentaje': if (ocupado) progreso(true, null, ((pasoActual - 1 + e.valor / 100) / pasosTot) * 100); break;
-    case 'hecho': progreso(false); mostrarResultado(e); siguiente(); break;
+    case 'progreso': {
+      const t = actual(); if (!t) break;
+      if (e.fase === 'separar') { pasoActual = e.paso; pasosTot = e.pasos; t.textoPaso = t.texto = `Paso ${e.paso} de ${e.pasos}: ${e.texto}`; t.pct = ((e.paso - 1) / e.pasos) * 100; }
+      else if (e.fase === 'cargado') t.texto = t.textoPaso || t.texto;
+      else t.texto = e.texto;
+      pintarTrab(t); break;
+    }
+    case 'porcentaje': {
+      const t = actual(); if (!t) break;
+      if (/Cargando modelo/.test(t.texto)) t.texto = t.texto.replace(/ · \d+ %$/, '') + ` · ${e.valor} %`;  // descarga del modelo
+      else t.pct = ((pasoActual - 1 + e.valor / 100) / pasosTot) * 100;
+      pintarTrab(t); break;
+    }
+    case 'hecho': mostrarResultado(e); terminar('hecho', `${e.pistas.length} pistas en ${Math.round(e.segundos)} s`); break;
     case 'error':
-      if (grabando) { grabando = false; $('bGrabar').textContent = '● Grabar'; $('dispositivo').disabled = false; }
-      aviso(e.texto); progreso(false); siguiente(); break;
-    case 'caido':
-      aviso('El motor se ha cerrado inesperadamente.\n' + (e.detalle || '')); progreso(false); ocupado = false; grabando = false;
-      setTimeout(() => window.sep.arrancar(), 1000); break;
+      if (e.origen) { terminar('error', e.texto); break; }   // falló una separación
+      if (grabando) finGrabacion();                          // falló la grabación
+      aviso(e.texto); break;
+    case 'caido': {
+      aviso('El motor se ha cerrado inesperadamente; se reinicia solo.\n' + (e.detalle || ''));
+      const t = actual(); if (t) { t.estado = 'espera'; t.texto = 'Se reintentará'; pintarTrab(t); }
+      if (grabando) finGrabacion();
+      setTimeout(async () => { await window.sep.arrancar(); siguiente(); }, 1500); break;
+    }
   }
 });
 
@@ -244,7 +337,7 @@ window.sep.alActualizacion((d) => {
 });
 window.sep.alActualizando((p) => { $('bAct').textContent = `Descargando ${Math.round(p * 100)} %`; });
 $('bAct').onclick = async () => {
-  if (ocupado || grabando) { aviso('Espera a que termine la separación o la grabación para actualizar.'); return; }
+  if (ocupadoAhora() || grabando) { aviso('Espera a que termine la separación o la grabación para actualizar.'); return; }
   $('bAct').disabled = true; $('bAct').textContent = 'Descargando…';
   const r = await window.sep.actualizar();
   if (!r.ok) { $('bAct').disabled = false; $('bAct').textContent = 'Reintentar'; aviso('No se pudo actualizar: ' + r.error); }
