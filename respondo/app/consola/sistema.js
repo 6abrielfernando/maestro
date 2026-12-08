@@ -1,6 +1,6 @@
 // Acciones sobre el ordenador para la Consola: abrir y cerrar apps, ventanas, volumen, buscar archivos…
 // Solo acciones de esta lista: Claude elige entre ellas, nunca ejecuta comandos libres.
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -36,10 +36,37 @@ function appsInstaladas() {
   return cacheApps;
 }
 
+// Windows: antes se abría un PowerShell (y se compilaba C#) cada 1,5 s. Ahora uno solo se queda abierto y responde
+// a cada «f» con el título de la ventana del frente. Si tarda más de 3 s (sistema ocupado), se cierra y se reabre.
+let psFrente = null, esperaFrente = null, restoFrente = '';
+const PS_FRENTE = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(System.IntPtr h, out int p);'
+while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
+  $t = ''; try { $p = 0; [U.W]::GetWindowThreadProcessId([U.W]::GetForegroundWindow(), [ref]$p) | Out-Null; if ($p) { $t = (Get-Process -Id $p -ErrorAction Stop).MainWindowTitle } } catch {}
+  [Console]::Out.WriteLine(($t -replace '[\r\n]', ' ')); [Console]::Out.Flush() }`;
+function cerrarFrente() { try { psFrente?.kill(); } catch {} psFrente = null; restoFrente = ''; if (esperaFrente) { esperaFrente(''); esperaFrente = null; } }
+function frenteWin() {
+  if (esperaFrente) return Promise.resolve('');
+  if (!psFrente) {
+    psFrente = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', PS_FRENTE], { windowsHide: true });
+    psFrente.on('exit', () => { psFrente = null; if (esperaFrente) { esperaFrente(''); esperaFrente = null; } });
+    psFrente.on('error', () => cerrarFrente());
+    psFrente.stdout.on('data', (d) => {
+      restoFrente += d.toString('utf8'); let i;
+      while ((i = restoFrente.indexOf('\n')) >= 0) { const l = restoFrente.slice(0, i).trim(); restoFrente = restoFrente.slice(i + 1); if (esperaFrente) { const r = esperaFrente; esperaFrente = null; r(l); } }
+    });
+  }
+  return new Promise((resolve) => {
+    const t = setTimeout(cerrarFrente, 3000); // la primera vez incluye arrancar PowerShell
+    esperaFrente = (v) => { clearTimeout(t); resolve(v); };
+    try { psFrente.stdin.write('f\n'); } catch { cerrarFrente(); }
+  });
+}
+
 async function appAlFrente() {
   try {
     if (MAC) return await osa('tell application "System Events" to get name of first application process whose frontmost is true');
-    if (WIN) return await ps('Add-Type -Name W -Namespace U -MemberDefinition \'[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(System.IntPtr h, out int p);\'; $p=0; [U.W]::GetWindowThreadProcessId([U.W]::GetForegroundWindow(), [ref]$p) | Out-Null; (Get-Process -Id $p).MainWindowTitle');
+    if (WIN) return await frenteWin();
   } catch { /* sin permiso */ }
   return '';
 }

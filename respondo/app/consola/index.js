@@ -251,10 +251,16 @@ function iniciar(d) {
   srv.arrancar().catch((e) => d.mostrarIndicador(`Consola: el puerto ${cfg.consolaPuerto} está ocupado (${e.code || e.message})`, 'error', 6000));
 
   // App al frente → la Consola cambia de botones (fase 2)
+  // Nunca se lanza una consulta si la anterior no ha terminado: con el sistema ocupado (instalaciones, aviso de
+  // permisos de Windows) se acumulaban decenas de procesos y Respondo se quedaba colgado.
+  let mirando = false;
   setInterval(async () => {
-    if (!srv.hayClientes()) return;
-    const a = await sistema.appAlFrente();
-    if (a && a !== alFrente && a !== 'Respondo' && a !== 'Electron') { alFrente = a; srv.enviar('app', { alFrente }); }
+    if (mirando || !srv.hayClientes()) return;
+    mirando = true;
+    try {
+      const a = await sistema.appAlFrente();
+      if (a && a !== alFrente && a !== 'Respondo' && a !== 'Electron') { alFrente = a; srv.enviar('app', { alFrente }); }
+    } catch {} finally { mirando = false; }
   }, 1500);
 
   // ---------------- ventana «Conectar iPad o iPhone» ----------------

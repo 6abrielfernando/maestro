@@ -152,9 +152,8 @@ function pulsarPegar() {
     if (MAC) {
       execFile('osascript', ['-e', 'tell application "System Events" to keystroke "v" using command down'], (e) => resolve(!e));
     } else if (process.platform === 'win32') {
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command',
-        'Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait("^v")'],
-      { windowsHide: true }, (e) => resolve(!e));
+      // Por el PowerShell de teclas que ya está abierto: no abre procesos ni se queda esperando a la ventana
+      require('./consola/teclas').pulsar('Control+V').then(() => resolve(true), () => resolve(false));
     } else {
       execFile('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], (e) => resolve(!e));
     }

@@ -70,8 +70,29 @@ while (true) {
 }`;
 
 // ---------------- Windows: PowerShell + user32 ----------------
-const PS = `Add-Type -AssemblyName System.Windows.Forms
-Add-Type -Name M -Namespace R -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, System.UIntPtr e);'
+// El texto y el borrado van con SendInput (no con SendKeys.SendWait, que espera a que la ventana responda y se
+// quedaba bloqueado con instaladores o con el aviso de permisos de Windows, colgando el trackpad).
+const PS = `Add-Type -Name M -Namespace R -MemberDefinition '[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, System.UIntPtr e);'
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Collections.Generic;
+public static class RT {
+  [StructLayout(LayoutKind.Sequential)] public struct KI { public ushort vk; public ushort sc; public uint fl; public uint t; public IntPtr ex; }
+  [StructLayout(LayoutKind.Explicit, Size = 40)] public struct IN { [FieldOffset(0)] public uint type; [FieldOffset(8)] public KI k; }
+  [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, IN[] i, int s);
+  static IN Mk(ushort vk, ushort sc, uint fl) { IN i = new IN(); i.type = 1; i.k.vk = vk; i.k.sc = sc; i.k.fl = fl; return i; }
+  static void Mandar(List<IN> l) { if (l.Count > 0) SendInput((uint)l.Count, l.ToArray(), Marshal.SizeOf(typeof(IN))); }
+  public static void Texto(string s) {
+    List<IN> l = new List<IN>();
+    foreach (char c in s) {
+      if (c == (char)13) continue;
+      if (c == (char)10) { l.Add(Mk(13, 0, 0)); l.Add(Mk(13, 0, 2)); continue; }
+      l.Add(Mk(0, c, 4)); l.Add(Mk(0, c, 6));
+    }
+    Mandar(l);
+  }
+  public static void Borrar(int n) { List<IN> l = new List<IN>(); for (int i = 0; i < n; i++) { l.Add(Mk(8, 0, 0)); l.Add(Mk(8, 0, 2)); } Mandar(l); }
+}
+'@
 while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
   $p = $l.Split(' ')
   try {
@@ -79,8 +100,8 @@ while ($true) { $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
       'm' { [R.M]::mouse_event(1, [int]$p[1], [int]$p[2], 0, [System.UIntPtr]::Zero) }
       'b' { $f = if ($p[1] -eq 'r') { if ($p[2] -eq '1') { 8 } else { 16 } } else { if ($p[2] -eq '1') { 2 } else { 4 } }; [R.M]::mouse_event($f, 0, 0, 0, [System.UIntPtr]::Zero) }
       'w' { [R.M]::mouse_event(0x800, 0, 0, [int]([double]$p[1] * 3), [System.UIntPtr]::Zero); if ([double]$p[2] -ne 0) { [R.M]::mouse_event(0x1000, 0, 0, [int](-[double]$p[2] * 3), [System.UIntPtr]::Zero) } }
-      'd' { [System.Windows.Forms.SendKeys]::SendWait("{BS $([int]$p[1])}") }
-      't' { $t = [Uri]::UnescapeDataString(($p[1..($p.Length-1)] -join ' ')); [System.Windows.Forms.SendKeys]::SendWait(($t -replace '([+^%~(){}\\[\\]])', '{$1}')) }
+      'd' { [RT]::Borrar([int]$p[1]) }
+      't' { [RT]::Texto([Uri]::UnescapeDataString(($p[1..($p.Length-1)] -join ' '))) }
     }
   } catch {}
 }`;
