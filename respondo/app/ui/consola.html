@@ -132,6 +132,13 @@
   .superficie.arrastra{border-color:var(--morado);background:rgba(139,92,246,.12)}
   .fila{display:flex;gap:8px;flex-wrap:wrap}
   .atj{color:var(--apagado);font-size:12px;margin-left:6px}
+  /* Vista normal: las filas de botones van encima del trackpad, para que la mano no las tape al usarlo */
+  .track:not(.plegado) .sup{order:0}
+  .track:not(.plegado) .voz{order:1}
+  .track:not(.plegado) .fila{order:2}
+  .track:not(.plegado) .escribir{order:3}
+  .track:not(.plegado) .tfeed{order:4}
+  .track:not(.plegado) .zona{order:5}
   /* Modo plegado (iPhone plegable doblado como un portátil, en vertical):
      arriba los botones, empezando por Dictar, Intro y Borrar en fila; abajo, el trackpad ocupando su mitad */
   .track.plegado .zona{display:contents}
