@@ -7,7 +7,7 @@ const fs = require('fs');
 const { EventEmitter } = require('events');
 
 const WIN = process.platform === 'win32';
-const VERSION_MOTOR = '2'; // súbela si cambian las dependencias para forzar una reinstalación
+const VERSION_MOTOR = '3'; // súbela si cambian las dependencias para forzar una reinstalación
 
 class Motor extends EventEmitter {
   constructor(datos, codigo) {
@@ -65,10 +65,14 @@ class Motor extends EventEmitter {
       }
       this.emit('instalando', 'Instalando los componentes de separación…');
       await pip(['audio-separator[gpu]', 'audioread', 'sounddevice', 'soundfile', 'imageio-ffmpeg']);
+      this.emit('instalando', 'Instalando la transcripción a MIDI…');
+      await pip(['--no-deps', 'basic-pitch']); await pip(['pretty_midi', 'mir_eval', 'resampy', 'onnxruntime']);
     } else {
       if (!yaHay) { this.emit('instalando', 'Instalando PyTorch para Mac…'); await pip(['torch', 'torchaudio']); }
       this.emit('instalando', 'Instalando los modelos de separación…');
       await pip(['audio-separator[cpu]', 'audioread', 'sounddevice', 'soundfile', 'imageio-ffmpeg']);
+      this.emit('instalando', 'Instalando la transcripción a MIDI…');
+      await pip(['--no-deps', 'basic-pitch']); await pip(['pretty_midi', 'mir_eval', 'resampy', 'onnxruntime']);
     }
     fs.writeFileSync(path.join(this.dir, 'version.txt'), VERSION_MOTOR);
   }

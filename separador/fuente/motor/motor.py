@@ -162,6 +162,50 @@ class Separador:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def a_midi(wav):
+    """Transcribe una pista a MIDI con Basic Pitch (Spotify). Escribe «pista.mid» al lado y lo anota en la ficha."""
+    import numpy as np
+    os.environ.setdefault('TF_CPP_MIN_LOG_LEVEL', '3')
+    decir(evento='midi', estado='procesando', archivo=wav, texto='Detectando tempo')
+    # Tempo de la canción: así el MIDI cae en su sitio si el proyecto de Cubase va a ese tempo
+    bpm = 120.0
+    try:
+        import librosa
+        carpeta = os.path.dirname(wav)
+        ref = None
+        try:
+            info = json.load(open(os.path.join(carpeta, 'separador.json'), encoding='utf-8'))
+            if info.get('origen') and os.path.exists(info['origen']): ref = info['origen']
+            if info.get('bpm'): bpm = float(info['bpm']); ref = None
+        except Exception: info = None
+        if ref:
+            y, sr = librosa.load(ref, sr=22050, mono=True, duration=180)
+            t, _ = librosa.beat.beat_track(y=y, sr=sr)
+            bpm = float(np.atleast_1d(t)[0]) or 120.0
+            if bpm < 70: bpm *= 2
+            if bpm > 180: bpm /= 2
+            bpm = round(bpm, 1)
+    except Exception as e:
+        print('tempo:', e, file=sys.stderr)
+    decir(evento='midi', estado='procesando', archivo=wav, texto='Transcribiendo notas')
+    from basic_pitch.inference import predict, Model
+    from basic_pitch import FilenameSuffix, build_icassp_2022_model_path
+    modelo = Model(build_icassp_2022_model_path(FilenameSuffix.onnx))
+    _, midi, notas = predict(wav, modelo, onset_threshold=0.5, frame_threshold=0.3, minimum_note_length=80, midi_tempo=bpm)
+    salida = os.path.splitext(wav)[0] + '.mid'
+    midi.write(salida)
+    try:  # anotar en la ficha de la canción
+        ficha = os.path.join(os.path.dirname(wav), 'separador.json')
+        info = json.load(open(ficha, encoding='utf-8'))
+        info['bpm'] = bpm
+        for p in info['pistas']:
+            if p['archivo'] == os.path.basename(wav): p['midi'] = os.path.basename(salida)
+        with open(ficha, 'w', encoding='utf-8') as f: json.dump(info, f, ensure_ascii=False)
+    except Exception as e:
+        print('ficha:', e, file=sys.stderr)
+    decir(evento='midi', estado='hecho', archivo=wav, midi=salida, notas=len(notas), bpm=bpm)
+
+
 class Grabador:
     """Graba de una entrada de la tarjeta (el canal loopback) a WAV de 32 bits flotantes."""
     def __init__(self):
@@ -283,6 +327,9 @@ def main():
                     try: decir(evento='dispositivos', lista=Grabador.dispositivos())
                     except Exception as e: decir(evento='dispositivos', lista=[], error=str(e))
                 elif q == 'grabar': grab.grabar(o['dispositivo'], o['archivo'])
+                elif q == 'midi':
+                    try: a_midi(o['archivo'])
+                    except Exception as e: decir(evento='midi', estado='error', archivo=o['archivo'], texto=str(e))
                 elif q == 'separar':
                     sep.separar(o['archivo'], o.get('salida') or os.path.dirname(o['archivo']),
                                 coros=o.get('coros', True), bateria=o.get('bateria', True), voz_max=o.get('voz_max', False))
