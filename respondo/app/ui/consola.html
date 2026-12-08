@@ -131,6 +131,22 @@
   .superficie.gesto::after{content:attr(data-aviso);position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(139,92,246,.9);color:#fff;font-weight:800;font-size:20px;padding:12px 20px;border-radius:14px}
   .superficie.arrastra{border-color:var(--morado);background:rgba(139,92,246,.12)}
   .fila{display:flex;gap:8px;flex-wrap:wrap}
+  /* Modo plegado (iPhone plegable doblado como un portátil, en vertical):
+     arriba los botones, empezando por Dictar, Intro y Borrar en fila; abajo, el trackpad ocupando su mitad */
+  .track.plegado .zona{display:contents}
+  .track.plegado .sup{order:0}
+  .track.plegado .pulgar{order:1;width:auto;flex:0 0 auto;flex-direction:row;height:clamp(64px,9vh,96px)}
+  .track.plegado .pulgar .tk.vz.grande{flex:1;flex-direction:row;gap:10px}
+  .track.plegado .pulgar .tk.vz.grande svg{width:24px;height:24px}
+  .track.plegado .voz{order:2}
+  .track.plegado .tfeed{order:3;max-height:18vh}
+  .track.plegado .fila{order:4}
+  .track.plegado .superficie{order:9;flex:0 0 var(--mitad-baja,48%);min-height:0;margin-top:auto}
+  @media (vertical-viewport-segments: 2){
+    .track{--mitad-baja:calc(env(viewport-segment-bottom 0 1, 100vh) - env(viewport-segment-top 0 1, 50vh))}
+  }
+  #bPlegado.on{border-color:rgba(139,92,246,.7);background:rgba(139,92,246,.18)}
+
   .fila .tk.ancha{flex:0 0 auto;min-width:120px;padding:0 18px}
   .tk{border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:12px;min-width:48px;height:46px;padding:0 12px;font:600 15px/1 inherit;cursor:pointer;-webkit-user-select:none;user-select:none;touch-action:manipulation}
   .tk.ancho{flex:1}
@@ -155,7 +171,7 @@
   .tk.vz.ins.activo{background:rgba(56,189,248,.5);border-color:var(--azul)}
   .tk.vz.esperando{opacity:.6}
     #bPuntero.on{border-color:rgba(56,189,248,.7);background:rgba(56,189,248,.18)}
-  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN,#bPuntero span,#bMicN{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
+  @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN,#bPuntero span,#bMicN,#bPlegado span{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
   .tfeed{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
   .tfeed:empty{display:none}
   .tfeed .card textarea{min-height:80px}
@@ -256,7 +272,7 @@
   <div class="sup">
     <b class="tit">Trackpad y teclado</b>
     <label class="sens"><span>Velocidad</span> <input type="range" id="sens" min="0.6" max="3" step="0.1"></label>
-    <button class="tk x" id="bMic" hidden title="Con qué micrófono se dicta">🎤<span id="bMicN"> iPhone</span></button><button class="tk x" id="bPuntero" title="Dibujar un puntero visible en el ordenador (para las Quest y otras pantallas remotas)">🖱<span> Puntero</span></button><button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack" title="Ir al panel con los botones grandes y los avisos">Panel</button>
+    <button class="tk x" id="bPlegado" title="Plegado: botones arriba, trackpad abajo">📖<span> Plegado</span></button><button class="tk x" id="bMic" hidden title="Con qué micrófono se dicta">🎤<span id="bMicN"> iPhone</span></button><button class="tk x" id="bPuntero" title="Dibujar un puntero visible en el ordenador (para las Quest y otras pantallas remotas)">🖱<span> Puntero</span></button><button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack" title="Ir al panel con los botones grandes y los avisos">Panel</button>
   </div>
   <div class="voz">
     <button class="tk vz" id="tBorrador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>Respuesta</button>
@@ -597,6 +613,23 @@ function abrirWs() {
   ws.onclose = () => { wsAbierto = false; if (!$('track').hidden) setTimeout(abrirWs, 800); };
 }
 const tx = (m) => { if (wsAbierto) ws.send(JSON.stringify(m)); };
+// «Plegado»: se activa solo si el sistema dice que la pantalla está doblada (segmentos de pantalla o postura),
+// o a mano con el botón 📖. Se recuerda en este aparato.
+let plegadoManual = (() => { try { return localStorage.getItem('consola:plegado'); } catch { return null; } })(); // '1', '0' o null (automático)
+function plegadoAuto() {
+  try { if (matchMedia('(vertical-viewport-segments: 2)').matches) return true; } catch {}
+  try { if (navigator.devicePosture && navigator.devicePosture.type === 'folded' && innerHeight > innerWidth) return true; } catch {}
+  return false;
+}
+function aplicarPlegado() {
+  const on = plegadoManual === null ? plegadoAuto() : plegadoManual === '1';
+  $('track').classList.toggle('plegado', on); $('bPlegado').classList.toggle('on', on);
+}
+$('bPlegado').onclick = () => { plegadoManual = $('track').classList.contains('plegado') ? '0' : '1'; try { localStorage.setItem('consola:plegado', plegadoManual); } catch {} aplicarPlegado(); };
+try { matchMedia('(vertical-viewport-segments: 2)').addEventListener('change', aplicarPlegado); } catch {}
+try { navigator.devicePosture && navigator.devicePosture.addEventListener('change', aplicarPlegado); } catch {}
+addEventListener('resize', aplicarPlegado);
+aplicarPlegado();
 // «Puntero»: Respondo dibuja su propio puntero en el ordenador (para pantallas remotas que no lo muestran, como las Quest)
 let punteroOn = (() => { try { return localStorage.getItem('consola:puntero') === '1'; } catch { return false; } })();
 const pintarPuntero = () => $('bPuntero').classList.toggle('on', punteroOn);
