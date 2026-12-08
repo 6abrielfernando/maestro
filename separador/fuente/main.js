@@ -49,7 +49,7 @@ ipcMain.handle('actualizar', async () => {
 });
 app.on('window-all-closed', () => { motor?.cerrar(); app.quit(); });
 
-ipcMain.handle('estado', () => ({ listo: motor.listo(), salida: carpetaSalida(), plataforma: process.platform, ajustes: leerAjustes() }));
+ipcMain.handle('estado', () => ({ listo: motor.listo(), parcial: motor.parcial(), salida: carpetaSalida(), plataforma: process.platform, ajustes: leerAjustes() }));
 ipcMain.handle('instalar', async () => {
   try { await motor.instalar(); motor.arrancar(); return { ok: true }; }
   catch (e) { return { ok: false, error: String(e.message || e) }; }

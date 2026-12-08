@@ -7,7 +7,7 @@ const fs = require('fs');
 const { EventEmitter } = require('events');
 
 const WIN = process.platform === 'win32';
-const VERSION_MOTOR = '1'; // súbela si cambian las dependencias para forzar una reinstalación
+const VERSION_MOTOR = '2'; // súbela si cambian las dependencias para forzar una reinstalación
 
 class Motor extends EventEmitter {
   constructor(datos, codigo) {
@@ -22,6 +22,7 @@ class Motor extends EventEmitter {
     this.proc = null; this.resto = '';
   }
 
+  parcial() { return !this.listo() && fs.existsSync(this.py); }
   listo() {
     try { return fs.readFileSync(path.join(this.dir, 'version.txt'), 'utf8').trim() === VERSION_MOTOR && fs.existsSync(this.py); } catch { return false; }
   }
@@ -50,19 +51,24 @@ class Motor extends EventEmitter {
       if (fs.existsSync(otro)) this.uv = otro; else throw new Error('No encuentro uv después de instalarlo');
     }
     const uvEnv = { UV_PYTHON_INSTALL_DIR: path.join(this.dir, 'python'), UV_CACHE_DIR: path.join(this.dir, 'cache') };
-    this.emit('instalando', 'Instalando Python 3.12…');
-    await this._correr(this.uv, ['venv', '--python', '3.12', '--seed', this.venv], uvEnv);
+    // Si el entorno ya existe (actualización de componentes), no se reinstala Python ni PyTorch: solo lo que falte
+    const yaHay = fs.existsSync(this.py);
+    if (!yaHay) {
+      this.emit('instalando', 'Instalando Python 3.12…');
+      await this._correr(this.uv, ['venv', '--python', '3.12', '--seed', this.venv], uvEnv);
+    }
     const pip = (args) => this._correr(this.uv, ['pip', 'install', '--python', this.py, ...args], uvEnv);
     if (WIN) {
-      this.emit('instalando', 'Instalando PyTorch con CUDA (unos 3 GB, tarda un rato)…');
-      await pip(['torch', 'torchaudio', '--index-url', 'https://download.pytorch.org/whl/cu128']);
-      this.emit('instalando', 'Instalando los modelos de separación…');
-      await pip(['audio-separator[gpu]', 'audioread', 'sounddevice', 'soundfile']);
+      if (!yaHay) {
+        this.emit('instalando', 'Instalando PyTorch con CUDA (unos 3 GB, tarda un rato)…');
+        await pip(['torch', 'torchaudio', '--index-url', 'https://download.pytorch.org/whl/cu128']);
+      }
+      this.emit('instalando', 'Instalando los componentes de separación…');
+      await pip(['audio-separator[gpu]', 'audioread', 'sounddevice', 'soundfile', 'imageio-ffmpeg']);
     } else {
-      this.emit('instalando', 'Instalando PyTorch para Mac…');
-      await pip(['torch', 'torchaudio']);
+      if (!yaHay) { this.emit('instalando', 'Instalando PyTorch para Mac…'); await pip(['torch', 'torchaudio']); }
       this.emit('instalando', 'Instalando los modelos de separación…');
-      await pip(['audio-separator[cpu]', 'audioread', 'sounddevice', 'soundfile']);
+      await pip(['audio-separator[cpu]', 'audioread', 'sounddevice', 'soundfile', 'imageio-ffmpeg']);
     }
     fs.writeFileSync(path.join(this.dir, 'version.txt'), VERSION_MOTOR);
   }

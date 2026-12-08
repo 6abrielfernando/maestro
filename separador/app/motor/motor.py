@@ -12,7 +12,7 @@ La separación va en cadena:
   3) (opcional) la batería → bombo, caja, toms, hi-hat, ride, crash (DrumSep)
 Usa la gráfica NVIDIA (CUDA) en Windows y el chip de Apple (MPS) en Mac; si no hay, el procesador.
 """
-import json, os, sys, threading, time, shutil, tempfile, logging
+import json, os, sys, threading, time, shutil, tempfile, logging, faulthandler
 
 MODELOS = {
     'seis': 'BS-Roformer-SW.ckpt',
@@ -60,6 +60,7 @@ class Separador:
 
     def _sep(self, salida):
         if self.sep is None:
+            decir(evento='progreso', fase='modelo', texto='Preparando el motor (la primera vez tarda unos minutos)')
             from audio_separator.separator import Separator
             # Sin mensajes por la salida estándar: esa vía es solo para el JSON
             self.sep = Separator(log_level=logging.WARNING, model_file_dir=carpeta_modelos(), output_dir=salida,
@@ -95,6 +96,7 @@ class Separador:
                 n += 1
                 decir(evento='progreso', fase='separar', paso=n, pasos=pasos, texto=texto)
 
+            faulthandler.dump_traceback_later(120, repeat=True, file=sys.stderr)  # diagnóstico si se atasca
             paso('Separando en 6 pistas')
             for f in self._usar('seis', tmp).separate(archivo):
                 f = os.path.join(tmp, os.path.basename(f))
@@ -129,6 +131,7 @@ class Separador:
                 finales.append({'nombre': nombre, 'archivo': d})
             decir(evento='hecho', origen=archivo, carpeta=destino, pistas=finales, segundos=round(time.time() - t0, 1))
         finally:
+            faulthandler.cancel_dump_traceback_later()
             shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -179,7 +182,23 @@ class Grabador:
         if self.hilo: self.hilo.join(timeout=5)
 
 
+def ffmpeg_propio():
+    """audio-separator necesita ffmpeg: si no está en el sistema, usa el de imageio-ffmpeg."""
+    if shutil.which('ffmpeg'): return
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        carpeta = os.path.join(os.path.dirname(carpeta_modelos()), 'ffmpeg')
+        os.makedirs(carpeta, exist_ok=True)
+        destino = os.path.join(carpeta, 'ffmpeg.exe' if sys.platform == 'win32' else 'ffmpeg')
+        if not os.path.exists(destino): shutil.copyfile(exe, destino); os.chmod(destino, 0o755)
+        os.environ['PATH'] = carpeta + os.pathsep + os.environ.get('PATH', '')
+    except Exception as e:
+        print('Sin ffmpeg:', e, file=sys.stderr)
+
+
 def main():
+    ffmpeg_propio()
     sep, grab = Separador(), Grabador()
     # Con qué va a procesar: la gráfica NVIDIA, el chip de Apple o (muy lento) el procesador
     disp, detalle = 'cpu', 'Procesador (sin gráfica: va muy lento)'
@@ -191,6 +210,15 @@ def main():
     except Exception as e:
         detalle = 'No se pudo cargar PyTorch: ' + str(e)
     decir(evento='listo', plataforma=sys.platform, dispositivo=disp, detalle=detalle)
+    def precalentar():
+        t0 = time.time()
+        try:
+            decir(evento='motor', estado='cargando')
+            import audio_separator.separator  # noqa: F401  (librosa, onnxruntime… la primera vez tarda)
+            decir(evento='motor', estado='listo', segundos=round(time.time() - t0, 1))
+        except Exception as e:
+            decir(evento='motor', estado='error', texto=str(e))
+    threading.Thread(target=precalentar, daemon=True).start()
     cola = []
     hay = threading.Event()
 

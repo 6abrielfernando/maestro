@@ -254,6 +254,13 @@ function finGrabacion() {
 // ---------- eventos del motor ----------
 window.sep.alMotor((e) => {
   switch (e.evento) {
+    case 'motor':
+      if (e.estado === 'cargando') $('disp').dataset.motor = 'cargando';
+      if (e.estado === 'listo') delete $('disp').dataset.motor;
+      if (e.estado === 'error') aviso('El motor no carga: ' + e.texto);
+      $('disp').style.opacity = e.estado === 'cargando' ? '.6' : '1';
+      if (e.estado === 'cargando') $('disp').title = 'Cargando el motor… la primera vez puede tardar unos minutos';
+      break;
     case 'listo': {
       cargarDispositivos();
       const d = $('disp'); d.className = 'disp ' + (e.dispositivo === 'cpu' ? 'cpu' : 'gpu');
@@ -354,7 +361,14 @@ $('bInstalar').onclick = async () => {
 };
 window.sep.estado().then((st) => {
   $('salida').textContent = 'Guardar en: ' + st.salida;
-  if (st.listo) window.sep.arrancar(); else $('instalar').classList.add('on');
+  if (st.listo) window.sep.arrancar();
+  else {
+    $('instalar').classList.add('on');
+    if (st.parcial) { // actualización de componentes: rápida y sin preguntar
+      $('instalar').querySelector('p').textContent = 'Actualizando componentes del motor. Es rápido y no vuelve a descargar PyTorch.';
+      $('bInstalar').click();
+    }
+  }
 });
 </script>
 </body>
