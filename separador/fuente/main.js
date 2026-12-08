@@ -78,8 +78,8 @@ ipcMain.handle('elegirCarpeta', async () => {
 ipcMain.handle('abrirCarpeta', (_e, p) => shell.openPath(p || carpetaSalida()));
 ipcMain.handle('mostrar', (_e, p) => shell.showItemInFolder(p));
 // Separaciones anteriores: cada carpeta «… - stems» con su ficha separador.json
-ipcMain.handle('historial', () => {
-  const raiz = carpetaSalida(), res = [];
+function leerSeparaciones(raiz) {
+  const res = [];
   try {
     for (const d of fs.readdirSync(raiz)) {
       if (!/ - stems$/.test(d)) continue;
@@ -87,12 +87,48 @@ ipcMain.handle('historial', () => {
       try {
         const info = JSON.parse(fs.readFileSync(ficha, 'utf8'));
         info.carpeta = carpeta; info.mtime = fs.statSync(ficha).mtimeMs;
-        info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(carpeta, p.archivo) })).filter((p) => fs.existsSync(p.archivo));
+        info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(carpeta, p.archivo), midi: p.midi ? path.join(carpeta, p.midi) : undefined }))
+          .filter((p) => fs.existsSync(p.archivo));
         if (info.pistas.length) res.push(info);
       } catch { /* carpeta sin ficha (versión anterior) */ }
     }
   } catch {}
-  return res.sort((a, b) => b.mtime - a.mtime).slice(0, 40);
+  return res.sort((a, b) => b.mtime - a.mtime);
+}
+const carpetaArchivo = () => path.join(carpetaSalida(), 'Archivo');
+// Separaciones guardadas: las activas se muestran como mezcladores; las archivadas, en una lista aparte
+ipcMain.handle('historial', () => ({ activas: leerSeparaciones(carpetaSalida()).slice(0, 40), archivadas: leerSeparaciones(carpetaArchivo()) }));
+const dentroDe = (p, raiz) => path.resolve(p).startsWith(path.resolve(raiz) + path.sep);
+ipcMain.handle('archivar', (_e, carpeta) => {
+  try {
+    if (!dentroDe(carpeta, carpetaSalida()) || dentroDe(carpeta, carpetaArchivo())) return { ok: false, error: 'No se puede archivar' };
+    fs.mkdirSync(carpetaArchivo(), { recursive: true });
+    const destino = libre(path.join(carpetaArchivo(), path.basename(carpeta)));
+    fs.renameSync(carpeta, destino); return { ok: true };
+  } catch (e) { return { ok: false, error: 'No se pudo archivar: ' + (e.code === 'EBUSY' || e.code === 'EPERM' ? 'algún archivo está abierto (¿en Cubase?)' : e.message) }; }
+});
+ipcMain.handle('restaurar', (_e, carpeta) => {
+  try {
+    if (!dentroDe(carpeta, carpetaArchivo())) return { ok: false, error: 'No está en el archivo' };
+    const destino = libre(path.join(carpetaSalida(), path.basename(carpeta)));
+    fs.renameSync(carpeta, destino); return { ok: true, carpeta: destino };
+  } catch (e) { return { ok: false, error: 'No se pudo restaurar: ' + e.message }; }
+});
+// Borrar para siempre (sin papelera), previa confirmación; opcionalmente también la grabación original
+ipcMain.handle('borrarDef', async (_e, carpeta) => {
+  if (!dentroDe(carpeta, carpetaSalida()) || !/ - stems$/.test(carpeta)) return { ok: false, error: 'Solo se borran separaciones de Separador' };
+  let origen = null;
+  try { origen = JSON.parse(fs.readFileSync(path.join(carpeta, 'separador.json'), 'utf8')).origen; } catch {}
+  const esGrabacion = origen && dentroDe(origen, path.join(carpetaSalida(), 'Grabaciones')) && fs.existsSync(origen);
+  const r = await dialog.showMessageBox(ventana, { type: 'warning', buttons: ['Borrar definitivamente', 'Cancelar'], defaultId: 1, cancelId: 1,
+    message: '¿Borrar estas pistas para siempre?', detail: path.basename(carpeta) + '\n\nNo irán a la papelera: no se podrán recuperar. Si quieres guardarlas por si acaso, usa «Archivar».',
+    checkboxLabel: esGrabacion ? 'Borrar también la grabación original' : undefined, checkboxChecked: false });
+  if (r.response !== 0) return { ok: false };
+  try {
+    fs.rmSync(carpeta, { recursive: true, force: true });
+    if (esGrabacion && r.checkboxChecked) fs.rmSync(origen, { force: true });
+    return { ok: true };
+  } catch (e) { return { ok: false, error: 'No se pudo borrar: ' + (e.code === 'EBUSY' || e.code === 'EPERM' ? 'algún archivo está abierto (¿en Cubase?)' : e.message) }; }
 });
 // Nombres de archivo válidos en Windows y Mac
 function limpiarNombre(n) { return String(n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 120); }
@@ -101,12 +137,11 @@ function libre(ruta) { // «nombre.wav», «nombre (2).wav»…
   const { dir, name, ext } = path.parse(ruta);
   for (let i = 2; ; i++) { const r = path.join(dir, `${name} (${i})${ext}`); if (!fs.existsSync(r)) return r; }
 }
-// Renombrar una canción separada: carpeta, pistas, ficha y (si es una grabación de la app) el audio original
+// Renombrar una canción separada: carpeta, pistas (y sus MIDI), ficha y, si es una grabación de la app, el audio original
 ipcMain.handle('renombrar', (_e, carpeta, nuevo) => {
   try {
     nuevo = limpiarNombre(nuevo); if (!nuevo) return { ok: false, error: 'Nombre vacío' };
-    const raiz = path.resolve(carpetaSalida());
-    if (!path.resolve(carpeta).startsWith(raiz + path.sep)) return { ok: false, error: 'Fuera de la carpeta de Separador' };
+    if (!dentroDe(carpeta, carpetaSalida())) return { ok: false, error: 'Fuera de la carpeta de Separador' };
     const ficha = path.join(carpeta, 'separador.json');
     const info = JSON.parse(fs.readFileSync(ficha, 'utf8'));
     const viejo = info.titulo;
@@ -115,8 +150,10 @@ ipcMain.handle('renombrar', (_e, carpeta, nuevo) => {
     for (const p of info.pistas) {
       const n = p.archivo.startsWith(viejo + ' - ') ? nuevo + p.archivo.slice(viejo.length) : p.archivo;
       if (n !== p.archivo) { fs.renameSync(path.join(carpeta, p.archivo), path.join(carpeta, n)); p.archivo = n; }
+      if (p.midi && p.midi.startsWith(viejo + ' - ')) { const m = nuevo + p.midi.slice(viejo.length); try { fs.renameSync(path.join(carpeta, p.midi), path.join(carpeta, m)); p.midi = m; } catch {} }
     }
-    if (info.origen && path.resolve(path.dirname(info.origen)) === path.resolve(path.join(raiz, 'Grabaciones')) && fs.existsSync(info.origen)) {
+    const grab = path.join(carpetaSalida(), 'Grabaciones');
+    if (info.origen && dentroDe(info.origen, grab) && fs.existsSync(info.origen)) {
       const o = libre(path.join(path.dirname(info.origen), nuevo + path.extname(info.origen)));
       fs.renameSync(info.origen, o); info.origen = o;
     }
@@ -124,20 +161,11 @@ ipcMain.handle('renombrar', (_e, carpeta, nuevo) => {
     fs.writeFileSync(ficha, JSON.stringify(info));
     if (path.resolve(destino) !== path.resolve(carpeta)) fs.renameSync(carpeta, destino);
     info.carpeta = destino;
-    info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(destino, p.archivo) }));
+    info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(destino, p.archivo), midi: p.midi ? path.join(destino, p.midi) : undefined }));
     return { ok: true, info };
   } catch (e) { return { ok: false, error: 'No se pudo renombrar: ' + (e.code === 'EBUSY' || e.code === 'EPERM' ? 'algún archivo está abierto en otro programa (¿Cubase?)' : e.message) }; }
 });
 ipcMain.handle('registro', () => shell.openPath(motor.registro()));
-// Borrar una separación: va a la papelera (se puede recuperar), previa confirmación
-ipcMain.handle('borrar', async (_e, carpeta) => {
-  const raiz = path.resolve(carpetaSalida());
-  if (!path.resolve(carpeta).startsWith(raiz + path.sep) || !/ - stems$/.test(carpeta)) return { ok: false, error: 'Solo se borran carpetas de pistas de Separador' };
-  const r = await dialog.showMessageBox(ventana, { type: 'question', buttons: ['Mover a la papelera', 'Cancelar'], defaultId: 1, cancelId: 1,
-    message: '¿Borrar las pistas de esta canción?', detail: carpeta + '\n\nIrán a la papelera: se pueden recuperar.' });
-  if (r.response !== 0) return { ok: false };
-  try { await shell.trashItem(carpeta); return { ok: true }; } catch (e) { return { ok: false, error: String(e.message || e) }; }
-});
 
 // Arrastrar pistas a Cubase (o a cualquier carpeta / DAW)
 // Icono del arrastre: tiene que ser PNG (con SVG, Windows cancela el arrastre sin avisar)

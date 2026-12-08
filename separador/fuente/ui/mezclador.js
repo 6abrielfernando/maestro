@@ -29,7 +29,7 @@
       el.innerHTML = `
         <div class="grupo"><button class="pl" title="Plegar / desplegar">▾</button><h3></h3>
           <button class="prim" data-arr title="Mantén pulsado y suelta en Cubase: entran las pistas que estás escuchando">⇣ Arrastrar a Cubase</button>
-          <button data-carpeta>Carpeta</button><button class="peligro" data-borrar>Borrar</button></div>
+          <button data-carpeta>Carpeta</button><button data-archivar title="Guardarla en el archivo: desaparece de aquí y se puede restaurar">Archivar</button><button class="peligro" data-borrar title="Borrar para siempre">Borrar</button></div>
         <div class="cuerpo">
           <div class="transporte"><button class="tp" data-play title="Reproducir / pausa (espacio)">▶</button><button class="tp" data-stop title="Al principio">■</button>
             <span class="tiempo-m"><b data-t>0:00</b> / <span data-d>0:00</span></span><span class="pista-ayuda">Clic en una onda para saltar · arrastra el nombre de un canal a Cubase</span></div>
@@ -46,10 +46,14 @@
       const plegar = () => { el.classList.toggle('cerrado'); if (el.classList.contains('cerrado')) this.pausa(); else this._dibujar(); };
       el.querySelector('.pl').onclick = plegar; el.querySelector('h3').onclick = plegar;
       el.querySelector('[data-carpeta]').onclick = () => this.api.abrirCarpeta(this.info.carpeta);
-      el.querySelector('[data-borrar]').onclick = async () => { const r = await this.api.borrar(this.info.carpeta); if (r.ok) this.destruir(); else if (r.error) this.api.aviso(r.error); };
+      // Windows no deja mover ni borrar archivos abiertos: se sueltan los audios antes
+      const soltar = () => { this.pausa(); for (const c of this.canales) { c.audio.removeAttribute('src'); c.audio.load(); } };
+      const recargar = () => { for (const c of this.canales) c.audio.src = urlDe(c.archivo); };
+      el.querySelector('[data-borrar]').onclick = async () => { soltar(); const r = await this.api.borrarDef(this.info.carpeta); if (r.ok) this.destruir(); else { recargar(); if (r.error) this.api.aviso(r.error); } };
+      el.querySelector('[data-archivar]').onclick = async () => { soltar(); const r = await this.api.archivar(this.info.carpeta); if (r.ok) { this.destruir(); this.api.cambio?.(); } else { recargar(); if (r.error) this.api.aviso(r.error); } };
       const arr = el.querySelector('[data-arr]'); arr.draggable = true;
       arr.addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(this.canales.filter((c) => this._suena(c)).map((c) => c.archivo)); });
-      arr.onclick = () => this.api.aviso('Mantén pulsado «Arrastrar a Cubase» y suéltalo en el proyecto: entran como pistas nuevas las que estás escuchando. Cada canal también se arrastra por su nombre.');
+      arr.onclick = () => this.api.info('Mantén pulsado «Arrastrar a Cubase» y suéltalo en el proyecto: entran como pistas nuevas las que estás escuchando. Cada canal también se arrastra por su nombre.');
       el.querySelector('[data-play]').onclick = () => (this.sonando ? this.pausa() : this.play());
       el.querySelector('[data-stop]').onclick = () => { this.pausa(); this.ir(0); };
 
@@ -59,6 +63,7 @@
         f.innerHTML = `<div class="tira"><span class="color"></span>
             <button class="abrir" title="Ver sus partes">▸</button>
             <span class="nombre" draggable="true" title="Arrastra a Cubase"></span>
+            <button class="midi" title="Pasar a MIDI">→ MIDI</button>
             <button class="ms m" title="Silenciar">M</button><button class="ms s" title="Solo">S</button>
             <input type="range" min="0" max="1" step="0.01" title="Volumen"></div>
           <div class="onda"><canvas></canvas></div>`;
@@ -67,6 +72,14 @@
         const ab = f.querySelector('.abrir');
         if (c.hijos.length) ab.onclick = () => this.alternarGrupo(c); else ab.style.visibility = 'hidden';
         f.querySelector('.nombre').addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(c.archivo); });
+        f.querySelector('.midi').onclick = () => {
+          if (c.midiEstado === 'procesando') return;
+          if (c.midi) return this.api.info('Arrastra el botón «MIDI» del canal a una pista MIDI de Cubase. Pon el proyecto a ' + (this.info.bpm || 'su') + ' BPM para que las notas caigan en su sitio.');
+          c.midiEstado = 'procesando'; this._pintarMidi(c); this.api.midi(c.archivo);
+        };
+        const bm = f.querySelector('.midi'); bm.draggable = true;
+        bm.addEventListener('dragstart', (e) => { e.preventDefault(); if (c.midi) this.api.arrastrar(c.midi); });
+        this._pintarMidi(c);
         f.querySelector('.m').onclick = () => { c.mute = !c.mute; this._aplicar(); };
         f.querySelector('.s').onclick = () => { c.solo = !c.solo; this._aplicar(); };
         const r = f.querySelector('input'); r.value = c.vol; r.oninput = () => { c.vol = +r.value; this._aplicar(); };
@@ -85,6 +98,22 @@
       new ResizeObserver(() => this._dibujar()).observe(cont);
       this._aplicar();
       return el;
+    }
+
+    _pintarMidi(c) {
+      const b = c.fila.querySelector('.midi');
+      b.classList.toggle('listo', !!c.midi); b.classList.toggle('trabajando', c.midiEstado === 'procesando');
+      b.textContent = c.midiEstado === 'procesando' ? (c.midiTexto || '…') : c.midi ? '♪ MIDI' : '→ MIDI';
+      b.title = c.midi ? `Arrastra a una pista MIDI de Cubase${this.info.bpm ? ` · ${this.info.bpm} BPM` : ''}` : 'Pasar a MIDI (mejor en piano, bajo, guitarra o voz)';
+    }
+
+    midiEvento(e) {
+      const c = this.canales.find((x) => x.archivo === e.archivo); if (!c) return false;
+      if (e.estado === 'procesando') { c.midiEstado = 'procesando'; c.midiTexto = e.texto === 'Detectando tempo' ? 'Tempo…' : 'Notas…'; }
+      if (e.estado === 'hecho') { c.midiEstado = null; c.midi = e.midi; this.info.bpm = e.bpm;
+        this.api.info(`MIDI de ${NOMBRE(c.nombre)} listo: ${e.notas} notas a ${e.bpm} BPM. Arrástralo desde «♪ MIDI» a Cubase (proyecto a ${e.bpm} BPM).`); }
+      if (e.estado === 'error') { c.midiEstado = null; this.api.aviso('No se pudo pasar a MIDI: ' + e.texto); }
+      this._pintarMidi(c); return true;
     }
 
     alternarGrupo(c) {
@@ -208,5 +237,6 @@
     if (m) { e.preventDefault(); m.sonando ? m.pausa() : m.play(); }
   });
 
+  Mezclador.midiEvento = (e) => { for (const m of todos) if (m.midiEvento(e)) return; };
   window.Mezclador = Mezclador;
 })();
