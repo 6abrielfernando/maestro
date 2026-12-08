@@ -1,16 +1,16 @@
 {
- "version": "0.1.1",
- "notas": "Lista de trabajos visible, grabar tomas mientras procesa, plegar/borrar separaciones, aviso si no usa la gráfica.",
+ "version": "0.1.2",
+ "notas": "El motor se precarga al abrir la app, trae su propio ffmpeg y deja diagnóstico en el registro si algo se atasca.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "722c7384e1b220bf6ff6421edce12fc18af85c69a93ae366553015e37b90adca",
-  "main.js": "a54752e87ebda633599d095e69079b992decbd434beadaa2efaced6448f97f69",
-  "motor.js": "877889eb22b351db14faed6d4dc8d2eb3b91cf0f0161fcbe4065e2723a0bcd17",
+  "main.js": "8f4fd9b7fb296900d7526f5dc374e9b44920b4d68cf5e699aae9657d48c296fc",
+  "motor.js": "5bced57cc0951858e1960c06df51c1d9d7da253050095f855afc90b78a1b44be",
   "preload.js": "64e2baf74408b4af648db02a9d30ba6427398255bf669d2a8355966e9a50c251",
   "actualizador.js": "ab43af472f722a840567cb369b17898576098f3e3f65ca6f32f4c338f182d56a",
-  "package.json": "d191c2062e8345158c1bb52f9b0ada5d295daea71782348023a875d3b9e6cb81",
-  "motor/motor.py": "0c422aac879b6a7da608fb25086af844501fef0c9aaf2bf34f4d9b5c458d26db",
-  "ui/index.html": "2af75da62a29613c2d8d6c4a5f84203c28fafff0272bc4eeedc8e7597fcbba95"
+  "package.json": "3593f8b298abebc1c93d0e63a39bb8f9f6bce0a98656a816a1fc0a10b3a43673",
+  "motor/motor.py": "a6d75a4cc46d43a231ad0800ec4726a8db6b11058fbd64fab7c210cf29376512",
+  "ui/index.html": "2b16aaca196642267652fe416c0a096967b1db28fef190083098ef529e5ed516"
  }
 }
