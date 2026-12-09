@@ -1,17 +1,17 @@
 {
- "version": "0.1.6",
- "notas": "Botón Limpiar en cada canal: quita reverb, eco y ruido, y compara con la original.",
+ "version": "0.1.7",
+ "notas": "Papelera en cada canal y grupo; las pistas casi vacías se marcan.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "722c7384e1b220bf6ff6421edce12fc18af85c69a93ae366553015e37b90adca",
-  "main.js": "cfee6425680a5281a3fced705c9927d20f7e758092ab768c25940cf539ba5f75",
+  "main.js": "d315c2d8320d3efa2805a04f017578a94943da210d6d85075e7a9102308aa083",
   "motor.js": "01fed4a2bab0904ee6d6cac811722ed4a39e1e48c917db470a9ca95fb9a78918",
-  "preload.js": "d157b0cf12105ecbfbdb8aac51297e0dbb17e2361d4237b8bdfac00821fca89f",
+  "preload.js": "c8bac2d5e1191b45aacc94147658acef90276f5d14643c5cee06c8779314b54c",
   "actualizador.js": "ab43af472f722a840567cb369b17898576098f3e3f65ca6f32f4c338f182d56a",
-  "package.json": "d3e0876722d0f60654d56dc0f5dfbc7cf3fdba016f8af873f20d366ec51b420c",
+  "package.json": "4f554c375f4bedcaa86951950c518065872f3888f9967ed1852cef14f8f3ab0f",
   "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
-  "ui/index.html": "98806efd7cb7fc0bba253ce1e965f484ad9decddf3b10ecbc9d2dbf25ed95403",
-  "ui/mezclador.js": "98afb4c2dabcbf1885236875f6c10767e0f0a6b0e6eb3055ceaf760f3ef1eff0"
+  "ui/index.html": "d57386f9dd92d880c003cf15c7c20bb96c4e58bc3c4919fb233b3966a883a18c",
+  "ui/mezclador.js": "131d25e05958b1918af155ccd9249968e69a4bac7eaf5a6ac7c293d9a3bf8dac"
  }
 }
