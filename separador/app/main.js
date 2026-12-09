@@ -175,6 +175,24 @@ ipcMain.handle('ponerBpm', (_e, carpeta, bpm) => {
     info.bpm = Math.round(bpm * 10) / 10; fs.writeFileSync(ficha, JSON.stringify(info)); return { ok: true, bpm: info.bpm };
   } catch (e) { return { ok: false, error: e.message }; }
 });
+// Borrar canales sueltos (o un grupo): sus audios, versión limpia y MIDI, del disco y de la ficha
+ipcMain.handle('borrarPistas', async (_e, carpeta, archivos, nombres) => {
+  if (!dentroDe(carpeta, carpetaSalida())) return { ok: false, error: 'Fuera de la carpeta de Separador' };
+  const r = await dialog.showMessageBox(ventana, { type: 'warning', buttons: ['Borrar', 'Cancelar'], defaultId: 1, cancelId: 1,
+    message: nombres.length === 1 ? `¿Borrar el canal «${nombres[0]}»?` : `¿Borrar estos ${nombres.length} canales?`,
+    detail: (nombres.length > 1 ? nombres.join(', ') + '\n\n' : '') + 'Se borran del disco para siempre (también su versión limpia y su MIDI).' });
+  if (r.response !== 0) return { ok: false };
+  try {
+    const ficha = path.join(carpeta, 'separador.json'), info = JSON.parse(fs.readFileSync(ficha, 'utf8'));
+    const quitar = new Set(archivos.map((a) => path.basename(a)));
+    for (const p of info.pistas.filter((p) => quitar.has(p.archivo))) {
+      for (const f of [p.archivo, p.limpia, p.midi]) if (f) fs.rmSync(path.join(carpeta, f), { force: true });
+    }
+    info.pistas = info.pistas.filter((p) => !quitar.has(p.archivo));
+    fs.writeFileSync(ficha, JSON.stringify(info));
+    return { ok: true, quedan: info.pistas.length };
+  } catch (e) { return { ok: false, error: 'No se pudo borrar: ' + (e.code === 'EBUSY' || e.code === 'EPERM' ? 'algún archivo está abierto (¿en Cubase?)' : e.message) }; }
+});
 ipcMain.handle('registro', () => shell.openPath(motor.registro()));
 
 // Arrastrar pistas a Cubase (o a cualquier carpeta / DAW)

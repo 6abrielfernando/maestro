@@ -80,7 +80,8 @@
             <button class="limpiar" title="Quitar reverb, eco y ruido">✧ Limpiar</button>
             <button class="midi" title="Pasar a MIDI">→ MIDI</button>
             <button class="ms m" title="Silenciar">M</button><button class="ms s" title="Solo">S</button>
-            <input type="range" min="0" max="1" step="0.01" title="Volumen"></div>
+            <input type="range" min="0" max="1" step="0.01" title="Volumen">
+            <button class="tirar" title="Borrar este canal">🗑</button></div>
           <div class="onda"><canvas></canvas></div>`;
         f.querySelector('.color').style.background = c.color;
         f.querySelector('.nombre').textContent = NOMBRE(c.nombre);
@@ -102,6 +103,9 @@
         const bm = f.querySelector('.midi'); bm.draggable = true;
         bm.addEventListener('dragstart', (e) => { e.preventDefault(); if (c.midi) this.api.arrastrar(c.midi); });
         this._pintarMidi(c); this._pintarLimpia(c);
+        f.querySelector('.tirar').title = c.hijos.length ? 'Borrar el grupo entero (con sus partes)' : 'Borrar este canal';
+        f.querySelector('.tirar').onclick = () => this.borrarCanal(c);
+        if (Math.max(0, ...(c.picos || [0])) < 0.02) f.classList.add('vacio-c');  // casi en silencio
         f.querySelector('.m').onclick = () => { c.mute = !c.mute; this._aplicar(); };
         f.querySelector('.s').onclick = () => { c.solo = !c.solo; this._aplicar(); };
         const r = f.querySelector('input'); r.value = c.vol; r.oninput = () => { c.vol = +r.value; this._aplicar(); };
@@ -132,6 +136,20 @@
       if (r.ok) { this.info.bpm = r.bpm; this._pintarBpm(); for (const c of this.canales) this._pintarMidi(c); }
     }
     bpmEvento(e) { if (e.carpeta !== this.info.carpeta) return; if (e.bpm) { this.info.bpm = e.bpm; this._pintarBpm(); } }
+
+    async borrarCanal(c) {
+      const grupo = [c, ...c.hijos];
+      // Windows no deja borrar archivos abiertos: se sueltan antes
+      const sonaba = this.sonando; this.pausa();
+      for (const x of grupo) { x.audio.removeAttribute('src'); x.audio.load(); }
+      const r = await this.api.borrarPistas(this.info.carpeta, grupo.map((x) => x.archivo), grupo.map((x) => NOMBRE(x.nombre)));
+      if (!r.ok) { for (const x of grupo) x.audio.src = urlDe(this._fuente(x)); if (r.error) this.api.aviso(r.error); return; }
+      for (const x of grupo) { x.fila.remove(); this.canales.splice(this.canales.indexOf(x), 1); }
+      for (const x of this.canales) x.hijos = x.hijos.filter((h) => !grupo.includes(h));
+      if (!this.canales.length) return this.destruir();
+      this.el.querySelector('.meta').textContent = `  ·  ${reloj(this.dur)}  ·  ${this.canales.length} pistas`;
+      this._aplicar(); this._dibujar(); if (sonaba) this.play();
+    }
 
     _fuente(c) { return c.usarLimpia && c.limpia ? c.limpia : c.archivo; }
     _cambiarFuente(c, inicial) {
@@ -190,6 +208,7 @@
         const visible = !c.padre || this.abiertos.has(c.padre);
         c.fila.classList.toggle('oculto', !visible);
         c.fila.querySelector('.abrir').classList.toggle('on', this.abiertos.has(c.nombre));
+        c.fila.querySelector('.abrir').style.visibility = c.hijos.length ? '' : 'hidden';
         c.fila.querySelector('.m').classList.toggle('on', c.mute);
         c.fila.querySelector('.s').classList.toggle('on', c.solo);
         const suena = this._suena(c);
@@ -225,7 +244,7 @@
       const fila = this.canales.find((c) => !c.fila.classList.contains('oculto'))?.fila; if (!fila) return;
       const onda = fila.querySelector('.onda'), cont = this.cabezal.parentElement;
       const x = onda.offsetLeft + (this.dur ? (this.tiempo() / this.dur) : 0) * onda.clientWidth;
-      this.cabezal.style.left = x + 'px'; this.cabezal.style.height = cont.scrollHeight + 'px';
+      this.cabezal.style.left = x + 'px'; this.cabezal.style.height = cont.offsetHeight + 'px';
       this.el.querySelector('[data-t]').textContent = reloj(this.tiempo());
     }
 

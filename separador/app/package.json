@@ -1,7 +1,7 @@
 {
   "name": "separador",
   "productName": "Separador",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Separador — divide canciones en pistas (stems) con los mejores modelos abiertos, en tu ordenador",
   "main": "arranque.js",
   "author": "Gabriel Fernando Álvarez",
