@@ -1,6 +1,6 @@
 {
- "version": "1.7.11",
- "notas": "Consola: avisa por qué no se puede emparejar un ordenador (IP mal escrita o conexión segura) y deja quitar direcciones de la lista.",
+ "version": "1.7.12",
+ "notas": "Consola: escanear el QR de otro ordenador funciona también desde Tailscale (abre su Consola por la wifi).",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -14,7 +14,7 @@
   "consola/tailscale.js": "ad96ff2bbdb35686f7ce344f8f25e59ac223ca91284a2baa6198cbe10530bf73",
   "consola/teclas.js": "f5a72eda7517052f061e35404dec48a79eb93db30c9d311c88abd0b7d2092dee",
   "main.js": "76e40db9d86b0ade6d03533816a617497ab0e8f76879493798eb1fc868d30da8",
-  "package.json": "64af381277a6d776d7881c0734002118ffb14ea2313560cfd4fc2980f068fbc6",
+  "package.json": "cd7b638f733d928313af3cb22229973fa6a77f3491aa1f4456ffb49f4189b16f",
   "preload.js": "2c18494db36f9dc3eb3a9c4c996c846982a5669b0bd67b1d172b359cbf52fb58",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
@@ -22,7 +22,7 @@
   "ui/ajustes.html": "cfdb5acc525eda5a2a8e2e4d19e5c7e03a841dbda6b3b72ea219c266d3e1af4b",
   "ui/consola-conectar.html": "25aef5b1b249c189e2218053d8c24f75ca6aba8b560fad105a3ec21c5556891a",
   "ui/consola-jsqr.js": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859",
-  "ui/consola.html": "7532f665d65e879d9691d49dce7b796a2090ac06668a66313a235a1b39bce1e8",
+  "ui/consola.html": "4e3f160f53bc7975070e9ba83f00d7dfc1449c8f2bf20d6061bb9039e3d752bc",
   "ui/consola.webmanifest": "d89f06fdbf461ac6776313c0db1d28bf80915ba2a716299637cec8b8cb23751f",
   "ui/escucha.html": "ccf32b1df79e8ca51d857966bcb3f39278447fe15569b9ad748afd64640e9923",
   "ui/icono-consola-180.png": "12fdc63bbd72a858b995896a94e29d72f625ec784c09e4f6f80b74359a0363ed",
