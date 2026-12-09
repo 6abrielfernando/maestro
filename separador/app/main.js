@@ -87,7 +87,8 @@ function leerSeparaciones(raiz) {
       try {
         const info = JSON.parse(fs.readFileSync(ficha, 'utf8'));
         info.carpeta = carpeta; info.mtime = fs.statSync(ficha).mtimeMs;
-        info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(carpeta, p.archivo), midi: p.midi ? path.join(carpeta, p.midi) : undefined }))
+        info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(carpeta, p.archivo), midi: p.midi ? path.join(carpeta, p.midi) : undefined,
+          limpia: p.limpia && fs.existsSync(path.join(carpeta, p.limpia)) ? path.join(carpeta, p.limpia) : undefined }))
           .filter((p) => fs.existsSync(p.archivo));
         if (info.pistas.length) res.push(info);
       } catch { /* carpeta sin ficha (versión anterior) */ }
@@ -150,6 +151,7 @@ ipcMain.handle('renombrar', (_e, carpeta, nuevo) => {
     for (const p of info.pistas) {
       const n = p.archivo.startsWith(viejo + ' - ') ? nuevo + p.archivo.slice(viejo.length) : p.archivo;
       if (n !== p.archivo) { fs.renameSync(path.join(carpeta, p.archivo), path.join(carpeta, n)); p.archivo = n; }
+      if (p.limpia && p.limpia.startsWith(viejo + ' - ')) { const m = nuevo + p.limpia.slice(viejo.length); try { fs.renameSync(path.join(carpeta, p.limpia), path.join(carpeta, m)); p.limpia = m; } catch {} }
       if (p.midi && p.midi.startsWith(viejo + ' - ')) { const m = nuevo + p.midi.slice(viejo.length); try { fs.renameSync(path.join(carpeta, p.midi), path.join(carpeta, m)); p.midi = m; } catch {} }
     }
     const grab = path.join(carpetaSalida(), 'Grabaciones');
@@ -161,7 +163,7 @@ ipcMain.handle('renombrar', (_e, carpeta, nuevo) => {
     fs.writeFileSync(ficha, JSON.stringify(info));
     if (path.resolve(destino) !== path.resolve(carpeta)) fs.renameSync(carpeta, destino);
     info.carpeta = destino;
-    info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(destino, p.archivo), midi: p.midi ? path.join(destino, p.midi) : undefined }));
+    info.pistas = info.pistas.map((p) => ({ ...p, archivo: path.join(destino, p.archivo), midi: p.midi ? path.join(destino, p.midi) : undefined, limpia: p.limpia ? path.join(destino, p.limpia) : undefined }));
     return { ok: true, info };
   } catch (e) { return { ok: false, error: 'No se pudo renombrar: ' + (e.code === 'EBUSY' || e.code === 'EPERM' ? 'algún archivo está abierto en otro programa (¿Cubase?)' : e.message) }; }
 });

@@ -41,7 +41,7 @@
       const ren = document.createElement('button'); ren.className = 'ren'; ren.title = 'Renombrar'; ren.textContent = '✎';
       el.querySelector('h3').after(ren);
       const bpm = document.createElement('span'); bpm.className = 'bpm'; ren.after(bpm); this.bpmEl = bpm;
-      bpm.innerHTML = `<b></b><button data-x="0.5" title="Mitad">÷2</button><button data-x="2" title="Doble">×2</button>`;
+      bpm.innerHTML = `<b></b><button data-x="0.5" title="Mitad">/2</button><button data-x="2" title="Doble">×2</button>`;
       bpm.querySelector('b').title = 'Tempo detectado. Clic para escribirlo a mano';
       bpm.querySelector('b').onclick = () => { // Electron no tiene prompt(): se edita en el sitio
         const b = bpm.querySelector('b'), inp = document.createElement('input');
@@ -62,11 +62,11 @@
       el.querySelector('[data-carpeta]').onclick = () => this.api.abrirCarpeta(this.info.carpeta);
       // Windows no deja mover ni borrar archivos abiertos: se sueltan los audios antes
       const soltar = () => { this.pausa(); for (const c of this.canales) { c.audio.removeAttribute('src'); c.audio.load(); } };
-      const recargar = () => { for (const c of this.canales) c.audio.src = urlDe(c.archivo); };
+      const recargar = () => { for (const c of this.canales) c.audio.src = urlDe(this._fuente(c)); };
       el.querySelector('[data-borrar]').onclick = async () => { soltar(); const r = await this.api.borrarDef(this.info.carpeta); if (r.ok) this.destruir(); else { recargar(); if (r.error) this.api.aviso(r.error); } };
       el.querySelector('[data-archivar]').onclick = async () => { soltar(); const r = await this.api.archivar(this.info.carpeta); if (r.ok) { this.destruir(); this.api.cambio?.(); } else { recargar(); if (r.error) this.api.aviso(r.error); } };
       const arr = el.querySelector('[data-arr]'); arr.draggable = true;
-      arr.addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(this.canales.map((c) => c.archivo)); });
+      arr.addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(this.canales.map((c) => this._fuente(c))); });
       arr.onclick = () => this.api.info('Mantén pulsado «Arrastrar a Cubase» y suéltalo en el proyecto: entran todas las pistas, también las partes de la voz y de la batería. Cada canal suelto se arrastra por su nombre.');
       el.querySelector('[data-play]').onclick = () => (this.sonando ? this.pausa() : this.play());
       el.querySelector('[data-stop]').onclick = () => { this.pausa(); this.ir(0); };
@@ -77,6 +77,7 @@
         f.innerHTML = `<div class="tira"><span class="color"></span>
             <button class="abrir" title="Ver sus partes">▸</button>
             <span class="nombre" draggable="true" title="Arrastra a Cubase"></span>
+            <button class="limpiar" title="Quitar reverb, eco y ruido">✧ Limpiar</button>
             <button class="midi" title="Pasar a MIDI">→ MIDI</button>
             <button class="ms m" title="Silenciar">M</button><button class="ms s" title="Solo">S</button>
             <input type="range" min="0" max="1" step="0.01" title="Volumen"></div>
@@ -85,15 +86,22 @@
         f.querySelector('.nombre').textContent = NOMBRE(c.nombre);
         const ab = f.querySelector('.abrir');
         if (c.hijos.length) ab.onclick = () => this.alternarGrupo(c); else ab.style.visibility = 'hidden';
-        f.querySelector('.nombre').addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(c.archivo); });
+        f.querySelector('.nombre').addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(this._fuente(c)); });
         f.querySelector('.midi').onclick = () => {
           if (c.midiEstado === 'procesando') return;
           if (c.midi) return this.api.info('Arrastra el botón «MIDI» del canal a una pista MIDI de Cubase. Pon el proyecto a ' + (this.info.bpm || 'su') + ' BPM para que las notas caigan en su sitio.');
           c.midiEstado = 'procesando'; this._pintarMidi(c); this.api.midi(c.archivo);
         };
+        // Limpiar: la primera vez la genera; después alterna entre la versión limpia y la original
+        f.querySelector('.limpiar').onclick = () => {
+          if (c.limpEstado === 'procesando') return;
+          if (c.limpia) { c.usarLimpia = !c.usarLimpia; this._cambiarFuente(c); return; }
+          c.limpEstado = 'procesando'; this._pintarLimpia(c); this.api.limpiar(c.archivo);
+        };
+        c.usarLimpia = !!c.limpia;
         const bm = f.querySelector('.midi'); bm.draggable = true;
         bm.addEventListener('dragstart', (e) => { e.preventDefault(); if (c.midi) this.api.arrastrar(c.midi); });
-        this._pintarMidi(c);
+        this._pintarMidi(c); this._pintarLimpia(c);
         f.querySelector('.m').onclick = () => { c.mute = !c.mute; this._aplicar(); };
         f.querySelector('.s').onclick = () => { c.solo = !c.solo; this._aplicar(); };
         const r = f.querySelector('input'); r.value = c.vol; r.oninput = () => { c.vol = +r.value; this._aplicar(); };
@@ -103,7 +111,7 @@
           ir(e); onda.setPointerCapture(e.pointerId);
           onda.onpointermove = (ev) => { if (ev.buttons) ir(ev); };
         });
-        c.audio = new Audio(); c.audio.preload = 'auto'; c.audio.src = urlDe(c.archivo);
+        c.audio = new Audio(); c.audio.preload = 'auto'; c.audio.src = urlDe(this._fuente(c));
         c.audio.addEventListener('loadedmetadata', () => { if (!this.dur && c.audio.duration) { this.dur = c.audio.duration; el.querySelector('[data-d]').textContent = reloj(this.dur); } });
         c.audio.addEventListener('ended', () => { if (c === this._maestro()) { this.pausa(); this.ir(0); } });
         cont.appendChild(f);
@@ -124,6 +132,29 @@
       if (r.ok) { this.info.bpm = r.bpm; this._pintarBpm(); for (const c of this.canales) this._pintarMidi(c); }
     }
     bpmEvento(e) { if (e.carpeta !== this.info.carpeta) return; if (e.bpm) { this.info.bpm = e.bpm; this._pintarBpm(); } }
+
+    _fuente(c) { return c.usarLimpia && c.limpia ? c.limpia : c.archivo; }
+    _cambiarFuente(c, inicial) {
+      const t = this.tiempo(), sonaba = this.sonando;
+      c.audio.src = urlDe(this._fuente(c));
+      if (!inicial) { c.audio.currentTime = t; if (sonaba) c.audio.play().catch(() => {}); }
+      this._pintarLimpia(c); this._dibujar();
+    }
+    _pintarLimpia(c) {
+      const b = c.fila.querySelector('.limpiar');
+      b.classList.toggle('trabajando', c.limpEstado === 'procesando');
+      b.classList.toggle('on', !!(c.limpia && c.usarLimpia));
+      b.textContent = c.limpEstado === 'procesando' ? (c.limpTexto || '…') : !c.limpia ? '✧ Limpiar' : c.usarLimpia ? '✧ Limpia' : 'Original';
+      b.title = !c.limpia ? 'Quitar reverb, eco y ruido' : 'Clic para comparar la versión limpia con la original. Al arrastrar se lleva la que suena.';
+    }
+    limpiarEvento(e) {
+      const c = this.canales.find((x) => x.archivo === e.archivo); if (!c) return false;
+      if (e.estado === 'procesando') { c.limpEstado = 'procesando'; c.limpTexto = e.texto === 'Quitando ruido' ? 'Ruido…' : 'Reverb…'; }
+      if (e.estado === 'hecho') { c.limpEstado = null; c.limpia = e.limpia; c.picos_limpia = e.picos; c.usarLimpia = true; this._cambiarFuente(c);
+        this.api.info(`${NOMBRE(c.nombre)} limpia. Pulsa «✧ Limpia» para compararla con la original.`); }
+      if (e.estado === 'error') { c.limpEstado = null; this.api.aviso('No se pudo limpiar: ' + e.texto); }
+      this._pintarLimpia(c); return true;
+    }
 
     _pintarMidi(c) {
       const b = c.fila.querySelector('.midi');
@@ -175,7 +206,7 @@
         if (!w || !h) continue;
         cv.width = w * dpr; cv.height = h * dpr;
         const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
-        const p = c.picos || [], n = p.length, mid = h / 2;
+        const p = (c.usarLimpia && c.picos_limpia) || c.picos || [], n = p.length, mid = h / 2;
         g.fillStyle = c.color; g.globalAlpha = 0.9;
         for (let x = 0; x < w; x++) {
           const a = Math.floor((x / w) * n), b = Math.max(a + 1, Math.floor(((x + 1) / w) * n));
@@ -242,7 +273,7 @@
         // Windows no deja renombrar archivos abiertos: se sueltan los audios antes
         this.pausa(); for (const c of this.canales) { c.audio.removeAttribute('src'); c.audio.load(); }
         const r = await this.api.renombrar(this.info.carpeta, nuevo);
-        if (!r.ok) { this.api.aviso(r.error); for (const c of this.canales) c.audio.src = urlDe(c.archivo); inp.replaceWith(tit); return; }
+        if (!r.ok) { this.api.aviso(r.error); for (const c of this.canales) c.audio.src = urlDe(this._fuente(c)); inp.replaceWith(tit); return; }
         const abierto = !this.el.classList.contains('cerrado');
         const otro = new Mezclador(r.info, this.api);
         if (!abierto) otro.el.classList.add('cerrado');
@@ -262,6 +293,7 @@
     if (m) { e.preventDefault(); m.sonando ? m.pausa() : m.play(); }
   });
 
+  Mezclador.limpiarEvento = (e) => { for (const m of todos) if (m.limpiarEvento(e)) return; };
   Mezclador.bpmEvento = (e) => { for (const m of todos) m.bpmEvento(e); };
   Mezclador.midiEvento = (e) => { for (const m of todos) if (m.midiEvento(e)) return; };
   window.Mezclador = Mezclador;
