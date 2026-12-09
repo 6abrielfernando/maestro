@@ -28,7 +28,7 @@
       const el = document.createElement('div'); el.className = 'bloque mezcla';
       el.innerHTML = `
         <div class="grupo"><button class="pl" title="Plegar / desplegar">▾</button><h3></h3>
-          <button class="prim" data-arr title="Mantén pulsado y suelta en Cubase: entran las pistas que estás escuchando">⇣ Arrastrar a Cubase</button>
+          <button class="prim" data-arr title="Mantén pulsado y suelta en Cubase: entran todas las pistas, con las partes de voz y batería">⇣ Arrastrar a Cubase</button>
           <button data-carpeta>Carpeta</button><button data-archivar title="Guardarla en el archivo: desaparece de aquí y se puede restaurar">Archivar</button><button class="peligro" data-borrar title="Borrar para siempre">Borrar</button></div>
         <div class="cuerpo">
           <div class="transporte"><button class="tp" data-play title="Reproducir / pausa (espacio)">▶</button><button class="tp" data-stop title="Al principio">■</button>
@@ -40,6 +40,20 @@
       el.querySelector('.meta').textContent = `  ·  ${reloj(this.dur)}  ·  ${this.canales.length} pistas`;
       const ren = document.createElement('button'); ren.className = 'ren'; ren.title = 'Renombrar'; ren.textContent = '✎';
       el.querySelector('h3').after(ren);
+      const bpm = document.createElement('span'); bpm.className = 'bpm'; ren.after(bpm); this.bpmEl = bpm;
+      bpm.innerHTML = `<b></b><button data-x="0.5" title="Mitad">÷2</button><button data-x="2" title="Doble">×2</button>`;
+      bpm.querySelector('b').title = 'Tempo detectado. Clic para escribirlo a mano';
+      bpm.querySelector('b').onclick = () => { // Electron no tiene prompt(): se edita en el sitio
+        const b = bpm.querySelector('b'), inp = document.createElement('input');
+        inp.className = 'bpm-in'; inp.value = this.info.bpm || ''; b.replaceWith(inp); inp.focus(); inp.select();
+        let hecho = false;
+        const fin = (ok) => { if (hecho) return; hecho = true; const n = parseFloat(inp.value.replace(',', '.')); inp.replaceWith(b); if (ok && n > 20 && n < 400) this.ponerBpm(n); };
+        inp.onkeydown = (e) => { if (e.key === 'Enter') fin(true); if (e.key === 'Escape') fin(false); };
+        inp.onblur = () => fin(true);
+      };
+      for (const b of bpm.querySelectorAll('button')) b.onclick = () => this.info.bpm && this.ponerBpm(this.info.bpm * +b.dataset.x);
+      this._pintarBpm();
+      if (!this.info.bpm) this.api.pedirBpm?.(this.info.carpeta);
       ren.onclick = (e) => { e.stopPropagation(); this.renombrar(); };
       el.querySelector('.tit').ondblclick = (e) => { e.stopPropagation(); this.renombrar(); };
       el.querySelector('[data-d]').textContent = reloj(this.dur);
@@ -52,8 +66,8 @@
       el.querySelector('[data-borrar]').onclick = async () => { soltar(); const r = await this.api.borrarDef(this.info.carpeta); if (r.ok) this.destruir(); else { recargar(); if (r.error) this.api.aviso(r.error); } };
       el.querySelector('[data-archivar]').onclick = async () => { soltar(); const r = await this.api.archivar(this.info.carpeta); if (r.ok) { this.destruir(); this.api.cambio?.(); } else { recargar(); if (r.error) this.api.aviso(r.error); } };
       const arr = el.querySelector('[data-arr]'); arr.draggable = true;
-      arr.addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(this.canales.filter((c) => this._suena(c)).map((c) => c.archivo)); });
-      arr.onclick = () => this.api.info('Mantén pulsado «Arrastrar a Cubase» y suéltalo en el proyecto: entran como pistas nuevas las que estás escuchando. Cada canal también se arrastra por su nombre.');
+      arr.addEventListener('dragstart', (e) => { e.preventDefault(); this.api.arrastrar(this.canales.map((c) => c.archivo)); });
+      arr.onclick = () => this.api.info('Mantén pulsado «Arrastrar a Cubase» y suéltalo en el proyecto: entran todas las pistas, también las partes de la voz y de la batería. Cada canal suelto se arrastra por su nombre.');
       el.querySelector('[data-play]').onclick = () => (this.sonando ? this.pausa() : this.play());
       el.querySelector('[data-stop]').onclick = () => { this.pausa(); this.ir(0); };
 
@@ -100,6 +114,17 @@
       return el;
     }
 
+    _pintarBpm() {
+      if (!this.bpmEl) return;
+      this.bpmEl.querySelector('b').textContent = this.info.bpm ? `♩ ${this.info.bpm} BPM` : '♩ … BPM';
+      this.bpmEl.classList.toggle('sin', !this.info.bpm);
+    }
+    async ponerBpm(n) {
+      const r = await this.api.ponerBpm(this.info.carpeta, n);
+      if (r.ok) { this.info.bpm = r.bpm; this._pintarBpm(); for (const c of this.canales) this._pintarMidi(c); }
+    }
+    bpmEvento(e) { if (e.carpeta !== this.info.carpeta) return; if (e.bpm) { this.info.bpm = e.bpm; this._pintarBpm(); } }
+
     _pintarMidi(c) {
       const b = c.fila.querySelector('.midi');
       b.classList.toggle('listo', !!c.midi); b.classList.toggle('trabajando', c.midiEstado === 'procesando');
@@ -110,7 +135,7 @@
     midiEvento(e) {
       const c = this.canales.find((x) => x.archivo === e.archivo); if (!c) return false;
       if (e.estado === 'procesando') { c.midiEstado = 'procesando'; c.midiTexto = e.texto === 'Detectando tempo' ? 'Tempo…' : 'Notas…'; }
-      if (e.estado === 'hecho') { c.midiEstado = null; c.midi = e.midi; this.info.bpm = e.bpm;
+      if (e.estado === 'hecho') { c.midiEstado = null; c.midi = e.midi; this.info.bpm = e.bpm; this._pintarBpm();
         this.api.info(`MIDI de ${NOMBRE(c.nombre)} listo: ${e.notas} notas a ${e.bpm} BPM. Arrástralo desde «♪ MIDI» a Cubase (proyecto a ${e.bpm} BPM).`); }
       if (e.estado === 'error') { c.midiEstado = null; this.api.aviso('No se pudo pasar a MIDI: ' + e.texto); }
       this._pintarMidi(c); return true;
@@ -237,6 +262,7 @@
     if (m) { e.preventDefault(); m.sonando ? m.pausa() : m.play(); }
   });
 
+  Mezclador.bpmEvento = (e) => { for (const m of todos) m.bpmEvento(e); };
   Mezclador.midiEvento = (e) => { for (const m of todos) if (m.midiEvento(e)) return; };
   window.Mezclador = Mezclador;
 })();

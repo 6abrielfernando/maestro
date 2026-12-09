@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('sep', {
   archivar: (c) => ipcRenderer.invoke('archivar', c),
   restaurar: (c) => ipcRenderer.invoke('restaurar', c),
   borrarDef: (c) => ipcRenderer.invoke('borrarDef', c),
+  ponerBpm: (c, b) => ipcRenderer.invoke('ponerBpm', c, b),
   registro: () => ipcRenderer.invoke('registro'),
   arrastrar: (archivos) => ipcRenderer.send('arrastrar', archivos),
   rutaDe: (archivo) => webUtils.getPathForFile(archivo),

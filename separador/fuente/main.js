@@ -165,6 +165,14 @@ ipcMain.handle('renombrar', (_e, carpeta, nuevo) => {
     return { ok: true, info };
   } catch (e) { return { ok: false, error: 'No se pudo renombrar: ' + (e.code === 'EBUSY' || e.code === 'EPERM' ? 'algún archivo está abierto en otro programa (¿Cubase?)' : e.message) }; }
 });
+// Corregir el tempo a mano (×2, ÷2 o un valor)
+ipcMain.handle('ponerBpm', (_e, carpeta, bpm) => {
+  try {
+    if (!dentroDe(carpeta, carpetaSalida())) return { ok: false };
+    const ficha = path.join(carpeta, 'separador.json'), info = JSON.parse(fs.readFileSync(ficha, 'utf8'));
+    info.bpm = Math.round(bpm * 10) / 10; fs.writeFileSync(ficha, JSON.stringify(info)); return { ok: true, bpm: info.bpm };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
 ipcMain.handle('registro', () => shell.openPath(motor.registro()));
 
 // Arrastrar pistas a Cubase (o a cualquier carpeta / DAW)

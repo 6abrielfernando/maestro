@@ -1,17 +1,17 @@
 {
- "version": "0.1.4",
- "notas": "Pasar pistas a MIDI con un clic, archivar o borrar definitivamente separaciones.",
+ "version": "0.1.5",
+ "notas": "Arrastrar a Cubase lleva también las partes de voz y batería; tempo (BPM) detectado y editable en cada canción.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "722c7384e1b220bf6ff6421edce12fc18af85c69a93ae366553015e37b90adca",
-  "main.js": "7134a678e0d9272bd8ed05bfad38b7f42333fa86d5ef47e835d45b810fbb5bf8",
+  "main.js": "cfd0e8b890cd015adb1dc0e45e0c89166c7b648f3fe21bd90aab6ed0e084582a",
   "motor.js": "01fed4a2bab0904ee6d6cac811722ed4a39e1e48c917db470a9ca95fb9a78918",
-  "preload.js": "d7fa7372a145fe7b2de80fe709f8cc6582d58b54bd7b2060331a341a9f3fd332",
+  "preload.js": "d157b0cf12105ecbfbdb8aac51297e0dbb17e2361d4237b8bdfac00821fca89f",
   "actualizador.js": "ab43af472f722a840567cb369b17898576098f3e3f65ca6f32f4c338f182d56a",
-  "package.json": "c4b59549c868282d8bd2778dd758009a2b160fd73925cd9ecc995f3f8f77fcb4",
-  "motor/motor.py": "74e2aaebfd53d0e5c91c9bb6459a3533afb1457ac55138eb1b5c550e7841cbf4",
-  "ui/index.html": "a69b0f01d6a8d905af40066612aea5ad8c15cd09bda459a656bcba4768465e56",
-  "ui/mezclador.js": "fe4d453e04a518c78e6edd8accaad51e6024752a41307417f37f14a3d7d9ecf1"
+  "package.json": "a6066ebf183335cfc05730079d782772d4cb356c023940555447d7a2d4dd160e",
+  "motor/motor.py": "d8cae411b2ff444dafd5c5c7a533cb08723e129c299ff8ae2f330f5d802c6f49",
+  "ui/index.html": "be233ccab46515804ef981da12c191fcfb61d414861a8a11623380657f839dc2",
+  "ui/mezclador.js": "057cb955dc315f79e265f5a2817f8cee02ef3ee58e1898490c2eaf464dd0befd"
  }
 }

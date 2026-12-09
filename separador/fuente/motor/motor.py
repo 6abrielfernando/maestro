@@ -151,15 +151,37 @@ class Separador:
                 shutil.copyfile(pistas[nombre], d)
                 picos, dur = calcular_picos(d)
                 finales.append({'nombre': nombre, 'archivo': os.path.basename(d), 'picos': picos})
-            info = {'version': 1, 'titulo': base, 'origen': archivo, 'duracion': dur, 'segundos': round(time.time() - t0, 1),
+            decir(evento='progreso', fase='modelo', texto='Detectando el tempo')
+            try: bpm = detectar_bpm(archivo)
+            except Exception as e: bpm = None; print('tempo:', e, file=sys.stderr)
+            info = {'version': 1, 'titulo': base, 'bpm': bpm, 'origen': archivo, 'duracion': dur, 'segundos': round(time.time() - t0, 1),
                     'fecha': time.strftime('%Y-%m-%d %H:%M'), 'pistas': finales}
             # Ficha de la separación: la app la usa para volver a mostrarla al abrirse
             with open(os.path.join(destino, 'separador.json'), 'w', encoding='utf-8') as f: json.dump(info, f, ensure_ascii=False)
             for p in finales: p['archivo'] = os.path.join(destino, p['archivo'])
-            decir(evento='hecho', origen=archivo, carpeta=destino, pistas=finales, duracion=dur, segundos=info['segundos'])
+            decir(evento='hecho', origen=archivo, carpeta=destino, pistas=finales, duracion=dur, bpm=bpm, segundos=info['segundos'])
         finally:
             faulthandler.cancel_dump_traceback_later()
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+def detectar_bpm(audio):
+    """Tempo de una canción (BPM), entre 70 y 180."""
+    import numpy as np, librosa
+    y, sr = librosa.load(audio, sr=22050, mono=True, duration=180)
+    t, _ = librosa.beat.beat_track(y=y, sr=sr)
+    bpm = float(np.atleast_1d(t)[0]) or 120.0
+    while bpm < 70: bpm *= 2
+    while bpm > 180: bpm /= 2
+    return round(bpm, 1)
+
+
+def guardar_en_ficha(carpeta, **cambios):
+    ficha = os.path.join(carpeta, 'separador.json')
+    info = json.load(open(ficha, encoding='utf-8'))
+    info.update(cambios)
+    with open(ficha, 'w', encoding='utf-8') as f: json.dump(info, f, ensure_ascii=False)
+    return info
 
 
 def a_midi(wav):
@@ -170,21 +192,9 @@ def a_midi(wav):
     # Tempo de la canción: así el MIDI cae en su sitio si el proyecto de Cubase va a ese tempo
     bpm = 120.0
     try:
-        import librosa
-        carpeta = os.path.dirname(wav)
-        ref = None
-        try:
-            info = json.load(open(os.path.join(carpeta, 'separador.json'), encoding='utf-8'))
-            if info.get('origen') and os.path.exists(info['origen']): ref = info['origen']
-            if info.get('bpm'): bpm = float(info['bpm']); ref = None
-        except Exception: info = None
-        if ref:
-            y, sr = librosa.load(ref, sr=22050, mono=True, duration=180)
-            t, _ = librosa.beat.beat_track(y=y, sr=sr)
-            bpm = float(np.atleast_1d(t)[0]) or 120.0
-            if bpm < 70: bpm *= 2
-            if bpm > 180: bpm /= 2
-            bpm = round(bpm, 1)
+        info = json.load(open(os.path.join(os.path.dirname(wav), 'separador.json'), encoding='utf-8'))
+        if info.get('bpm'): bpm = float(info['bpm'])
+        elif info.get('origen') and os.path.exists(info['origen']): bpm = detectar_bpm(info['origen'])
     except Exception as e:
         print('tempo:', e, file=sys.stderr)
     decir(evento='midi', estado='procesando', archivo=wav, texto='Transcribiendo notas')
@@ -327,6 +337,13 @@ def main():
                     try: decir(evento='dispositivos', lista=Grabador.dispositivos())
                     except Exception as e: decir(evento='dispositivos', lista=[], error=str(e))
                 elif q == 'grabar': grab.grabar(o['dispositivo'], o['archivo'])
+                elif q == 'bpm':
+                    try:
+                        info = json.load(open(os.path.join(o['carpeta'], 'separador.json'), encoding='utf-8'))
+                        bpm = detectar_bpm(info['origen'] if info.get('origen') and os.path.exists(info['origen']) else os.path.join(o['carpeta'], info['pistas'][0]['archivo']))
+                        guardar_en_ficha(o['carpeta'], bpm=bpm)
+                        decir(evento='bpm', carpeta=o['carpeta'], bpm=bpm)
+                    except Exception as e: decir(evento='bpm', carpeta=o['carpeta'], error=str(e))
                 elif q == 'midi':
                     try: a_midi(o['archivo'])
                     except Exception as e: decir(evento='midi', estado='error', archivo=o['archivo'], texto=str(e))
