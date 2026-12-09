@@ -914,6 +914,7 @@ function cambiarA(b) {
 }
 async function emparejarCon(b, codigo, nombre) {
   $('errSel').textContent = '';
+  const p = problemaCon(b); if (p) { $('errSel').textContent = $('errDesc').textContent = p; return; }
   const r = await fetch(b + '/api/emparejar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, nombre: nombreAparato }) }).catch(() => null);
   const d = r ? await r.json().catch(() => ({})) : {};
   if (!r || !r.ok) { $('errSel').textContent = $('errDesc').textContent = d.error || 'No responde: ¿está encendido, con Respondo abierto y en esta wifi?'; return; }
@@ -943,7 +944,12 @@ async function pintarSelector() {
     fila.className = 'eq' + (e.base === BASE ? ' actual' : '');
     fila.innerHTML = `<div class="n"><b></b><small></small></div>`;
     fila.querySelector('b').textContent = e.nombre || e.base;
-    fila.querySelector('small').textContent = e.base === BASE ? 'En uso' : emparejado ? 'Emparejado' : 'Sin emparejar';
+    fila.querySelector('small').textContent = e.base === BASE ? 'En uso' : emparejado ? 'Emparejado' : (problemaCon(e.base) ? 'No se puede usar desde aquí' : 'Sin emparejar');
+    if (e.base !== BASE && e.base !== CASA) { // quitar de la lista
+      const x = document.createElement('button'); x.className = 'btn'; x.textContent = '✕'; x.title = 'Quitar de la lista';
+      x.onclick = () => { equipos = equipos.filter((q) => q.base !== e.base); try { localStorage.setItem('consola:equipos', JSON.stringify(equipos)); } catch {} pintarSelector(); };
+      fila.append(x);
+    }
     if (e.base === BASE) {}
     else if (emparejado) { const b = document.createElement('button'); b.className = 'btn pri'; b.textContent = 'Usar'; b.onclick = () => cambiarA(e.base); fila.append(b); }
     else {
@@ -959,9 +965,21 @@ $('eqTrack').onclick = () => $('equipo').onclick();
 $('equipo').onclick = () => { $('errSel').textContent = ''; $('selector').hidden = false; pintarSelector(); };
 $('cerrarSel').onclick = () => { $('selector').hidden = true; };
 $('selector').onclick = (e) => { if (e.target.id === 'selector') $('selector').hidden = true; };
+// ¿Se puede hablar con esa dirección desde aquí? (explica el motivo si no)
+function problemaCon(b) {
+  const u = new URL(b), h = u.hostname;
+  if (/^[\d.]+$/.test(h) && (h.split('.').length !== 4 || /^0\./.test(h) || h.split('.').some((x) => +x > 255)))
+    return 'Esa IP no es válida. Escríbela completa, por ejemplo 192.168.1.20 (la ves en Respondo del otro ordenador → «Consola: conectar iPad o iPhone»).';
+  if (location.protocol === 'https:' && u.protocol === 'http:')
+    return 'Tienes la Consola abierta por la conexión segura (Tailscale): desde ahí solo se puede usar otro ordenador que también tenga Tailscale y «Fuera de casa» activado en Respondo. En casa, abre la Consola desde la wifi (escaneando el QR del ordenador) o activa Tailscale en el otro ordenador.';
+  return '';
+}
 $('bDirEq').onclick = () => {
-  try { const b = normalizarBase($('dirEq').value); if (!b) return; recordarEquipo(b, { nombre: new URL(b).hostname }); $('dirEq').value = ''; pintarSelector(); }
-  catch { $('errSel').textContent = 'Dirección no válida.'; }
+  try {
+    const b = normalizarBase($('dirEq').value); if (!b) return;
+    const p = problemaCon(b); if (p) { $('errSel').textContent = p; return; }
+    recordarEquipo(b, { nombre: new URL(b).hostname }); $('dirEq').value = ''; $('errSel').textContent = ''; pintarSelector();
+  } catch { $('errSel').textContent = 'Dirección no válida.'; }
 };
 
 // ---------- vincular con la cámara (foto del QR) ----------
