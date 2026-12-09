@@ -1,17 +1,17 @@
 {
- "version": "0.1.5",
- "notas": "Arrastrar a Cubase lleva también las partes de voz y batería; tempo (BPM) detectado y editable en cada canción.",
+ "version": "0.1.6",
+ "notas": "Botón Limpiar en cada canal: quita reverb, eco y ruido, y compara con la original.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "722c7384e1b220bf6ff6421edce12fc18af85c69a93ae366553015e37b90adca",
-  "main.js": "cfd0e8b890cd015adb1dc0e45e0c89166c7b648f3fe21bd90aab6ed0e084582a",
+  "main.js": "cfee6425680a5281a3fced705c9927d20f7e758092ab768c25940cf539ba5f75",
   "motor.js": "01fed4a2bab0904ee6d6cac811722ed4a39e1e48c917db470a9ca95fb9a78918",
   "preload.js": "d157b0cf12105ecbfbdb8aac51297e0dbb17e2361d4237b8bdfac00821fca89f",
   "actualizador.js": "ab43af472f722a840567cb369b17898576098f3e3f65ca6f32f4c338f182d56a",
-  "package.json": "a6066ebf183335cfc05730079d782772d4cb356c023940555447d7a2d4dd160e",
-  "motor/motor.py": "d8cae411b2ff444dafd5c5c7a533cb08723e129c299ff8ae2f330f5d802c6f49",
-  "ui/index.html": "be233ccab46515804ef981da12c191fcfb61d414861a8a11623380657f839dc2",
-  "ui/mezclador.js": "057cb955dc315f79e265f5a2817f8cee02ef3ee58e1898490c2eaf464dd0befd"
+  "package.json": "d3e0876722d0f60654d56dc0f5dfbc7cf3fdba016f8af873f20d366ec51b420c",
+  "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
+  "ui/index.html": "98806efd7cb7fc0bba253ce1e965f484ad9decddf3b10ecbc9d2dbf25ed95403",
+  "ui/mezclador.js": "98afb4c2dabcbf1885236875f6c10767e0f0a6b0e6eb3055ceaf760f3ef1eff0"
  }
 }

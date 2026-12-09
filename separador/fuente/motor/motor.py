@@ -19,6 +19,8 @@ MODELOS = {
     'voz': 'vocals_mel_band_roformer.ckpt',             # voz de máxima calidad (Kimberley Jensen)
     'coros': 'mel_band_roformer_karaoke_becruily.ckpt', # voz principal / coros
     'bateria': 'MDX23C-DrumSep-aufr33-jarredou.ckpt',   # piezas de la batería
+    'dereverb': 'dereverb-echo_mel_band_roformer_sdr_13.4843_v2.ckpt',  # quita reverb y eco
+    'denoise': 'denoise_mel_band_roformer_aufr33_sdr_27.9959.ckpt',     # quita ruido
 }
 NOMBRES = {  # cómo llama cada modelo a sus pistas → nombre en español
     'vocals': 'Voz', 'bass': 'Bajo', 'drums': 'Bateria', 'guitar': 'Guitarra', 'piano': 'Piano', 'other': 'Otros',
@@ -216,6 +218,39 @@ def a_midi(wav):
     decir(evento='midi', estado='hecho', archivo=wav, midi=salida, notas=len(notas), bpm=bpm)
 
 
+def limpiar(sep, wav):
+    """Quita reverb/eco y ruido a una pista. Escribe «pista (limpia).wav» y lo anota en la ficha."""
+    carpeta = os.path.dirname(wav)
+    tmp = tempfile.mkdtemp(prefix='separador-limpiar-')
+    try:
+        decir(evento='limpiar', estado='procesando', archivo=wav, texto='Quitando reverb')
+        seco = None
+        for f in sep._usar('dereverb', tmp).separate(wav):
+            f = os.path.join(tmp, os.path.basename(f))
+            if nombre_pista(f) in ('dry', 'noreverb', 'no reverb'): seco = f
+        if not seco: raise RuntimeError('El modelo de reverb no devolvió la pista seca')
+        decir(evento='limpiar', estado='procesando', archivo=wav, texto='Quitando ruido')
+        limpio = None
+        for f in sep._usar('denoise', tmp).separate(seco):
+            f = os.path.join(tmp, os.path.basename(f))
+            if nombre_pista(f) in ('dry', 'no noise'): limpio = f
+        limpio = limpio or seco
+        salida = os.path.splitext(wav)[0] + ' (limpia).wav'
+        shutil.copyfile(limpio, salida)
+        picos, _ = calcular_picos(salida)
+        try:
+            ficha = os.path.join(carpeta, 'separador.json')
+            info = json.load(open(ficha, encoding='utf-8'))
+            for p in info['pistas']:
+                if p['archivo'] == os.path.basename(wav): p['limpia'] = os.path.basename(salida); p['picos_limpia'] = picos
+            with open(ficha, 'w', encoding='utf-8') as fh: json.dump(info, fh, ensure_ascii=False)
+        except Exception as e:
+            print('ficha:', e, file=sys.stderr)
+        decir(evento='limpiar', estado='hecho', archivo=wav, limpia=salida, picos=picos)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 class Grabador:
     """Graba de una entrada de la tarjeta (el canal loopback) a WAV de 32 bits flotantes."""
     def __init__(self):
@@ -344,6 +379,9 @@ def main():
                         guardar_en_ficha(o['carpeta'], bpm=bpm)
                         decir(evento='bpm', carpeta=o['carpeta'], bpm=bpm)
                     except Exception as e: decir(evento='bpm', carpeta=o['carpeta'], error=str(e))
+                elif q == 'limpiar':
+                    try: limpiar(sep, o['archivo'])
+                    except Exception as e: decir(evento='limpiar', estado='error', archivo=o['archivo'], texto=str(e))
                 elif q == 'midi':
                     try: a_midi(o['archivo'])
                     except Exception as e: decir(evento='midi', estado='error', archivo=o['archivo'], texto=str(e))
