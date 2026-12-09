@@ -110,6 +110,12 @@
   .arch .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .arch .f{color:var(--suave);font-size:12px}
   .arch button{padding:4px 10px;font-size:12px}
+  .bpm{display:inline-flex;align-items:center;gap:2px;background:#1c1c24;border:1px solid var(--borde);border-radius:8px;padding:2px 3px 2px 8px;font-size:12px;white-space:nowrap}
+  .bpm b{font-weight:600;cursor:pointer;margin-right:4px;font-variant-numeric:tabular-nums}
+  .bpm.sin b{color:var(--suave)}
+  .bpm-in{width:58px;font:inherit;font-size:12px;background:#0f0f13;color:var(--texto);border:1px solid var(--acento);border-radius:5px;padding:1px 4px;margin-right:4px}
+  .bpm button{border:none;background:none;padding:1px 5px;font-size:11px;color:var(--suave)}
+  .bpm button:hover{color:var(--texto);background:#2b2b36}
   .vacio{color:var(--suave);text-align:center;margin:auto;max-width:360px}
   .vacio b{display:block;color:var(--texto);font-size:16px;margin-bottom:6px}
   .grupo{display:flex;align-items:center;gap:10px;margin-bottom:4px}
@@ -245,6 +251,7 @@ const api = {
   arrastrar: (f) => window.sep.arrastrar(f), aviso: (t) => aviso(t), info: (t) => aviso(t, true), renombrar: (c, n) => window.sep.renombrar(c, n),
   archivar: (c) => window.sep.archivar(c), borrarDef: (c) => window.sep.borrarDef(c), cambio: () => pintarArchivadas(),
   midi: (archivo) => window.sep.orden({ orden: 'midi', archivo }),
+  ponerBpm: (c, b) => window.sep.ponerBpm(c, b), pedirBpm: (carpeta) => window.sep.orden({ orden: 'bpm', carpeta }),
 };
 function mostrarResultado(d, alFinal) {
   $('vacio')?.remove();
@@ -303,6 +310,7 @@ function finGrabacion() {
 window.sep.alMotor((e) => {
   switch (e.evento) {
     case 'midi': window.Mezclador.midiEvento(e); break;
+    case 'bpm': window.Mezclador.bpmEvento(e); break;
     case 'motor':
       if (e.estado === 'cargando') $('disp').dataset.motor = 'cargando';
       if (e.estado === 'listo') delete $('disp').dataset.motor;
