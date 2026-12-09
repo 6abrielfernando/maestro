@@ -914,6 +914,9 @@ function cambiarA(b) {
 }
 async function emparejarCon(b, codigo, nombre) {
   $('errSel').textContent = '';
+  if (location.protocol === 'https:' && b.startsWith('http:') && codigo && !problemaCon(b).startsWith('Esa IP')) {
+    location.href = b + '/?c=' + encodeURIComponent(codigo); return;
+  }
   const p = problemaCon(b); if (p) { $('errSel').textContent = $('errDesc').textContent = p; return; }
   const r = await fetch(b + '/api/emparejar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, nombre: nombreAparato }) }).catch(() => null);
   const d = r ? await r.json().catch(() => ({})) : {};
@@ -971,7 +974,7 @@ function problemaCon(b) {
   if (/^[\d.]+$/.test(h) && (h.split('.').length !== 4 || /^0\./.test(h) || h.split('.').some((x) => +x > 255)))
     return 'Esa IP no es válida. Escríbela completa, por ejemplo 192.168.1.20 (la ves en Respondo del otro ordenador → «Consola: conectar iPad o iPhone»).';
   if (location.protocol === 'https:' && u.protocol === 'http:')
-    return 'Tienes la Consola abierta por la conexión segura (Tailscale): desde ahí solo se puede usar otro ordenador que también tenga Tailscale y «Fuera de casa» activado en Respondo. En casa, abre la Consola desde la wifi (escaneando el QR del ordenador) o activa Tailscale en el otro ordenador.';
+    return 'Escribe el código de ese ordenador y pulsa Emparejar: se abrirá su Consola por la wifi. (Desde la conexión segura de Tailscale solo se ven directamente los ordenadores que también tienen Tailscale.)';
   return '';
 }
 $('bDirEq').onclick = () => {
@@ -991,7 +994,9 @@ async function usarQR(texto) {
   const codigo = u.searchParams.get('c');
   if (!codigo) return falloQR('Ese QR no es de Respondo.');
   // Con la Consola abierta por conexión segura (Tailscale) no se puede hablar con direcciones sin cifrar
-  if (location.protocol === 'https:' && u.protocol === 'http:') return falloQR('Ese es el QR de la conexión por wifi. Escanea el de «Fuera de casa (Tailscale)».');
+  // Desde la conexión segura (Tailscale) no se puede hablar con una dirección sin cifrar: se abre la Consola de ese
+  // ordenador por la wifi, que se empareja sola con el código del QR
+  if (location.protocol === 'https:' && u.protocol === 'http:') { cerrarEscaner?.(); location.href = u.href; return; }
   await emparejarCon(u.origin, codigo);
 }
 // Lee el QR de una imagen: se prueban varios tamaños y el centro ampliado (las fotos de pantallas cuestan)
