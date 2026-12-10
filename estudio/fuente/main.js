@@ -89,6 +89,7 @@ async function buscarActualizacion(manual) {
 }
 
 app.whenReady().then(() => {
+  setTimeout(() => { asegurarMotor().catch(() => {}); }, 9000);   // trae o actualiza el motor nativo en segundo plano
   if (process.platform === 'darwin') { try { app.dock.setIcon(path.join(__dirname, 'ui', 'icono.png')); } catch {} }
   // Micrófono y MIDI: la app es local, se conceden a su propia ventana
   session.defaultSession.setPermissionRequestHandler((_wc, permiso, cb) => cb(['media', 'midi', 'midiSysex', 'audioCapture'].includes(permiso)));
@@ -99,8 +100,39 @@ app.whenReady().then(() => {
 // ---------- motor nativo (plugins VST3 / AU): programa aparte, una orden JSON por línea ----------
 let motorN = null, bufN = '';
 const rutaMotor = () => { const d = path.join(app.getPath('appData'), 'Studio', 'motor'); return MAC ? path.join(d, 'studio-motor.app', 'Contents', 'MacOS', 'studio-motor') : path.join(d, WIN ? 'studio-motor.exe' : 'studio-motor'); };
-ipcMain.handle('motor:orden', (_e, o) => {
-  const r = rutaMotor(); if (!fs.existsSync(r)) return { ok: false, falta: true, ruta: r };
+// El motor ya compilado se publica en el canal de actualización (estudio/motor/). Studio lo descarga solo: no hay que compilar en cada equipo.
+const CANAL_MOTOR = (process.env.ESTUDIO_ACT_URL || 'https://raw.githubusercontent.com/6abrielfernando/maestro/main/estudio/') + 'motor/';
+const verMayor = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+let bajandoMotor = null;
+function asegurarMotor() {
+  if (bajandoMotor) return bajandoMotor;
+  bajandoMotor = (async () => {
+    const dir = path.join(app.getPath('appData'), 'Studio', 'motor'), r = rutaMotor(), fv = path.join(dir, 'version.txt');
+    const local = fs.existsSync(r) ? (fs.existsSync(fv) ? fs.readFileSync(fv, 'utf8').trim() : '0.0.0') : null;
+    try {
+      const { net } = require('electron'), crypto = require('crypto');
+      const resp = await net.fetch(CANAL_MOTOR + 'motor.json', { cache: 'no-store' }); if (!resp.ok) return { ok: !!local, local };
+      const info = await resp.json(), pl = info[WIN ? 'win' : MAC ? 'mac-' + process.arch : 'linux'];
+      if (!pl || !/^[A-Za-z0-9._-]+$/.test(pl.archivo || '')) return { ok: !!local, local, sinBinario: true };
+      if (local && !verMayor(info.version, local)) return { ok: true, local };
+      if (motorN) return { ok: true, local };   // en uso: se actualiza en el próximo arranque
+      enviar('motor', { ev: 'aviso', texto: 'Descargando el motor nativo ' + info.version + '…' });
+      const r2 = await net.fetch(CANAL_MOTOR + pl.archivo, { cache: 'no-store' }); if (!r2.ok) throw new Error('descarga ' + r2.status);
+      const datos = Buffer.from(await r2.arrayBuffer()); if (crypto.createHash('sha256').update(datos).digest('hex') !== pl.sha256) throw new Error('el archivo descargado no coincide con el publicado');
+      fs.mkdirSync(dir, { recursive: true });
+      if (MAC) {
+        const { execFileSync } = require('child_process'), zip = path.join(dir, 'motor.zip'), appN = path.join(dir, 'studio-motor.app');
+        fs.writeFileSync(zip, datos); fs.rmSync(appN, { recursive: true, force: true }); execFileSync('/usr/bin/ditto', ['-x', '-k', zip, dir]); fs.rmSync(zip, { force: true });
+        try { execFileSync('/usr/bin/xattr', ['-cr', appN]); execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', appN]); } catch {}
+      } else { const tmp = r + '.nuevo'; fs.writeFileSync(tmp, datos, { mode: 0o755 }); fs.renameSync(tmp, r); }
+      fs.writeFileSync(fv, String(info.version)); enviar('motor', { ev: 'aviso', texto: 'Motor nativo ' + info.version + ' instalado.' });
+      return { ok: true, local: info.version, instalado: true };
+    } catch (e) { return { ok: !!local, local, error: e.message }; }
+  })().finally(() => { bajandoMotor = null; });
+  return bajandoMotor;
+}
+ipcMain.handle('motor:orden', async (_e, o) => {
+  let r = rutaMotor(); if (!fs.existsSync(r)) { const m = await asegurarMotor(); if (!fs.existsSync(r)) return { ok: false, falta: true, ruta: r, sinBinario: !!m.sinBinario, error: m.error }; }
   if (!motorN) {
     try { motorN = spawn(r, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch (e) { motorN = null; return { ok: false, error: e.message }; }
     bufN = '';

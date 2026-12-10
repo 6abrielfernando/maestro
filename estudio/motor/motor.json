@@ -1,0 +1,7 @@
+{
+ "version": "0.1.0",
+ "win": {
+  "archivo": "studio-motor-win-0.1.0.exe",
+  "sha256": "d359318bceaacf1dd50a6720d4efc585cdc619c2c7575fe12131c804006b12ce"
+ }
+}

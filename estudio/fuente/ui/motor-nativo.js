@@ -43,14 +43,14 @@ const motorEsNativo = () => !!A.motor?.nativo;
 function crearMotor(P) { return A.aj?.motor === 'nativo' && A.motorDisponible ? new MotorNativo(P) : new Motor(A.ctx, P, A.bufs, A.proc); }
 async function alternarMotorNativo() {
   const quiere = !motorEsNativo();
-  if (quiere) { const r = await window.est.motorOrden(null); if (!r.ok) return aviso(r.falta ? 'El motor nativo no está instalado en este equipo. Hay que compilarlo una vez (PC: «Compilar motor de Studio.bat»; Mac: el comando de Terminal).' : 'El motor nativo no arranca: ' + (r.error || ''), 9000); A.motorDisponible = true; }
+  if (quiere) { const r = await window.est.motorOrden(null); if (!r.ok) return aviso(r.falta ? 'El motor nativo no está instalado y no se pudo descargar. Comprueba la conexión a internet.' : 'El motor nativo no arranca: ' + (r.error || ''), 9000); A.motorDisponible = true; }
   A.motor.stop(); A.aj = await window.est.ajustes({ motor: quiere ? 'nativo' : 'interno' }); A.motor = crearMotor(A.P); if (!quiere) window.est.motorOrden({ cmd: 'proyecto', dir: A.dir, p: { bpm: 120, master: { vol: 0 }, pistas: [] } });
   pintarMotor(); todo(); aviso(quiere ? 'Motor nativo activo: suenan el audio, las notas y tus plugins VST. Aún no: efectos e instrumentos internos.' : 'Motor interno activo.', 7000);
 }
 function pintarMotor() { const v = $('ver'); v.textContent = v.textContent.replace(/ · nativo$/, '') + (motorEsNativo() ? ' · nativo' : ''); }
 // Elegir un plugin de la lista del motor. Devuelve { id, nombre } o null.
 async function elegirPlugin(instrumentos) {
-  const r = await window.est.motorOrden(null); if (!r.ok) { aviso(r.falta ? 'Para usar plugins VST hay que compilar antes el motor nativo en este equipo.' : 'El motor nativo no arranca.', 8000); return null; }
+  const r = await window.est.motorOrden(null); if (!r.ok) { aviso(r.falta ? 'El motor nativo no está instalado y no se pudo descargar. Comprueba la conexión a internet.' : 'El motor nativo no arranca.', 8000); return null; }
   if (!PLUG.lista.length) { await window.est.motorOrden({ cmd: 'lista' }); await new Promise((q) => setTimeout(q, 500)); }
   const lista = PLUG.lista.filter((p) => !!p.instrumento === !!instrumentos);
   if (!lista.length) { aviso('No hay plugins en la lista. Abre Estudio → Plugins VST y pulsa «Buscar plugins instalados».', 8000); return null; }
