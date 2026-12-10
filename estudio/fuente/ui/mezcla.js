@@ -119,6 +119,40 @@ function abrirFx(t, i) {
   panel('fx', `${def.nombre} — ${t.nombre}`, cuerpo);
 }
 
+// ---------- plugins VST (motor nativo) ----------
+// Primer paso del motor nativo: encuentra los plugins instalados, los carga y abre su ventana para probarlos.
+const PLUG = { lista: [], estado: '', cargado: null, pintar: null };
+window.est.al('motor', (e) => {
+  if (e.ev === 'listo') PLUG.estado = `Motor ${e.version} · formatos: ${e.formatos}`;
+  else if (e.ev === 'escaneo') PLUG.estado = `Buscando plugins ${e.formato}…`;
+  else if (e.ev === 'escaneando') PLUG.estado = `Buscando… ${e.archivo} (${Math.round(e.progreso * 100)} %)`;
+  else if (e.ev === 'lista') { PLUG.lista = e.plugins.sort((a, b) => a.nombre.localeCompare(b.nombre)); PLUG.estado = PLUG.lista.length ? `${PLUG.lista.length} plugins` : 'Sin plugins todavía: pulsa «Buscar plugins instalados».'; }
+  else if (e.ev === 'cargado') { PLUG.cargado = e; PLUG.estado = `${e.nombre} cargado · ${e.frecuencia / 1000} kHz · bloque ${e.bloque}`; }
+  else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') PLUG.estado = 'El motor se ha cerrado.'; }
+  else if (e.ev === 'error' || e.ev === 'aviso') { PLUG.estado = e.texto; aviso(e.texto, 7000); }
+  else if (e.ev === 'plugin-fallido') console.warn('Plugin que no carga:', e.archivo);
+  PLUG.pintar?.();
+});
+async function ordenMotor(o) {
+  const r = await window.est.motorOrden(o);
+  if (r.falta) { PLUG.estado = 'falta'; PLUG.pintar?.(); return false; }
+  if (!r.ok) { aviso('Motor nativo: ' + (r.error || 'no arranca'), 8000); return false; }
+  return true;
+}
+async function abrirPlugins() {
+  const estado = el('div', { class: 'nota plEstado' }), lista = el('div', { class: 'plLista' }), pie = el('div', { class: 'plPie' }), filtro = el('input', { type: 'text', placeholder: 'Filtrar…', oninput: () => PLUG.pintar() });
+  const cuerpo = el('div', { class: 'plugins' }, el('div', { class: 'plBarra' }, el('button', { class: 'prim', text: 'Buscar plugins instalados', onclick: () => ordenMotor({ cmd: 'escanear' }) }), filtro), estado, lista, pie);
+  PLUG.pintar = () => {
+    if (PLUG.estado === 'falta') { estado.textContent = ''; lista.innerHTML = ''; lista.append(el('div', { class: 'vacio', text: 'El motor nativo todavía no está instalado en este equipo. Hay que compilarlo una vez: en el PC con «Compilar motor de Studio.bat»; en el Mac con el comando de Terminal.' })); pie.innerHTML = ''; return; }
+    estado.textContent = PLUG.estado; lista.innerHTML = ''; const q = filtro.value.trim().toLowerCase();
+    for (const p of PLUG.lista) { if (q && !(p.nombre + ' ' + p.fabricante).toLowerCase().includes(q)) continue;
+      lista.append(el('div', { class: 'plFila' + (PLUG.cargado?.nombre === p.nombre ? ' on' : '') }, icono(p.instrumento ? 'inst' : 'fx'), el('b', { text: p.nombre }), el('span', { class: 'nota', text: p.fabricante }), el('span', { class: 'plFmt', text: p.formato }), el('button', { text: 'Probar', title: 'Carga el plugin y abre su ventana', onclick: () => ordenMotor({ cmd: 'cargar', id: p.id }) }))); }
+    pie.innerHTML = ''; if (PLUG.cargado) pie.append(el('span', { text: PLUG.cargado.nombre + (PLUG.cargado.ventana ? '' : ' (sin ventana propia)') }), el('button', { text: 'Tocar nota', onclick: () => ordenMotor({ cmd: 'nota', n: 60, vel: 100, ms: 700 }) }), el('button', { text: 'Cerrar plugin', onclick: () => ordenMotor({ cmd: 'descargar' }) }));
+  };
+  panel('plugins', 'Plugins VST — motor nativo', cuerpo, () => { PLUG.pintar = null; }); PLUG.pintar();
+  if (await ordenMotor(null)) { await ordenMotor({ cmd: 'lista' }); }
+}
+
 // ---------- perilla giratoria ----------
 // o: { etiqueta, min, max, valor, def, log, fmt(v), cambio(v) }. Se arrastra en vertical; doble clic vuelve al valor por defecto.
 function perilla(o) {

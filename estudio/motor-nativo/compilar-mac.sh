@@ -1,0 +1,23 @@
+#!/bin/bash
+# Compila el motor nativo de Studio en el Mac y lo deja instalado. Uso: bash compilar-mac.sh
+set -u
+echo "Motor nativo de Studio"
+if ! xcode-select -p >/dev/null 2>&1; then
+  echo "Faltan las herramientas de Apple. Se abre su instalador: acéptalo, espera a que termine y repite este comando."
+  xcode-select --install; exit 1
+fi
+FUENTE="$HOME/Library/Application Support/Studio/motor-fuente"; DEST="$HOME/Library/Application Support/Studio/motor"
+BASE="https://raw.githubusercontent.com/6abrielfernando/maestro/main/estudio/motor-nativo"
+mkdir -p "$FUENTE" "$DEST"; cd "$FUENTE" || exit 1
+curl -fsSL "$BASE/CMakeLists.txt" -o CMakeLists.txt && curl -fsSL "$BASE/Main.cpp" -o Main.cpp || { echo "No se pudo descargar el código."; exit 1; }
+CMAKE="$(command -v cmake || true)"
+if [ -z "$CMAKE" ]; then
+  echo "Instalando CMake…"
+  python3 -m pip install --user --quiet cmake || { echo "No se pudo instalar CMake."; exit 1; }
+  CMAKE="$(python3 -c 'import cmake, os; print(os.path.join(cmake.CMAKE_BIN_DIR, "cmake"))')"
+fi
+echo "Compilando. Tarda unos minutos…"
+{ "$CMAKE" -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" && "$CMAKE" --build build --config Release -j 8; } > compilacion.log 2>&1
+if [ $? -ne 0 ]; then echo "NO SE PUDO. Copia estas líneas y pásaselas a Claude:"; tail -40 compilacion.log; exit 1; fi
+rm -rf "$DEST/studio-motor.app"; cp -R "build/StudioMotor_artefacts/Release/studio-motor.app" "$DEST/" && codesign --force --deep --sign - "$DEST/studio-motor.app" 2>/dev/null
+echo "LISTO. Abre Studio → menú Estudio → Plugins VST."

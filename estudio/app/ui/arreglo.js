@@ -148,6 +148,7 @@ function dibujarOnda(g, p, x, y, w, h, t0, t1, color) {
 }
 function rectClip(t, c, f) { return { x: xDe(c.ini), y: REGLA + f.y - A.scrollY + 1, w: Math.max(2, largoClip(t, c) * A.zoom), h: f.h - 2 }; }
 function dibujarArreglo() {
+  if (!A.P) return;
   const cont = $('zonaLienzo'), w = cont.clientWidth, h = cont.clientHeight, dpr = devicePixelRatio || 1;
   if (lienzo.width !== Math.round(w * dpr) || lienzo.height !== Math.round(h * dpr)) { lienzo.width = Math.round(w * dpr); lienzo.height = Math.round(h * dpr); lienzo.style.width = w + 'px'; lienzo.style.height = h + 'px'; }
   const g = g2; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0f0f13'; g.fillRect(0, 0, w, h);
