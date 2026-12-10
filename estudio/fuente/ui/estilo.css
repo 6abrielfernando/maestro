@@ -163,7 +163,7 @@ input.pos{width:74px;text-align:center;font-variant-numeric:tabular-nums}
 #pestanas button.fuera{opacity:.55}#pestanas button.fuera::after{content:' ⧉'}
 .ico svg{width:15px;height:15px;display:block;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .menu button{display:flex;align-items:center;gap:9px}.menu .ico{color:#c4b5fd}
-.cab.hija .cuerpo{padding-left:22px}.cab.carp{background:#15151b}.cab.carp.sel{background:#22222c}
+.cab.carp{background:#15151b}.cab.carp.sel{background:#22222c}
 .cab.carp .cuerpo{justify-content:center}.cab.carp .f1 button{padding:0;width:21px;height:19px;font-size:10.5px;font-weight:700;border-radius:4px;flex:none}
 .cab.carp .f1 .av{background:none;border-color:transparent;color:var(--suave)}.cab.carp .ruta{max-width:none;margin-right:4px}
 .comp{display:grid;grid-template-columns:300px 96px;gap:12px 16px;padding:14px 16px 12px}
@@ -175,3 +175,11 @@ input.pos{width:74px;text-align:center;font-variant-numeric:tabular-nums}
 .perilla svg{width:100%;height:100%;display:block}.perilla .pf{fill:none;stroke:#2c2c38;stroke-width:3.5;stroke-linecap:round}.perilla .pv{fill:none;stroke:var(--acento);stroke-width:3.5;stroke-linecap:round}
 .perilla .pc{fill:#2a2a35;stroke:#3a3a48}.perilla .pl{stroke:#ececf1;stroke-width:2;stroke-linecap:round}
 .perilla b{font-size:11.5px;font-variant-numeric:tabular-nums}.perilla span{font-size:10.5px;color:var(--suave)}
+.cab .cuerpo{padding-left:calc(7px + var(--niv,0) * 14px)}
+#cabInt{position:relative}#cabInt.arrastrando{cursor:grabbing}#cabInt.arrastrando .cab{pointer-events:none}
+.lineaDrop{position:absolute;left:0;right:0;height:2px;background:var(--acento);pointer-events:none;z-index:3}
+.lineaDrop.dentro{background:rgba(139,92,246,.22);outline:1.5px solid var(--acento);outline-offset:-2px}
+.zoomCtl{position:absolute;display:flex;align-items:center;gap:4px;background:rgba(23,23,29,.92);border:1px solid var(--borde);border-radius:8px;padding:3px 7px;color:var(--suave);font-size:11px;z-index:2}
+.zoomCtl input{accent-color:#a1a1aa}
+#zoomH{right:40px;bottom:8px}#zoomH input{width:120px;height:12px}
+#zoomV{right:8px;bottom:40px;flex-direction:column;padding:7px 3px}#zoomV input{writing-mode:vertical-lr;direction:rtl;height:110px;width:12px}

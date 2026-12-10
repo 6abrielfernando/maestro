@@ -301,7 +301,7 @@ function separar(z, lim) {
 }
 // Distribución de trabajo: dónde está cada ventana y cómo está la zona inferior. Se guarda con el proyecto y al salir.
 async function capturarVista() {
-  const inf = $('inferior'), v = { principal: await window.est.limites(), inferior: { alto: inf.classList.contains('oculta') ? null : inf.offsetHeight, zona: A.zonaInf, oculta: inf.classList.contains('oculta') }, aparte: {}, zoom: A.zoom, editorClip: A.editor?.clip?.id || null };
+  const inf = $('inferior'), v = { principal: await window.est.limites(), inferior: { alto: inf.classList.contains('oculta') ? null : inf.offsetHeight, zona: A.zonaInf, oculta: inf.classList.contains('oculta') }, aparte: {}, zoom: A.zoom, zoomV: A.zoomV || 1, editorClip: A.editor?.clip?.id || null };
   for (const z in A.aparte) if (!A.aparte[z].closed) v.aparte[z] = limDe(A.aparte[z]);
   return v;
 }
@@ -310,7 +310,7 @@ async function aplicarVista(v) {
   try {
     if (v.principal) await window.est.limites(v.principal);
     if (v.inferior?.alto) $('inferior').style.height = clamp(v.inferior.alto, 140, 900) + 'px';
-    if (v.zoom) A.zoom = clamp(v.zoom, 2, 600);
+    if (v.zoom) A.zoom = clamp(v.zoom, 2, 600); if (v.zoomV) A.zoomV = clamp(v.zoomV, 0.4, 3);
     for (const z in ZONAS) { if (v.aparte?.[z]) { if (!A.aparte[z]) separar(z, v.aparte[z]); } else if (A.aparte[z]) A.aparte[z].close(); }
     const c = v.editorClip && clip(v.editorClip); if (c) abrirEditor(c);
     if (v.inferior) { const libre = !v.aparte?.[v.inferior.zona]; if (libre && v.inferior.zona) A.zonaInf = v.inferior.zona; $('inferior').classList.toggle('oculta', !!v.inferior.oculta); }

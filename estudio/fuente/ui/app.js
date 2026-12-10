@@ -139,24 +139,35 @@ async function guardar(como) {
 }
 
 // ---------- pistas ----------
-// Pistas en el orden en que se ven: las de una carpeta van debajo de ella (y se ocultan si está cerrada)
+// Pistas en el orden en que se ven: las de una carpeta van debajo de ella (y se ocultan si está cerrada). Las carpetas admiten carpetas dentro.
+const padreDe = (t) => { const p = t.carpeta ? pista(t.carpeta) : null; return p && p.tipo === 'carpeta' ? p : null; };
+const nivelDe = (t) => { let n = 0, p = padreDe(t); while (p && n < 12) { n++; p = padreDe(p); } return n; };
+const dentroDe = (t, c) => { let p = padreDe(t), n = 0; while (p && n++ < 12) { if (p === c) return true; p = padreDe(p); } return false; };
 function pistasVista(todas) {
-  const r = [];
-  if (!A.P) return r;
-  for (const t of A.P.pistas) { if (t.carpeta && pista(t.carpeta)) continue; r.push(t); if (t.tipo === 'carpeta' && (todas || !t.cerrada)) for (const h of A.P.pistas) if (h.carpeta === t.id) r.push(h); }
-  return r;
+  const r = []; if (!A.P) return r;
+  const bajar = (padre, n) => { if (n > 12) return; for (const t of A.P.pistas) { if (padreDe(t) !== padre) continue; r.push(t); if (t.tipo === 'carpeta' && (todas || !t.cerrada)) bajar(t, n + 1); } };
+  bajar(null, 0); return r;
 }
 const hijas = (c) => A.P.pistas.filter((t) => t.carpeta === c.id);
+const descendientes = (c) => A.P.pistas.filter((t) => t.tipo !== 'carpeta' && dentroDe(t, c));
 // Carpeta: solo ordena la lista de pistas. No es un bus: el audio de sus pistas no pasa por ella.
 function anadirCarpeta(conPista) {
   antes(); const n = A.P.pistas.filter((t) => t.tipo === 'carpeta').length + 1, c = nuevaPista('carpeta', 'Carpeta ' + String(n).padStart(2, '0'), { color: '#8b8b99' }); c.alto = 40;
-  const ref = conPista || pista(A.selPista), base = ref && ref.id !== 'master' ? (ref.carpeta ? pista(ref.carpeta) : ref) : null, i = base ? A.P.pistas.indexOf(base) : -1;
-  A.P.pistas.splice(i < 0 ? 0 : i, 0, c); if (conPista && conPista.tipo !== 'carpeta') conPista.carpeta = c.id; A.selPista = c.id; estructura(); return c;
+  const sel = conPista || pista(A.selPista), ref = sel && sel.id !== 'master' ? sel : null, padre = ref ? padreDe(ref) : null, i = ref ? A.P.pistas.indexOf(ref) : -1;
+  if (padre) c.carpeta = padre.id; A.P.pistas.splice(i < 0 ? 0 : i, 0, c); if (conPista) conPista.carpeta = c.id; A.selPista = c.id; estructura(); return c;
 }
-function moverACarpeta(t, c) { antes(); if (c) { t.carpeta = c.id; c.cerrada = false; } else delete t.carpeta; estructura(); }
+function moverACarpeta(t, c) { if (c && (c === t || dentroDe(c, t))) return aviso('Una carpeta no puede ir dentro de sí misma.'); antes(); if (c) { t.carpeta = c.id; c.cerrada = false; } else delete t.carpeta; estructura(); }
 function moverPista(t, d) {
-  const grupo = A.P.pistas.filter((x) => (x.carpeta && pista(x.carpeta) ? x.carpeta : null) === (t.carpeta && pista(t.carpeta) ? t.carpeta : null)), j = grupo.indexOf(t) + d; if (!grupo[j]) return;
+  const grupo = A.P.pistas.filter((x) => padreDe(x) === padreDe(t)), j = grupo.indexOf(t) + d; if (!grupo[j]) return;
   antes(); const a = A.P.pistas.indexOf(t), b = A.P.pistas.indexOf(grupo[j]); [A.P.pistas[a], A.P.pistas[b]] = [A.P.pistas[b], A.P.pistas[a]]; estructura();
+}
+// Soltar una pista arrastrada: antes o después de otra, o dentro de una carpeta
+function soltarPista(t, d, modo) {
+  if (t === d || (t.tipo === 'carpeta' && dentroDe(d, t))) return;
+  antes(); const L = A.P.pistas; L.splice(L.indexOf(t), 1);
+  if (modo === 'dentro') { t.carpeta = d.id; d.cerrada = false; L.push(t); }
+  else { const p = padreDe(d); if (p) t.carpeta = p.id; else delete t.carpeta; L.splice(L.indexOf(d) + (modo === 'despues' ? 1 : 0), 0, t); }
+  A.selPista = t.id; estructura();
 }
 async function anadirPista(tipo, opciones = {}) {
   if (tipo === 'carpeta') return anadirCarpeta();
@@ -187,7 +198,7 @@ function destinos(t) {
 }
 async function borrarPistas() {
   const t = pista(A.selPista); if (!t || t.id === 'master') return;
-  if (t.tipo === 'carpeta') { antes(); for (const h of hijas(t)) delete h.carpeta; A.P.pistas = A.P.pistas.filter((x) => x !== t); A.selPista = A.P.pistas[0]?.id || null; estructura(); return aviso('Carpeta suprimida. Sus pistas siguen en el proyecto.', 3000); }
+  if (t.tipo === 'carpeta') { antes(); for (const h of hijas(t)) { if (t.carpeta) h.carpeta = t.carpeta; else delete h.carpeta; } A.P.pistas = A.P.pistas.filter((x) => x !== t); A.selPista = A.P.pistas[0]?.id || null; estructura(); return aviso('Carpeta suprimida. Sus pistas siguen en el proyecto.', 3000); }
   if (t.clips.length && (await window.est.confirmar(`¿Suprimir la pista «${t.nombre}» y sus eventos?`, '', ['Suprimir', 'Cancelar'])) !== 0) return;
   antes(); A.P.pistas = A.P.pistas.filter((x) => x !== t);
   for (const x of A.P.pistas) { if (x.out === t.id) x.out = 'master'; x.envios = x.envios.map((e) => (e && e.a === t.id ? null : e)); }
