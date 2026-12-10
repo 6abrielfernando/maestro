@@ -483,7 +483,7 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; pintarTransporte(); }, locSel: locALaSeleccion,
-    mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    plugins: () => abrirPlugins(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
     cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();

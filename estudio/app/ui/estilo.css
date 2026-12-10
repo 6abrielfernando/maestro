@@ -183,3 +183,8 @@ input.pos{width:74px;text-align:center;font-variant-numeric:tabular-nums}
 .zoomCtl input{accent-color:#a1a1aa}
 #zoomH{right:40px;bottom:8px}#zoomH input{width:120px;height:12px}
 #zoomV{right:8px;bottom:40px;flex-direction:column;padding:7px 3px}#zoomV input{writing-mode:vertical-lr;direction:rtl;height:110px;width:12px}
+.plugins{width:560px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}.plBarra{display:flex;gap:8px}.plBarra input{flex:1}
+.plLista{height:340px;overflow-y:auto;border:1px solid var(--borde);border-radius:8px;background:#111117;display:flex;flex-direction:column}
+.plFila{display:grid;grid-template-columns:18px 1fr 130px 44px auto;gap:8px;align-items:center;padding:5px 8px;border-bottom:1px solid #1a1a22}.plFila.on{background:rgba(139,92,246,.14)}
+.plFila b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.plFila .nota{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plFmt{font-size:10px;color:#6b6b7b}
+.plPie{display:flex;align-items:center;gap:8px;min-height:26px}.plPie span{flex:1;color:#c4b5fd}.plEstado{min-height:16px}
