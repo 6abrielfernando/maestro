@@ -93,6 +93,7 @@ async function ponerProyecto(P, dir, archivo) {
   let k = 0;
   for (const f of archivos) { estado(`Cargando audio ${++k} de ${archivos.size}…`); try { const d = await window.est.leerAudio(dir, f); if (d) A.bufs.set(f, await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength))); else aviso('Falta el archivo de audio: ' + f); } catch (e) { aviso('No se pudo leer ' + f); } pintar(); }
   await reprocesarTodo(); estado(''); pintar();
+  await aplicarVista(P.vista || A.aj?.vista);
 }
 const firmas = new WeakMap();   // AudioBuffer procesado → con qué marcadores y notas se generó
 const firmaProc = (c) => JSON.stringify([c.archivo, c.warp || [], (c.afin?.notas || []).map((n) => [n.a, n.b, n.des, n.recto])]);
@@ -129,7 +130,7 @@ async function abrirProyecto(ruta) {
   const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo);
 }
 async function guardar(como) {
-  A.P.loc = A.loc;
+  A.P.loc = A.loc; A.P.vista = await capturarVista();
   if (!A.archivo || como) {
     const r = await window.est.guardarComo(A.dir, JSON.stringify(A.P), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
     A.dir = r.dir; A.archivo = r.archivo; A.P.nombre = r.nombre;
@@ -138,7 +139,27 @@ async function guardar(como) {
 }
 
 // ---------- pistas ----------
+// Pistas en el orden en que se ven: las de una carpeta van debajo de ella (y se ocultan si está cerrada)
+function pistasVista(todas) {
+  const r = [];
+  if (!A.P) return r;
+  for (const t of A.P.pistas) { if (t.carpeta && pista(t.carpeta)) continue; r.push(t); if (t.tipo === 'carpeta' && (todas || !t.cerrada)) for (const h of A.P.pistas) if (h.carpeta === t.id) r.push(h); }
+  return r;
+}
+const hijas = (c) => A.P.pistas.filter((t) => t.carpeta === c.id);
+// Carpeta: solo ordena la lista de pistas. No es un bus: el audio de sus pistas no pasa por ella.
+function anadirCarpeta(conPista) {
+  antes(); const n = A.P.pistas.filter((t) => t.tipo === 'carpeta').length + 1, c = nuevaPista('carpeta', 'Carpeta ' + String(n).padStart(2, '0'), { color: '#8b8b99' }); c.alto = 40;
+  const ref = conPista || pista(A.selPista), base = ref && ref.id !== 'master' ? (ref.carpeta ? pista(ref.carpeta) : ref) : null, i = base ? A.P.pistas.indexOf(base) : -1;
+  A.P.pistas.splice(i < 0 ? 0 : i, 0, c); if (conPista && conPista.tipo !== 'carpeta') conPista.carpeta = c.id; A.selPista = c.id; estructura(); return c;
+}
+function moverACarpeta(t, c) { antes(); if (c) { t.carpeta = c.id; c.cerrada = false; } else delete t.carpeta; estructura(); }
+function moverPista(t, d) {
+  const grupo = A.P.pistas.filter((x) => (x.carpeta && pista(x.carpeta) ? x.carpeta : null) === (t.carpeta && pista(t.carpeta) ? t.carpeta : null)), j = grupo.indexOf(t) + d; if (!grupo[j]) return;
+  antes(); const a = A.P.pistas.indexOf(t), b = A.P.pistas.indexOf(grupo[j]); [A.P.pistas[a], A.P.pistas[b]] = [A.P.pistas[b], A.P.pistas[a]]; estructura();
+}
 async function anadirPista(tipo, opciones = {}) {
+  if (tipo === 'carpeta') return anadirCarpeta();
   const NOM = { audio: 'Audio', inst: 'Instrumento', fx: 'FX', grupo: 'Grupo' }, n = A.P.pistas.filter((t) => t.tipo === tipo).length + 1;
   let v = opciones;
   if (!opciones.directo) {
@@ -166,6 +187,7 @@ function destinos(t) {
 }
 async function borrarPistas() {
   const t = pista(A.selPista); if (!t || t.id === 'master') return;
+  if (t.tipo === 'carpeta') { antes(); for (const h of hijas(t)) delete h.carpeta; A.P.pistas = A.P.pistas.filter((x) => x !== t); A.selPista = A.P.pistas[0]?.id || null; estructura(); return aviso('Carpeta suprimida. Sus pistas siguen en el proyecto.', 3000); }
   if (t.clips.length && (await window.est.confirmar(`¿Suprimir la pista «${t.nombre}» y sus eventos?`, '', ['Suprimir', 'Cancelar'])) !== 0) return;
   antes(); A.P.pistas = A.P.pistas.filter((x) => x !== t);
   for (const x of A.P.pistas) { if (x.out === t.id) x.out = 'master'; x.envios = x.envios.map((e) => (e && e.a === t.id ? null : e)); }
@@ -341,6 +363,7 @@ window.est.al('sep', async (e) => {
   else if (e.evento === 'hecho' && c) {
     antes(); const carpeta = e.carpeta.split(/[\\/]/).pop(), origen = pista(trabajoIA.pista);
     const g = nuevaPista('grupo', 'Stems ' + c.nombre.slice(0, 24)); A.P.pistas.push(g);
+    const cp = nuevaPista('carpeta', 'Stems ' + c.nombre.slice(0, 24), { color: '#8b8b99' }); cp.alto = 40; A.P.pistas.splice(A.P.pistas.indexOf(g), 0, cp); g.carpeta = cp.id;
     const COL = { Voz: '#f472b6', Bateria: '#fbbf24', Bajo: '#60a5fa', Guitarra: '#fb923c', Piano: '#a78bfa', Otros: '#34d399' };
     for (const p of e.pistas) {
       const rel = carpeta + '/' + p.archivo.split(/[\\/]/).pop(), d = await window.est.leerAudio(A.dir, rel); if (!d) continue;
@@ -348,7 +371,7 @@ window.est.al('sep', async (e) => {
       const base = p.nombre.startsWith('Bateria') ? 'Bateria' : p.nombre === 'Voz principal' || p.nombre === 'Coros' ? 'Voz' : p.nombre;
       const t = nuevaPista('audio', p.nombre.replace('Bateria', 'Batería'), { out: g.id, color: COL[base] || '#94a3b8' });
       t.clips.push({ id: uid(), archivo: rel, nombre: t.nombre, ini: c.ini, off: c.off, dur: Math.min(c.dur, buf.duration - c.off), gan: 0 });
-      A.P.pistas.splice(A.P.pistas.indexOf(g), 0, t);
+      t.carpeta = cp.id; A.P.pistas.splice(A.P.pistas.indexOf(g), 0, t);
     }
     if (origen) origen.mute = true; trabajoIA = null; estado(''); aviso(`Separado en ${e.pistas.length} pistas (${Math.round(e.segundos)} s). La pista original queda enmudecida.`); estructura();
   }
@@ -421,6 +444,15 @@ async function configEstudio() {
   if (!v) return; A.aj = await window.est.ajustes({ entrada: v.entrada, salida: v.salida, latGrab: v.latGrab });
   if (A.ctx.setSinkId) A.ctx.setSinkId(v.salida || '').catch((e) => aviso('No se pudo cambiar la salida: ' + e.message)); cerrarEntrada(); conectarMonitores();
 }
+async function detectarTempoSel() {
+  const c = clip([...A.selClips][0]) || A.editor?.clip, t = c && pistaDeClip(c.id); if (!c || !t || t.tipo !== 'audio') return aviso('Selecciona antes un evento de audio.');
+  const buf = A.bufs.get(c.archivo); if (!buf) return aviso('El audio de este evento no está cargado.');
+  estado('Detectando tempo…'); await new Promise((r) => setTimeout(r, 40)); const r = detectarTempo(buf); estado('');
+  if (!r) return aviso('No encuentro un pulso claro en este audio.');
+  const f = (x) => String(Math.round(x * 10) / 10);
+  const v = await dialogo('Tempo detectado', [{ id: 'bpm', etiqueta: 'Tempo (BPM)', tipo: 'num', valor: r.bpm, min: 20, max: 400, paso: 0.1 }, { id: 'n', tipo: 'nota', etiqueta: `Si el pulso real es la mitad o el doble, escribe ${f(r.bpm / 2)} o ${f(r.bpm * 2)}. Al aceptar pasa a ser el tempo del proyecto.` }], 'Usar como tempo');
+  if (!v || !(v.bpm >= 20 && v.bpm <= 400)) return; antes(); A.P.bpm = v.bpm; estructura(); reiniciarSiSuena(); aviso(`Tempo del proyecto: ${f(v.bpm)} BPM.`, 3000);
+}
 async function dialogoTempo() {
   const v = await dialogo('Tempo y compás del proyecto', [{ id: 'bpm', etiqueta: 'Tempo (BPM)', tipo: 'num', valor: A.P.bpm, min: 20, max: 400 }, { id: 'num', etiqueta: 'Compás: tiempos', tipo: 'num', valor: A.P.compas[0], min: 1, max: 16 }, { id: 'den', etiqueta: 'Compás: figura', tipo: 'sel', valor: String(A.P.compas[1]), opciones: ['2', '4', '8', '16'] }]);
   if (!v || !(v.bpm >= 20)) return; antes(); A.P.bpm = clamp(v.bpm, 20, 400); A.P.compas = [clamp(Math.round(v.num) || 4, 1, 16), +v.den]; estructura();
@@ -434,14 +466,14 @@ function comando(id) {
     importarAudio: async () => importarArchivos(await window.est.elegirArchivos('audio'), pista(A.selPista), A.cursor), importarMidi: async () => importarArchivos(await window.est.elegirArchivos('midi'), null, 0),
     exportar: exportarMezcla, deshacer, rehacer, cortar: () => copiar(true), copiar: () => copiar(false), pegar, suprimir, dividir: () => dividirEn(ajustar(A.cursor)), duplicar, silenciarEv: enmudecerEventos,
     todo: seleccionarTodo, nada: () => { A.selClips.clear(); pintar(); }, edGrupo: alternarEdGrupo,
-    pistaAudio: () => anadirPista('audio'), pistaInst: () => anadirPista('inst'), pistaFx: () => anadirPista('fx'), pistaGrupo: () => anadirPista('grupo'), dupPista: duplicarPista, borrarPista: borrarPistas,
-    autoMostrar: () => { const t = pista(A.selPista); if (t) { t.autoVis = !t.autoVis; todo(); } }, tempo: dialogoTempo,
+    pistaAudio: () => anadirPista('audio'), pistaInst: () => anadirPista('inst'), pistaFx: () => anadirPista('fx'), pistaGrupo: () => anadirPista('grupo'), pistaCarpeta: () => anadirPista('carpeta'), dupPista: duplicarPista, borrarPista: borrarPistas,
+    autoMostrar: () => { const t = pista(A.selPista); if (t) { t.autoVis = !t.autoVis; todo(); } }, tempo: dialogoTempo, detectarTempo: detectarTempoSel,
     editorAudio: () => abrirEditorDeSeleccion('audio'), editorTeclas: () => abrirEditorDeSeleccion('inst'), hitpoints: () => conEditorAudio((e) => e.modo('hit')), trocear: () => conEditorAudio((e) => e.trocear()), hitWarp: () => conEditorAudio((e) => e.hitAWarp()),
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; pintarTransporte(); }, locSel: locALaSeleccion,
     mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
-    cerrando: async () => { if (await confirmarCambios()) { A.cerrando = true; window.est.cerrarYa(); } },
+    cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();
 }
@@ -473,7 +505,7 @@ const teclaGlobal = (e) => {
   const h = { 1: 'sel', 3: 'div', 5: 'bor', 8: 'dib', 7: 'mut' }[e.key]; if (h) { A.herramienta = h; pintarHerramientas(); return; }
   const t = pista(A.selPista);
   if (t && k === 'm') { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); } if (t && k === 's') { antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }
-  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const i = A.P.pistas.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1); if (A.P.pistas[i]) { A.selPista = A.P.pistas[i].id; todo(); } e.preventDefault(); }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const pv = pistasVista(), i = pv.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1); if (pv[i]) { A.selPista = pv[i].id; todo(); } e.preventDefault(); }
   if (e.key === 'Escape') cerrarFlotantes();
 };
 document.addEventListener('keydown', teclaGlobal);

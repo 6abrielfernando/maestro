@@ -19,14 +19,14 @@ function respuestaImpulso(c, dec, brillo) {
   irCache.set(k, b); return b;
 }
 function crearFx(c, ins, P) {
-  const e = c.createGain(), s = c.createGain(); let poner;
-  if (ins.tipo === 'comp') { const d = c.createDynamicsCompressor(), g = c.createGain(); e.connect(d); d.connect(g); g.connect(s); poner = (p) => { d.threshold.value = p.umbral; d.ratio.value = p.ratio; d.attack.value = p.ataque; d.release.value = p.relajacion; d.knee.value = 6; g.gain.value = dbAGan(p.ganancia); }; }
+  const e = c.createGain(), s = c.createGain(); let poner, extra = {};
+  if (ins.tipo === 'comp') { const d = c.createDynamicsCompressor(), g = c.createGain(); e.connect(d); d.connect(g); g.connect(s); const anE = c.createAnalyser(), anS = c.createAnalyser(); anE.fftSize = anS.fftSize = 1024; e.connect(anE); s.connect(anS); extra = { comp: d, anE, anS }; poner = (p) => { d.threshold.value = p.umbral; d.ratio.value = p.ratio; d.attack.value = p.ataque; d.release.value = p.relajacion; d.knee.value = 6; g.gain.value = dbAGan(p.ganancia); }; }
   else if (ins.tipo === 'reverb') { const seco = c.createGain(), moj = c.createGain(), pre = c.createDelay(0.2), cv = c.createConvolver(); e.connect(seco); seco.connect(s); e.connect(pre); pre.connect(cv); cv.connect(moj); moj.connect(s); let clave = ''; poner = (p) => { seco.gain.value = Math.cos(p.mezcla * Math.PI / 2); moj.gain.value = Math.sin(p.mezcla * Math.PI / 2); pre.delayTime.value = p.predelay; const k = p.decaimiento + '|' + p.brillo; if (k !== clave) { clave = k; cv.buffer = respuestaImpulso(c, p.decaimiento, p.brillo); } }; }
   else if (ins.tipo === 'delay') { const seco = c.createGain(), moj = c.createGain(), d = c.createDelay(4), fb = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; e.connect(seco); seco.connect(s); e.connect(d); d.connect(f); f.connect(fb); fb.connect(d); f.connect(moj); moj.connect(s); poner = (p) => { seco.gain.value = 1; moj.gain.value = p.mezcla; d.delayTime.value = clamp(p.tiempo * 60 / P.bpm, 0.01, 4); fb.gain.value = p.realim; f.frequency.value = p.tono; }; }
   else if (ins.tipo === 'sat') { const w = c.createWaveShaper(), g = c.createGain(); w.oversample = '2x'; e.connect(w); w.connect(g); g.connect(s); poner = (p) => { const k = 1 + p.cantidad * 30, cu = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cu[i] = Math.tanh(k * x) / Math.tanh(k); } w.curve = cu; g.gain.value = dbAGan(p.salida) / (1 + p.cantidad * 0.8); }; }
   else if (ins.tipo === 'filtro') { const f = c.createBiquadFilter(); e.connect(f); f.connect(s); poner = (p) => { f.type = ['lowpass', 'highpass', 'bandpass'][Math.round(p.tipo)] || 'lowpass'; f.frequency.value = p.corte; f.Q.value = p.reson; }; }
   else { e.connect(s); poner = (p) => { s.gain.value = dbAGan(p.ganancia ?? 0); }; }
-  poner(ins.p); return { in: e, out: s, poner };
+  poner(ins.p); return { in: e, out: s, poner, ...extra };
 }
 
 // ---------- EQ de canal: corte de graves, 4 bandas y corte de agudos (como el canal de Cubase) ----------
@@ -50,7 +50,14 @@ const SINTES = {
 };
 let ruidoBuf = null;
 class Sinte {
-  constructor(c, destino, preset) { this.c = c; this.dest = destino; this.p = SINTES[preset] || SINTES['Piano eléctrico']; this.vivas = new Set(); }
+  constructor(c, destino, preset) { this.c = c; this.dest = destino; this.p = SINTES[preset] || SINTES['Piano eléctrico']; this.vivas = new Set();
+    // Controladores: expresión (ganancia), modulación (vibrato), pitch bend y brillo (filtro), automatizables
+    this.expr = c.createGain(); this.expr.connect(destino); this.dest = this.expr;
+    this.lfo = c.createOscillator(); this.lfo.frequency.value = 5.5; this.modGan = c.createGain(); this.modGan.gain.value = 0; this.lfo.connect(this.modGan); this.lfo.start();
+    this.bend = c.createConstantSource(); this.bend.offset.value = 0; this.bend.start();
+    this.brillo = c.createConstantSource(); this.brillo.offset.value = 0; this.brillo.start();
+  }
+  reposo() { this.expr.gain.value = 1; this.modGan.gain.value = 0; this.bend.offset.value = 0; this.brillo.offset.value = 0; }
   /** Empieza una nota; devuelve { off(t) }. */
   on(n, v, t) {
     const c = this.c, p = this.p, vel = (v / 127) ** 1.5 * 0.35;
@@ -58,8 +65,8 @@ class Sinte {
     const vca = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.8;
     f.frequency.setValueAtTime(Math.min(18000, p.corte + p.envF * (v / 127)), t); f.frequency.setTargetAtTime(p.corte, t + p.a, p.d / 3);
     vca.gain.setValueAtTime(0, t); vca.gain.linearRampToValueAtTime(vel, t + p.a); vca.gain.setTargetAtTime(vel * p.s, t + p.a, p.d / 3);
-    const oscs = p.osc.map(([tipo, semis, g, det]) => { const o = c.createOscillator(), og = c.createGain(); o.type = tipo; o.frequency.value = 440 * Math.pow(2, (n + semis - 69) / 12); if (det) o.detune.value = det; og.gain.value = g; o.connect(og); og.connect(f); o.start(t); return o; });
-    f.connect(vca); vca.connect(this.dest);
+    const oscs = p.osc.map(([tipo, semis, g, det]) => { const o = c.createOscillator(), og = c.createGain(); o.type = tipo; o.frequency.value = 440 * Math.pow(2, (n + semis - 69) / 12); if (det) o.detune.value = det; og.gain.value = g; this.modGan.connect(o.detune); this.bend.connect(o.detune); o.connect(og); og.connect(f); o.start(t); return o; });
+    this.brillo.connect(f.detune); f.connect(vca); vca.connect(this.dest);
     const voz = { oscs, vca, fin: Infinity }; this.vivas.add(voz);
     return { off: (t2) => { t2 = Math.max(t2, t + 0.01); vca.gain.cancelScheduledValues(t2); vca.gain.setTargetAtTime(0, t2, p.r / 4); oscs.forEach((o) => o.stop(t2 + p.r * 1.5 + 0.05)); oscs[0].onended = () => { vca.disconnect(); this.vivas.delete(voz); }; } };
   }
@@ -83,7 +90,21 @@ class Sinte {
 }
 
 // ---------- automatización ----------
-const AUTO = { vol: { nombre: 'Volumen', min: -60, max: 6 }, pan: { nombre: 'Panorama', min: -1, max: 1 } };
+const AUTO = { vol: { nombre: 'Volumen', min: -60, max: 6 }, pan: { nombre: 'Panorama', min: -1, max: 1 },
+  // Controladores MIDI de las pistas de instrumento (lin: escala lineal; def: valor sin automatización)
+  cc11: { nombre: 'Expresión (CC 11)', min: 0, max: 127, def: 127, lin: true, inst: true },
+  cc64: { nombre: 'Pedal de sustain (CC 64)', min: 0, max: 127, def: 0, lin: true, inst: true, escalon: true },
+  cc1: { nombre: 'Modulación (CC 1)', min: 0, max: 127, def: 0, lin: true, inst: true },
+  cc74: { nombre: 'Brillo / filtro (CC 74)', min: 0, max: 127, def: 64, lin: true, inst: true },
+  pb: { nombre: 'Pitch bend (±2 semitonos)', min: -2, max: 2, def: 0, lin: true, inst: true } };
+const CC_INST = ['cc11', 'cc64', 'cc1', 'cc74', 'pb'];
+/** Con el pedal pisado al acabar la nota, la nota dura hasta que se suelta (negras). */
+function finConPedal(t, fin) {
+  const a = t.auto?.cc64; if (!a?.leer || !a.puntos.length || valorAuto(a.puntos, fin) < 64) return fin;
+  let prev = { t: fin, v: valorAuto(a.puntos, fin) };
+  for (const p of a.puntos) { if (p.t <= fin) continue; if (p.v < 64) return prev.t + (p.t - prev.t) * (prev.v - 64) / Math.max(1e-9, prev.v - p.v); prev = p; }
+  return fin + 16;
+}
 const autoInfo = (param) => AUTO[param] || (param.startsWith('env') ? { nombre: 'Envío ' + (+param.slice(3) + 1) + ': nivel', min: -60, max: 6 } : null);
 /** Valor de una curva de automatización en el tiempo t (negras). */
 function valorAuto(puntos, t) {
@@ -96,7 +117,7 @@ class Motor {
   constructor(ctx, P, bufs, proc, opt = {}) { this.ctx = ctx; this.P = P; this.bufs = bufs; this.proc = proc; this.offline = !!opt.offline; this.tiras = new Map(); this.fuentes = new Set(); this.sonando = false; this.b0 = 0; this.t0 = 0; this.construir(); }
   seg(b) { return b * 60 / this.P.bpm; }
   beat(s) { return s * this.P.bpm / 60; }
-  canales() { return [...this.P.pistas, this.P.master]; }
+  canales() { return [...this.P.pistas.filter((t) => t.tipo !== 'carpeta'), this.P.master]; }
 
   construir() {
     const c = this.ctx;
@@ -155,7 +176,7 @@ class Motor {
     if (this.sonando) this.stop();
     const c = this.ctx; this.b0 = Math.max(0, desdeBeat); this.t0 = c.currentTime + (this.offline ? 0 : 0.06); this.sonando = true;
     const ps = this.seg(this.b0);
-    for (const t of this.P.pistas) {
+    for (const t of this.P.pistas) { if (t.tipo === 'carpeta') continue;
       const s = this.tiras.get(t.id);
       if (t.tipo === 'audio') for (const cl of t.clips) {
         if (cl.mute) continue; const buf = this.proc.get(cl.id) || this.bufs.get(cl.archivo); if (!buf) continue;
@@ -174,14 +195,16 @@ class Motor {
   }
   programarMidi(desde, hasta) { // segundos del proyecto
     const P = this.P, ps = this.seg(this.b0);
-    for (const t of P.pistas) {
+    for (const t of P.pistas) { if (t.tipo === 'carpeta') continue;
       if (t.tipo !== 'inst') continue; const s = this.tiras.get(t.id);
-      for (const cl of t.clips) { if (cl.mute) continue; for (const n of cl.notas) { if (n.t < 0 || n.t >= cl.len) continue; const a = this.seg(cl.ini + n.t); if (a < desde || a >= hasta) continue; s.sinte.nota(n.n, n.v, this.t0 + a - ps, this.seg(Math.min(n.d, cl.len - n.t))); } }
+      for (const cl of t.clips) { if (cl.mute) continue; for (const n of cl.notas) { if (n.t < 0 || n.t >= cl.len) continue; const a = this.seg(cl.ini + n.t); if (a < desde || a >= hasta) continue; const b0 = cl.ini + n.t, b1 = b0 + Math.min(n.d, cl.len - n.t); s.sinte.nota(n.n, n.v, this.t0 + a - ps, this.seg(s.sinte.p.bateria ? b1 - b0 : finConPedal(t, b1) - b0)); } }
     }
     if (P.metronomo && !this.offline) { const neg = 60 / P.bpm; for (let k = Math.ceil(desde / neg - 1e-6); k * neg < hasta; k++) { const o = this.ctx.createOscillator(), g = this.ctx.createGain(), t = this.t0 + k * neg - ps; if (t < this.ctx.currentTime) continue; o.frequency.value = k % P.compas[0] === 0 ? 1600 : 1000; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05); o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + 0.06); } }
   }
   /** Parámetro de audio que corresponde a una curva de automatización. */
-  paramDe(s, param) { return param === 'vol' ? [s.fader.gain, dbAGan] : param === 'pan' ? [s.pan.pan, (v) => v] : param.startsWith('env') && s.env[+param.slice(3)] ? [s.env[+param.slice(3)].gain, dbAGan] : [null]; }
+  paramDe(s, param) {
+    if (AUTO[param]?.inst) { const z = s.sinte; if (!z) return [null]; return param === 'cc11' ? [z.expr.gain, (v) => (v / 127) ** 2] : param === 'cc1' ? [z.modGan.gain, (v) => v / 127 * 60] : param === 'pb' ? [z.bend.offset, (v) => v * 100] : param === 'cc74' ? [z.brillo.offset, (v) => (v - 64) / 64 * 2400] : [null]; }
+    return param === 'vol' ? [s.fader.gain, dbAGan] : param === 'pan' ? [s.pan.pan, (v) => v] : param.startsWith('env') && s.env[+param.slice(3)] ? [s.env[+param.slice(3)].gain, dbAGan] : [null]; }
   programarAuto(ps) {
     for (const s of this.tiras.values()) for (const [param, a] of Object.entries(s.t.auto || {})) {
       if (!a.leer || !a.puntos.length) continue; const [ap, conv] = this.paramDe(s, param); if (!ap) continue;
@@ -192,7 +215,7 @@ class Motor {
   stop() {
     if (!this.sonando) return; this.b0 = this.posBeat(); this.sonando = false; clearInterval(this.iv);
     for (const f of this.fuentes) { try { f.onended = null; f.stop(); f.disconnect(); } catch {} } this.fuentes.clear();
-    for (const s of this.tiras.values()) { s.sinte?.callar(); for (const param of Object.keys(s.t.auto || {})) { const [ap] = this.paramDe(s, param); if (ap) ap.cancelScheduledValues(0); } s.fader.gain.value = dbAGan(s.t.vol); s.pan.pan.value = s.t.pan; (s.t.envios || []).forEach((e, i) => { if (s.env[i]) s.env[i].gain.value = e && e.on ? dbAGan(e.nivel) : 0; }); }
+    for (const s of this.tiras.values()) { s.sinte?.callar(); s.sinte?.reposo(); for (const param of Object.keys(s.t.auto || {})) { const [ap] = this.paramDe(s, param); if (ap) ap.cancelScheduledValues(0); } s.fader.gain.value = dbAGan(s.t.vol); s.pan.pan.value = s.t.pan; (s.t.envios || []).forEach((e, i) => { if (s.env[i]) s.env[i].gain.value = e && e.on ? dbAGan(e.nivel) : 0; }); }
   }
 }
 

@@ -1,5 +1,5 @@
 // Estudio — proceso principal: ventana, menús (con el árbol de Cubase), proyectos en disco, Separador y actualizaciones.
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu, session } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, session, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -48,9 +48,9 @@ function menu() {
       { type: 'separator' }, c('todo', 'Seleccionar todo', 'Ctrl+A'), c('nada', 'Anular selección', 'Ctrl+Shift+A'),
       { type: 'separator' }, c('edGrupo', 'Edición en grupo (pistas del mismo grupo)', 'K')] },
     { label: 'Proyecto', submenu: [
-      { label: 'Añadir pista', submenu: [c('pistaAudio', 'Audio…'), c('pistaInst', 'Instrumento…'), c('pistaFx', 'Canal FX…'), c('pistaGrupo', 'Canal de grupo…')] },
+      { label: 'Añadir pista', submenu: [c('pistaAudio', 'Audio…'), c('pistaInst', 'Instrumento…'), c('pistaFx', 'Canal FX…'), c('pistaGrupo', 'Canal de grupo…'), { type: 'separator' }, c('pistaCarpeta', 'Carpeta')] },
       c('dupPista', 'Duplicar pistas'), c('borrarPista', 'Suprimir pistas seleccionadas'), { type: 'separator' },
-      c('autoMostrar', 'Mostrar automatización', 'Ctrl+Shift+T'), { type: 'separator' }, c('tempo', 'Tempo y compás del proyecto…')] },
+      c('autoMostrar', 'Mostrar automatización', 'Ctrl+Shift+T'), { type: 'separator' }, c('tempo', 'Tempo y compás del proyecto…'), c('detectarTempo', 'Detectar tempo del evento seleccionado')] },
     { label: 'Audio', submenu: [
       c('editorAudio', 'Abrir editor de muestras'), c('hitpoints', 'Hitpoints: calcular'), c('trocear', 'Hitpoints: dividir eventos en hitpoints'), c('hitWarp', 'Hitpoints: crear marcadores de warp'),
       { type: 'separator' }, c('variaudio', 'VariAudio: analizar afinación'), c('warpQuitar', 'AudioWarp: quitar estirado'),
@@ -73,7 +73,7 @@ function crear() {
   // Ventanas aparte (MixConsole y editor): las abre la interfaz con window.open y comparten su estado
   ventana.webContents.setWindowOpenHandler(({ url, frameName }) => ((url === 'about:blank' || url === '') && /^studio-(mezcla|editor)$/.test(frameName)
     ? { action: 'allow', overrideBrowserWindowOptions: { minWidth: 480, minHeight: 220, backgroundColor: '#0f0f13', icon: path.join(__dirname, 'ui', 'icono.png'), autoHideMenuBar: true } } : { action: 'deny' }));
-  ventana.webContents.on('did-create-window', (w) => { if (process.platform !== 'darwin') w.removeMenu(); });
+  ventana.webContents.on('did-create-window', (w) => { if (process.platform !== 'darwin') w.removeMenu(); if (!visible(w.getBounds())) w.center(); });
   ventana.on('closed', () => { for (const w of BrowserWindow.getAllWindows()) if (w !== ventana) w.destroy(); });
   let puedeCerrar = false;
   ventana.on('close', (e) => { if (puedeCerrar) return; e.preventDefault(); enviar('menu', 'cerrando'); });
@@ -100,6 +100,17 @@ app.on('window-all-closed', () => { motorSep?.kill(); app.quit(); });
 
 // ---------- proyectos ----------
 ipcMain.handle('version', () => VERSION);
+// Posición de la ventana principal (se guarda con el proyecto). Si la pantalla ya no está, no se mueve fuera de la vista.
+const visible = (b) => screen.getAllDisplays().some((d) => { const a = d.workArea; return b.x < a.x + a.width - 80 && b.x + b.width > a.x + 80 && b.y >= a.y - 10 && b.y < a.y + a.height - 60; });
+ipcMain.handle('ventana:limites', (_e, l) => {
+  if (!ventana) return null;
+  if (l && Number.isFinite(l.x + l.y + l.w + l.h)) {
+    if (ventana.isMaximized()) ventana.unmaximize();
+    const b = { x: Math.round(l.x), y: Math.round(l.y), width: Math.max(1000, Math.round(l.w)), height: Math.max(640, Math.round(l.h)) };
+    if (visible(b)) ventana.setBounds(b); if (l.max) ventana.maximize();
+  }
+  const n = ventana.getNormalBounds(); return { x: n.x, y: n.y, w: n.width, h: n.height, max: ventana.isMaximized() };
+});
 ipcMain.handle('ajustes', (_e, cambios) => { const a = { ...leerAjustes(), ...(cambios || {}) }; if (cambios) guardarAjustes(a); return a; });
 ipcMain.handle('proy:nuevo', () => {
   // Las carpetas temporales vacías de sesiones anteriores se limpian

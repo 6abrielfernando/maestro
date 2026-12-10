@@ -93,3 +93,27 @@ function detectarHitpoints(buf, sens = 0.5) {
   }
   return res;
 }
+
+// ---------- detección de tempo ----------
+// Envolvente de ataques (200 por segundo) y autocorrelación entre 60 y 200 BPM; se afina con el múltiplo de 4 tiempos.
+function detectarTempo(buf) {
+  const sr = buf.sampleRate, salto = Math.round(sr / 200), fr = sr / salto, n = Math.floor(Math.min(buf.length, sr * 150) / salto); if (n < fr * 4) return null;
+  const a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null, env = new Float32Array(n); let prev = 0, media = 0;
+  for (let i = 0; i < n; i++) { let s = 0; const o = i * salto; for (let j = 0; j < salto; j++) { const v = b ? (a[o + j] + b[o + j]) * 0.5 : a[o + j]; s += v * v; } const e = Math.sqrt(Math.sqrt(s / salto)); env[i] = Math.max(0, e - prev); prev = e; media += env[i]; }
+  media /= n; if (media < 1e-5) return null;
+  { const c = Float32Array.from(env); for (let i = 3; i < n - 3; i++) env[i] = (c[i - 3] + 2 * c[i - 2] + 3 * c[i - 1] + 4 * c[i] + 3 * c[i + 1] + 2 * c[i + 2] + c[i + 3]) / 16; }   // tolera ataques que caen entre dos muestras de la envolvente
+  for (let i = 0; i < n; i++) env[i] -= media;
+  const ac = (d) => { d = Math.round(d); if (d >= n - 8) return 0; let s = 0; for (let i = 0; i + d < n; i++) s += env[i] * env[i + d]; return s / (n - d); };
+  const e0 = ac(0); let mejor = 0, dMejor = 0;
+  for (let d = Math.floor(fr * 60 / 200); d <= Math.ceil(fr * 60 / 60); d++) {
+    const bpm = 60 * fr / d, peso = Math.exp(-0.5 * (Math.log2(bpm / 120) / 0.6) ** 2), v = (ac(d) + ac(d * 2) + ac(d * 3) + ac(d * 4)) * peso;
+    if (v > mejor) { mejor = v; dMejor = d; }
+  }
+  const fuerza = Math.max(ac(dMejor), ac(dMejor * 2)); if (!dMejor || fuerza < e0 * 0.03) return null;
+  // Afinar: el pico cerca de 4 tiempos da cuatro veces más resolución; después, parábola entre vecinos
+  let k = 4; while (k > 1 && dMejor * k >= n / 2) k--;
+  let dp = dMejor * k, vp = -Infinity; for (let d = dMejor * k - k * 2; d <= dMejor * k + k * 2; d++) { const v = ac(d); if (v > vp) { vp = v; dp = d; } }
+  const y0 = ac(dp - 1), y2 = ac(dp + 1), den = y0 - 2 * vp + y2, fino = dp + (den < 0 ? 0.5 * (y0 - y2) / den : 0);
+  let bpm = 60 * fr * k / fino; if (Math.abs(bpm - Math.round(bpm)) < 0.25) bpm = Math.round(bpm); else bpm = Math.round(bpm * 10) / 10;
+  return { bpm, confianza: clamp(fuerza / e0 * 4, 0, 1) };
+}

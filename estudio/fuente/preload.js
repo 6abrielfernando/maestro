@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const inv = (c) => (...a) => ipcRenderer.invoke(c, ...a);
 contextBridge.exposeInMainWorld('est', {
   plataforma: process.platform,
-  version: inv('version'), ajustes: inv('ajustes'),
+  version: inv('version'), ajustes: inv('ajustes'), limites: inv('ventana:limites'),
   nuevo: inv('proy:nuevo'), abrir: inv('proy:abrir'), guardar: inv('proy:guardar'), guardarComo: inv('proy:guardarComo'),
   elegirArchivos: inv('dialogo:archivos'), importar: inv('audio:importar'), leerArchivo: inv('archivo:leer'),
   leerAudio: inv('audio:leer'), escribirAudio: inv('audio:escribir'), rutaAudio: inv('audio:ruta'),

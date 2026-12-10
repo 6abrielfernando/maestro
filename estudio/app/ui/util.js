@@ -75,3 +75,14 @@ function leerMidi(ab) {
   }
   return res;
 }
+
+// Iconos de tipo de pista (trazo, heredan el color del texto)
+const SVG_TIPO = {
+  audio: '<path d="M2 8h1.2M4.6 5.5v5M7.2 2.5v11M9.8 5v6M12.4 6.5v3M14.6 8h.4"/>',
+  inst: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 8.5V13M10 8.5V13"/><path d="M5 3h2v5.5H5zM9 3h2v5.5H9z" fill="currentColor"/>',
+  fx: '<circle cx="8" cy="8" r="5.5"/><path d="M8 8l2.8-2.8"/><circle cx="8" cy="8" r="1" fill="currentColor"/>',
+  grupo: '<path d="M2 3.5h3c2.6 0 2.6 4.5 5.2 4.5H14M2 12.5h3c2.6 0 2.6-4.5 5.2-4.5M2 8h12M11.8 5.8L14 8l-2.2 2.2"/>',
+  carpeta: '<path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.5 1.6H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
+  ia: '<path d="M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.500-1.500z"/>',
+};
+const icono = (tipo) => { const s = document.createElement('span'); s.className = 'ico'; s.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true">${SVG_TIPO[tipo] || SVG_TIPO.audio}</svg>`; return s; };
