@@ -307,16 +307,26 @@ async function grabar() {
   if (!armadas.length) { const t = pista(A.selPista); if (t && (t.tipo === 'audio' || t.tipo === 'inst')) { t.arm = true; armadas = [t]; pintarCabeceras(); } else return aviso('Activa el botón de grabación (●) en una pista de audio o de instrumento.'); }
   const audio = armadas.filter((t) => t.tipo === 'audio');
   await A.ctx.resume();
-  if (audio.length && !(await abrirEntrada())) return;
+  const nat = motorEsNativo(); let tomaNativa = null;
+  if (audio.length && !nat && !(await abrirEntrada())) return;
   if (A.motor.sonando) A.motor.stop();
-  A.grab = { b0: A.cursor, trozos: [], audio, inst: armadas.filter((t) => t.tipo === 'inst'), notas: [], abiertas: {} };
-  if (audio.length) { nodoGrab.port.onmessage = (e) => { if (e.data.fin) A.grab?.fin?.(); else A.grab?.trozos.push(e.data); }; nodoGrab.port.postMessage('on'); }
+  if (audio.length && nat) { await A.motor.enviarYa(); const r = await window.est.motorOrden({ cmd: 'grabar', dir: A.dir, nombre: `${audio[0].nombre}_${String(audio[0].clips.length + 1).padStart(2, '0')}.wav`, canales: audio[0].entrada || 'st' }); if (!r.ok) return aviso('No se pudo preparar la grabación: ' + (r.error || '')); tomaNativa = r.archivo; }
+  A.grab = { b0: A.cursor, trozos: [], audio, inst: armadas.filter((t) => t.tipo === 'inst'), notas: [], abiertas: {}, tomaNativa };
+  if (audio.length && !nat) { nodoGrab.port.onmessage = (e) => { if (e.data.fin) A.grab?.fin?.(); else A.grab?.trozos.push(e.data); }; nodoGrab.port.postMessage('on'); }
   play(A.cursor); A.grab.t0 = A.motor.t0; pintarTransporte();
 }
 async function pararGrabacion() {
   const g = A.grab; if (!g) return; const fin = A.motor.posBeat(); A.motor.stop(); A.cursor = fin;
+  if (g.tomaNativa) {
+    // El motor nativo cierra el archivo al parar y dice cuánta latencia compensar
+    const e = await new Promise((r) => { MotorNativo.alGrabado = (x) => { MotorNativo.alGrabado = null; r(x); }; setTimeout(() => { if (MotorNativo.alGrabado) { MotorNativo.alGrabado = null; r(null); } }, 4000); });
+    A.grab = null; antes();
+    try { const d = await window.est.leerAudio(A.dir, g.tomaNativa), buf = d && await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)), lat = Math.min(0.5, e?.latencia || 0);
+      if (buf && buf.duration - lat > 0.05) { A.bufs.set(g.tomaNativa, buf); for (const t of g.audio) t.clips.push({ id: uid(), archivo: g.tomaNativa, nombre: g.tomaNativa.replace(/\.wav$/, ''), ini: g.b0, off: lat, dur: buf.duration - lat, gan: 0 }); } else aviso('La grabación quedó vacía. Revisa la entrada de la tarjeta.', 7000);
+    } catch (x) { aviso('No se pudo leer la grabación: ' + x.message, 7000); }
+  } else {
   if (g.audio.length) { await new Promise((r) => { g.fin = r; nodoGrab.port.postMessage('off'); setTimeout(r, 500); }); }
-  A.grab = null; antes();
+  A.grab = null; antes(); }
   if (g.audio.length && g.trozos.length) {
     const sr = A.ctx.sampleRate, total = g.trozos.reduce((s, x) => s + x.ch[0].length, 0);
     // Se descarta lo capturado antes de arrancar y se compensa la latencia de entrada y salida
@@ -340,6 +350,7 @@ async function pararGrabacion() {
 const sonandoMidi = new Map();
 function notaMidi(on, n, v) {
   const dest = A.P.pistas.filter((t) => t.tipo === 'inst' && (t.arm || t.monitor)); const t0 = pista(A.selPista); if (!dest.length && t0?.tipo === 'inst') dest.push(t0);
+  if (motorEsNativo()) for (const t of dest) window.est.motorOrden({ cmd: 'midi', pista: t.id, on, n, v });
   if (on) { A.ctx.resume(); sonandoMidi.set(n, dest.map((t) => A.motor.tiras.get(t.id)?.sinte?.on(n, v, A.ctx.currentTime))); if (A.grab && A.grab.inst.length) { const o = { t: A.motor.posBeat(), n, v, d: null }; A.grab.notas.push(o); A.grab.abiertas[n] = o; } }
   else { (sonandoMidi.get(n) || []).forEach((h) => h?.off(A.ctx.currentTime)); sonandoMidi.delete(n); const o = A.grab?.abiertas[n]; if (o) { o.d = A.motor.posBeat() - o.t; delete A.grab.abiertas[n]; } }
 }
@@ -352,6 +363,7 @@ async function exportarMezcla() {
   if (!A.P.pistas.some((t) => t.clips.length)) return aviso('El proyecto está vacío.');
   const usarLoc = A.loc.r > A.loc.l && A.loc.ciclo;
   const v = await dialogo('Exportar mezcla de audio', [{ id: 'rango', etiqueta: 'Qué exportar', tipo: 'sel', valor: usarLoc ? 'loc' : 'todo', opciones: [{ v: 'todo', t: 'Todo el proyecto' }, { v: 'loc', t: 'Entre los localizadores' }] }, { id: 'bits', etiqueta: 'Formato', tipo: 'sel', valor: '24', opciones: [{ v: '16', t: 'WAV 16 bits' }, { v: '24', t: 'WAV 24 bits' }, { v: '32', t: 'WAV 32 bits flotante' }] }], 'Exportar'); if (!v) return;
+  if (motorEsNativo()) { const f = await window.est.exportarRuta(A.P.nombre); if (!f) return; estado('Exportando la mezcla…'); await A.motor.exportar(v.rango === 'loc' ? A.loc.l : 0, v.rango === 'loc' ? A.loc.r : finProyecto(A.P) + 4, f); estado(''); window.est.mostrarArchivo(f); return aviso('Mezcla exportada (WAV de 24 bits).'); }
   estado('Exportando la mezcla…'); await new Promise((r) => setTimeout(r, 30));
   const buf = await mezclar(JSON.parse(JSON.stringify(A.P)), A.bufs, A.proc, A.ctx.sampleRate, v.rango === 'loc' ? A.loc.l : 0, v.rango === 'loc' ? A.loc.r : null);
   estado(''); const f = await window.est.exportar(aWav(buf, +v.bits), A.P.nombre); if (f) aviso('Mezcla exportada.');
@@ -482,7 +494,7 @@ function comando(id) {
     editorAudio: () => abrirEditorDeSeleccion('audio'), editorTeclas: () => abrirEditorDeSeleccion('inst'), hitpoints: () => conEditorAudio((e) => e.modo('hit')), trocear: () => conEditorAudio((e) => e.trocear()), hitWarp: () => conEditorAudio((e) => e.hitAWarp()),
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
-    play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; pintarTransporte(); }, locSel: locALaSeleccion,
+    play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
     plugins: () => abrirPlugins(), motorNativo: alternarMotorNativo, mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
     cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];

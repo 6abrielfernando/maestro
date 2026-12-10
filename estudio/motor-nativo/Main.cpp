@@ -13,6 +13,8 @@
 //   {"cmd":"mezcla","id":"…","vol":-6,"pan":0,"mute":false,"solo":false}   cambia una pista en caliente
 //   {"cmd":"editor","pista":"…","ranura":-1}    abre la ventana de un plugin (-1: el instrumento)
 //   {"cmd":"estados"}                           devuelve el estado de cada plugin, para guardarlo con el proyecto
+//   {"cmd":"midi","pista":"…","on":true,"n":60,"v":100}   nota en directo al instrumento de una pista (teclado MIDI)
+//   {"cmd":"grabar","archivo":"…wav","canales":"st"}   prepara la grabación de la entrada; empieza con el siguiente play y acaba con stop
 //   {"cmd":"bounce","desde":0,"hasta":16,"archivo":"…wav"}   mezcla a un archivo sin tarjeta
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <iostream>
@@ -32,15 +34,35 @@ private: std::function<void()> cerrar;
 };
 
 // ====================== mezclador del proyecto ======================
-struct ClipAudio { std::shared_ptr<AudioBuffer<float>> datos; double ini = 0, off = 0, dur = 0; float gan = 1; };
+struct ClipAudio { std::shared_ptr<AudioBuffer<float>> datos; double ini = 0, off = 0, dur = 0, fin = 0.003, fout = 0.003; float gan = 1; };
+// Filtro de segundo orden con las mismas fórmulas que el EQ del motor interno (las del estándar Web Audio)
+struct Bicuad {
+  double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] = { 0, 0 }, z2[2] = { 0, 0 }; bool activo = false;
+  void poner(const String& tipo, double f, double g, double q, double sr) {
+    const double pi = MathConstants<double>::pi, w = 2 * pi * jlimit(10.0, sr * 0.49, f) / sr, cw = std::cos(w), sw = std::sin(w); double B0 = 1, B1 = 0, B2 = 0, A0 = 1, A1 = 0, A2 = 0;
+    if (tipo == "lowpass" || tipo == "highpass") { const double al = sw / (2 * std::pow(10.0, q / 20.0)); if (tipo == "lowpass") { B0 = (1 - cw) / 2; B1 = 1 - cw; B2 = B0; } else { B0 = (1 + cw) / 2; B1 = -(1 + cw); B2 = B0; } A0 = 1 + al; A1 = -2 * cw; A2 = 1 - al; }
+    else if (tipo == "peaking") { const double A = std::pow(10.0, g / 40.0), al = sw / (2 * jmax(0.05, q)); B0 = 1 + al * A; B1 = -2 * cw; B2 = 1 - al * A; A0 = 1 + al / A; A1 = -2 * cw; A2 = 1 - al / A; }
+    else if (tipo == "notch") { const double al = sw / (2 * jmax(0.05, q)); B0 = 1; B1 = -2 * cw; B2 = 1; A0 = 1 + al; A1 = -2 * cw; A2 = 1 - al; }
+    else if (tipo == "lowshelf" || tipo == "highshelf") { const double A = std::pow(10.0, g / 40.0), al = sw / 2 * std::sqrt(2.0), r = 2 * std::sqrt(A) * al;
+      if (tipo == "lowshelf") { B0 = A * ((A + 1) - (A - 1) * cw + r); B1 = 2 * A * ((A - 1) - (A + 1) * cw); B2 = A * ((A + 1) - (A - 1) * cw - r); A0 = (A + 1) + (A - 1) * cw + r; A1 = -2 * ((A - 1) + (A + 1) * cw); A2 = (A + 1) + (A - 1) * cw - r; }
+      else { B0 = A * ((A + 1) + (A - 1) * cw + r); B1 = -2 * A * ((A - 1) + (A + 1) * cw); B2 = A * ((A + 1) + (A - 1) * cw - r); A0 = (A + 1) - (A - 1) * cw + r; A1 = 2 * ((A - 1) - (A + 1) * cw); A2 = (A + 1) - (A - 1) * cw - r; } }
+    b0 = B0 / A0; b1 = B1 / A0; b2 = B2 / A0; a1 = A1 / A0; a2 = A2 / A0; activo = true;
+  }
+  void procesar(float* x, int n, int ch) { double s1 = z1[ch], s2 = z2[ch]; for (int i = 0; i < n; ++i) { const double e = x[i], y = b0 * e + s1; s1 = b1 * e - a1 * y + s2; s2 = b2 * e - a2 * y; x[i] = (float) y; } z1[ch] = std::abs(s1) < 1e-20 ? 0 : s1; z2[ch] = std::abs(s2) < 1e-20 ? 0 : s2; }
+};
+// Curva de automatización: puntos (segundos, valor) unidos por rectas
+struct Curva { std::vector<std::pair<double, double>> p; bool hay() const { return ! p.empty(); }
+  double en(double t) const { if (t <= p.front().first) return p.front().second; if (t >= p.back().first) return p.back().second; size_t i = 1; while (p[i].first < t) ++i; const auto& a = p[i - 1]; const auto& b = p[i]; return a.second + (b.second - a.second) * (t - a.first) / jmax(1e-9, b.first - a.first); } };
 struct NotaEv { double seg; bool on; int n, v; };
 struct Ranura { std::unique_ptr<AudioPluginInstance> plug; bool on = true; String idPlugin; };
-struct EnvioN { int a = -1; float gan = 0; bool pre = false; };
+struct EnvioN { int a = -1; float gan = 0; bool pre = false; int num = 0; };
 struct PistaN {
   String id, tipo; std::vector<ClipAudio> clips; std::vector<NotaEv> notas; size_t sigNota = 0;
   std::unique_ptr<AudioPluginInstance> inst; String idInst; std::vector<Ranura> ins; std::vector<EnvioN> envios;
   std::atomic<float> gan { 1 }, pan { 0 }, nivL { 0 }, nivR { 0 }; std::atomic<bool> mute { false }, solo { false }, audible { true };
-  int destino = -1; AudioBuffer<float> buf;
+  int destino = -1; AudioBuffer<float> buf; Bicuad eq[6]; float kAnt[4] = { -9, 0, 0, 0 }; bool mono = false;
+  CriticalSection cerrojoMidi; MidiBuffer pendiente;
+  Curva aVol, aPan, aEnv[4], aCc11, aCc64, aCc1, aCc74, aPb; int uCc11 = -1, uCc64 = -1, uCc1 = -1, uCc74 = -1, uPb = -1;
 };
 static float dbAGan(double db) { return db <= -60.0 ? 0.0f : (float) std::pow(10.0, db / 20.0); }
 
@@ -50,6 +72,8 @@ public:
   double sr = 48000; int bloqueMax = 512; double bpm = 120; CriticalSection cerrojo;
   std::atomic<bool> sonando { false }; std::atomic<double> posSeg { 0 }; std::atomic<bool> callar { false };
   AudioBuffer<float> trabajo, mezcla;
+  std::atomic<AudioFormatWriter::ThreadedWriter*> escritor { nullptr }; int canalesGrab = 0;   // 0 estéreo, 1 izquierda, 2 derecha
+  std::atomic<bool> metronomo { false }; int compas = 4; double clicFase = 0, clicFrec = 1000; int clicQueda = 0;
 
   void preparar(double frecuencia, int bloque) { sr = frecuencia; bloqueMax = jmax(64, bloque); trabajo.setSize(64, bloqueMax * 2); mezcla.setSize(2, bloqueMax * 2); for (auto& p : pistas) p->buf.setSize(2, bloqueMax * 2); }
   int indice(const String& id) const { for (int i = 0; i < (int) pistas.size(); ++i) if (pistas[(size_t) i]->id == id) return i; return -1; }
@@ -71,7 +95,7 @@ public:
     while (! cola.empty()) { int i = cola.back(); cola.pop_back(); orden.push_back(i); for (int d : sale[(size_t) i]) if (--entradas[(size_t) d] == 0) cola.push_back(d); }
     for (int i = 0; i < n; ++i) if (std::find(orden.begin(), orden.end(), i) == orden.end()) orden.push_back(i);   // ciclos: al final
   }
-  void irA(double seg) { posSeg = seg; for (auto& p : pistas) { p->sigNota = 0; while (p->sigNota < p->notas.size() && p->notas[p->sigNota].seg < seg) ++p->sigNota; } callar = true; }
+  void irA(double seg) { posSeg = seg; for (auto& p : pistas) { p->uCc11 = p->uCc64 = p->uCc1 = p->uCc74 = p->uPb = -1; p->sigNota = 0; while (p->sigNota < p->notas.size() && p->notas[p->sigNota].seg < seg) ++p->sigNota; } callar = true; }
 
   void procesarPlugin(AudioPluginInstance& plug, AudioBuffer<float>& buf, int n, MidiBuffer& midi) {
     const int canales = jlimit(2, trabajo.getNumChannels(), jmax(plug.getTotalNumInputChannels(), plug.getTotalNumOutputChannels()));
@@ -91,29 +115,47 @@ public:
         const double a = jmax(t0, c.ini), z = jmin(t1, c.ini + c.dur); if (z <= a) continue;
         const int destino = (int) std::llround((a - t0) * sr), num = jmin(n - destino, (int) std::llround((z - a) * sr)), origen = (int) std::llround((a - c.ini + c.off) * sr);
         if (num <= 0 || origen < 0 || origen >= c.datos->getNumSamples()) continue; const int cuantas = jmin(num, c.datos->getNumSamples() - origen);
-        for (int ch = 0; ch < 2; ++ch) b.addFrom(ch, destino, *c.datos, jmin(ch, c.datos->getNumChannels() - 1), origen, cuantas, c.gan);
+        // con microfundidos de entrada y salida, para que los cortes no chasqueen
+        const double rel0 = a - c.ini; const bool borde = rel0 < c.fin || rel0 + cuantas / sr > c.dur - c.fout;
+        for (int ch = 0; ch < 2; ++ch) { if (! borde) { b.addFrom(ch, destino, *c.datos, jmin(ch, c.datos->getNumChannels() - 1), origen, cuantas, c.gan); continue; }
+          const float* o = c.datos->getReadPointer(jmin(ch, c.datos->getNumChannels() - 1)) + origen; float* d = b.getWritePointer(ch) + destino;
+          for (int i = 0; i < cuantas; ++i) { const double r = rel0 + i / sr; const double f = jmin(1.0, r / c.fin, (c.dur - r) / c.fout); d[i] += o[i] * c.gan * (float) jmax(0.0, f); } }
       }
       if (p.inst) {
         MidiBuffer midi; if (silenciar) for (int ch = 1; ch <= 16; ++ch) { midi.addEvent(MidiMessage::allNotesOff(ch), 0); midi.addEvent(MidiMessage::allSoundOff(ch), 0); }
+        { const ScopedTryLock tm(p.cerrojoMidi); if (tm.isLocked() && ! p.pendiente.isEmpty()) { midi.addEvents(p.pendiente, 0, -1, 0); p.pendiente.clear(); } }
+        if (toca) { auto cc = [&] (const Curva& c, int& ult, int num) { if (! c.hay()) return; const int v = jlimit(0, 127, roundToInt(c.en(t0))); if (v != ult) { ult = v; midi.addEvent(MidiMessage::controllerEvent(1, num, v), 0); } };
+          cc(p.aCc11, p.uCc11, 11); cc(p.aCc64, p.uCc64, 64); cc(p.aCc1, p.uCc1, 1); cc(p.aCc74, p.uCc74, 74);
+          if (p.aPb.hay()) { const int v = jlimit(0, 16383, roundToInt(8192 + p.aPb.en(t0) / 2.0 * 8191)); if (v != p.uPb) { p.uPb = v; midi.addEvent(MidiMessage::pitchWheel(1, v), 0); } } }
         if (toca) while (p.sigNota < p.notas.size() && p.notas[p.sigNota].seg < t1) { auto& e = p.notas[p.sigNota++]; const int pos = jlimit(0, n - 1, (int) ((e.seg - t0) * sr)); midi.addEvent(e.on ? MidiMessage::noteOn(1, e.n, (uint8) jlimit(1, 127, e.v)) : MidiMessage::noteOff(1, e.n), pos); }
         procesarPlugin(*p.inst, b, n, midi);
       }
       for (auto& r : p.ins) if (r.plug && r.on) { MidiBuffer vacio; procesarPlugin(*r.plug, b, n, vacio); }
-      const bool suena = p.audible.load() && ! p.mute.load(); const float g = p.gan.load(), pan = p.pan.load(), gl = g * (pan > 0 ? 1.0f - pan : 1.0f), gr = g * (pan < 0 ? 1.0f + pan : 1.0f);
+      for (auto& f : p.eq) if (f.activo) { f.procesar(b.getWritePointer(0), n, 0); f.procesar(b.getWritePointer(1), n, 1); }
+      // Volumen y panorama con la misma ley que el motor interno: fuente mono, potencia constante (-3 dB al centro); fuente estéreo, balance con cruce
+      const bool suena = p.audible.load() && ! p.mute.load(); const bool autoOn = toca; const float g = autoOn && p.aVol.hay() ? (float) p.aVol.en(t0) : p.gan.load(), pan = autoOn && p.aPan.hay() ? (float) jlimit(-1.0, 1.0, p.aPan.en(t0)) : p.pan.load();
+      float k[4]; { const double pi = MathConstants<double>::pi; if (p.mono) { const double x = (pan + 1.0) * pi / 4; k[0] = g * (float) std::cos(x); k[1] = 0; k[2] = 0; k[3] = g * (float) std::sin(x); } else if (pan <= 0) { const double x = (pan + 1.0) * pi / 2; k[0] = g; k[1] = g * (float) std::cos(x); k[2] = 0; k[3] = g * (float) std::sin(x); } else { const double x = pan * pi / 2; k[0] = g * (float) std::cos(x); k[1] = 0; k[2] = g * (float) std::sin(x); k[3] = g; } }
+      if (autoOn) for (auto& e : p.envios) if (p.aEnv[e.num].hay()) e.gan = (float) p.aEnv[e.num].en(t0);
       if (suena) for (auto& e : p.envios) if (e.a >= 0 && e.pre) for (int ch = 0; ch < 2; ++ch) pistas[(size_t) e.a]->buf.addFrom(ch, 0, b, ch, 0, n, e.gan);
-      b.applyGain(0, 0, n, gl); b.applyGain(1, 0, n, gr);
+      { if (p.kAnt[0] < -1) for (int j = 0; j < 4; ++j) p.kAnt[j] = k[j]; float* L = b.getWritePointer(0); float* R = b.getWritePointer(1); const float inv = 1.0f / (float) n;
+        for (int i = 0; i < n; ++i) { const float f = (float) (i + 1) * inv, a0 = p.kAnt[0] + (k[0] - p.kAnt[0]) * f, a1 = p.kAnt[1] + (k[1] - p.kAnt[1]) * f, a2 = p.kAnt[2] + (k[2] - p.kAnt[2]) * f, a3 = p.kAnt[3] + (k[3] - p.kAnt[3]) * f, l = L[i], r = R[i]; L[i] = a0 * l + a1 * r; R[i] = a2 * l + a3 * r; }
+        for (int j = 0; j < 4; ++j) p.kAnt[j] = k[j]; }
       p.nivL = suena ? b.getMagnitude(0, 0, n) : 0.0f; p.nivR = suena ? b.getMagnitude(1, 0, n) : 0.0f;
       if (! suena) continue;
       for (auto& e : p.envios) if (e.a >= 0 && ! e.pre) for (int ch = 0; ch < 2; ++ch) pistas[(size_t) e.a]->buf.addFrom(ch, 0, b, ch, 0, n, e.gan);
       for (int ch = 0; ch < 2; ++ch) { if (p.destino >= 0) pistas[(size_t) p.destino]->buf.addFrom(ch, 0, b, ch, 0, n); else mezcla.addFrom(ch, 0, b, ch, 0, n); }
     }
     mezcla.applyGain(0, n, ganMaster.load()); nivL = mezcla.getMagnitude(0, 0, n); nivR = mezcla.getMagnitude(1, 0, n);
+    if (toca && metronomo.load()) { const double negra = 60.0 / bpm; float* L = mezcla.getWritePointer(0); float* R = mezcla.getWritePointer(1);
+      for (int i = 0; i < n; ++i) { const double t = t0 + i / sr, tSig = t + 1.0 / sr; const int64 k = (int64) std::floor(tSig / negra + 1e-9); if (k != (int64) std::floor(t / negra + 1e-9) || (t == 0.0 && i == 0)) { clicQueda = (int) (0.05 * sr); clicFase = 0; clicFrec = (k % jmax(1, compas)) == 0 ? 1600 : 1000; }
+        if (clicQueda > 0) { const float v = 0.25f * (float) (std::sin(clicFase) * std::exp(-5.0 * (1.0 - clicQueda / (0.05 * sr)))); clicFase += 2 * MathConstants<double>::pi * clicFrec / sr; --clicQueda; L[i] += v; R[i] += v; } } }
     if (toca) posSeg = t1;
   }
-  void audioDeviceIOCallbackWithContext(const float* const*, int, float* const* salida, int canales, int n, const AudioIODeviceCallbackContext&) override {
+  void audioDeviceIOCallbackWithContext(const float* const* entrada, int numEntradas, float* const* salida, int canales, int n, const AudioIODeviceCallbackContext&) override {
     ScopedNoDenormals sinDenormales; const ScopedTryLock tl(cerrojo);
     if (! tl.isLocked() || n > bloqueMax * 2) { for (int ch = 0; ch < canales; ++ch) if (salida[ch]) FloatVectorOperations::clear(salida[ch], n); return; }
-    procesar(n);
+    const bool tocaba = sonando.load(); procesar(n);
+    if (tocaba) if (auto* w = escritor.load()) if (numEntradas > 0 && entrada[0]) { const float* izq = entrada[0]; const float* der = numEntradas > 1 && entrada[1] ? entrada[1] : entrada[0]; const float* dos[2] = { canalesGrab == 2 ? der : izq, canalesGrab == 0 ? der : nullptr }; w->write(dos, n); }
     for (int ch = 0; ch < canales; ++ch) if (salida[ch]) { if (ch < 2) FloatVectorOperations::copy(salida[ch], mezcla.getReadPointer(ch), n); else FloatVectorOperations::clear(salida[ch], n); }
   }
   void audioDeviceAboutToStart(AudioIODevice* d) override { const ScopedLock l(cerrojo); preparar(d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples()); for (auto& p : pistas) { if (p->inst) p->inst->prepareToPlay(sr, bloqueMax); for (auto& r : p->ins) if (r.plug) r.plug->prepareToPlay(sr, bloqueMax); } }
@@ -134,13 +176,14 @@ public:
     StringArray fs; for (auto* f : formatos.getFormats()) fs.add(f->getName());
     emitir(obj({ { "ev", "listo" }, { "version", getApplicationVersion() }, { "formatos", fs.joinIntoString(", ") }, { "conocidos", conocidos.getNumTypes() } }));
   }
-  void shutdown() override { latido.stopTimer(); ventanas.clear(); viejos.clear(); if (mezConectado) dispositivos.removeAudioCallback(&mez); { const ScopedLock l(mez.cerrojo); mez.pistas.clear(); mez.orden.clear(); } descargar(); }
+  void shutdown() override { latido.stopTimer(); cerrarGrabacion(); hiloGrab.stopThread(1000); ventanas.clear(); viejos.clear(); if (mezConectado) dispositivos.removeAudioCallback(&mez); { const ScopedLock l(mez.cerrojo); mez.pistas.clear(); mez.orden.clear(); } descargar(); }
   void systemRequestedQuit() override { quit(); }
 
 private:
   AudioPluginFormatManager formatos; KnownPluginList conocidos; File archivoLista;
   AudioDeviceManager dispositivos; bool audioAbierto = false; AudioProcessorPlayer reproductor;
   Mezclador mez; bool mezConectado = false; AudioFormatManager lectores; std::map<String, std::unique_ptr<VentanaPlugin>> ventanas; std::map<String, AudioPluginInstance*> pluginDeVentana;
+  TimeSliceThread hiloGrab { "grabacion" }; std::unique_ptr<AudioFormatWriter::ThreadedWriter> escritorGrab; String archivoGrab;
   std::map<String, std::shared_ptr<AudioBuffer<float>>> cacheAudio; std::map<String, std::unique_ptr<AudioPluginInstance>> viejos;
   struct Latido : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } latido;
   std::unique_ptr<AudioPluginInstance> plugin; std::unique_ptr<VentanaPlugin> ventana;
@@ -159,7 +202,9 @@ private:
     else if (cmd == "descargar") { descargar(); emitir(obj({ { "ev", "descargado" } })); }
     else if (cmd == "proyecto") cargarProyecto(v);
     else if (cmd == "play") { conectarMezclador(); mez.irA((double) v.getProperty("beat", 0.0) * 60.0 / mez.bpm); mez.sonando = true; latido.startTimerHz(30); }
-    else if (cmd == "stop") { mez.sonando = false; mez.callar = true; informarPos(); }
+    else if (cmd == "stop") { mez.sonando = false; mez.callar = true; cerrarGrabacion(); informarPos(); }
+    else if (cmd == "midi") { const int i = mez.indice(v["pista"].toString()); if (i >= 0) { conectarMezclador(); auto& p = *mez.pistas[(size_t) i]; const int n = jlimit(0, 127, (int) v.getProperty("n", 60)); const ScopedLock l(p.cerrojoMidi); p.pendiente.addEvent((bool) v.getProperty("on", true) ? MidiMessage::noteOn(1, n, (uint8) jlimit(1, 127, (int) v.getProperty("v", 100))) : MidiMessage::noteOff(1, n), 0); } }
+    else if (cmd == "grabar") prepararGrabacion(v["archivo"].toString(), v["canales"].toString());
     else if (cmd == "mezcla") mezclaEnCaliente(v);
     else if (cmd == "editor") abrirEditor(v["pista"].toString(), (int) v.getProperty("ranura", -1));
     else if (cmd == "estados") estados();
@@ -255,39 +300,53 @@ private:
     if (auto* lista = p["pistas"].getArray()) for (auto& t : *lista) {
       const String tipo = t["tipo"].toString(); if (tipo == "carpeta") continue;
       auto n = std::make_unique<PistaN>(); n->id = t["id"].toString(); n->tipo = tipo; n->gan = dbAGan((double) t.getProperty("vol", 0.0)); n->pan = (float) (double) t.getProperty("pan", 0.0); n->mute = (bool) t.getProperty("mute", false); n->solo = (bool) t.getProperty("solo", false);
+      bool todoMono = tipo == "audio";
       if (auto* clips = t["clips"].getArray()) for (auto& c : *clips) {
         if ((bool) c.getProperty("mute", false)) continue;
         if (tipo == "audio") {
           const String archivo = c.getProperty("archivoMotor", c["archivo"]).toString(); if (archivo.isEmpty()) continue;
           const File f = File::isAbsolutePath(archivo) ? File(archivo) : dirAudio.getChildFile(archivo); const String clave = f.getFullPathName() + "|" + String(f.getLastModificationTime().toMilliseconds()) + "|" + String(sr);
           if (cacheAudio.find(clave) == cacheAudio.end()) { auto b = std::make_shared<AudioBuffer<float>>(); if (! leerAudio(f, sr, *b)) { fallos.add("No se pudo leer " + archivo); continue; } cacheAudio[clave] = b; }
-          ClipAudio ca; ca.datos = cacheAudio[clave]; ca.ini = (double) c.getProperty("ini", 0.0) * seg; ca.off = c.hasProperty("archivoMotor") ? 0.0 : (double) c.getProperty("off", 0.0); ca.dur = (double) c.getProperty("dur", 0.0); ca.gan = dbAGan((double) c.getProperty("gan", 0.0)); n->clips.push_back(std::move(ca));
+          ClipAudio ca; ca.datos = cacheAudio[clave]; if (ca.datos->getNumChannels() > 1) todoMono = false; ca.ini = (double) c.getProperty("ini", 0.0) * seg; ca.off = (double) c.getProperty("off", 0.0); ca.fin = jmax(0.003, (double) c.getProperty("fin", 0.0)); ca.fout = jmax(0.003, (double) c.getProperty("fout", 0.0)); ca.dur = (double) c.getProperty("dur", 0.0); ca.gan = dbAGan((double) c.getProperty("gan", 0.0)); n->clips.push_back(std::move(ca));
         } else if (tipo == "inst") {
           const double ini = (double) c.getProperty("ini", 0.0), len = (double) c.getProperty("len", 4.0);
           if (auto* notas = c["notas"].getArray()) for (auto& q : *notas) { const double a = (double) q["t"], d = jmin((double) q["d"], len - a); if (a < 0 || a >= len) continue; n->notas.push_back({ (ini + a) * seg, true, (int) q["n"], (int) q.getProperty("v", 100) }); n->notas.push_back({ (ini + a + d) * seg - 0.002, false, (int) q["n"], 0 }); }
         }
       }
       std::sort(n->notas.begin(), n->notas.end(), [] (const NotaEv& a, const NotaEv& b) { return a.seg < b.seg || (a.seg == b.seg && ! a.on && b.on); });
+      n->mono = todoMono && ! n->clips.empty(); ponerEq(*n, t["eq"], sr);
+      if (t["auto"].isObject()) if (auto* au = t["auto"].getDynamicObject()) for (auto& par : au->getProperties()) {
+        if (! (bool) par.value.getProperty("leer", false)) continue; auto* pts = par.value["puntos"].getArray(); if (! pts || pts->isEmpty()) continue;
+        const String k = par.name.toString(); Curva* c = k == "vol" ? &n->aVol : k == "pan" ? &n->aPan : k == "cc11" ? &n->aCc11 : k == "cc64" ? &n->aCc64 : k == "cc1" ? &n->aCc1 : k == "cc74" ? &n->aCc74 : k == "pb" ? &n->aPb : k.startsWith("env") ? &n->aEnv[jlimit(0, 3, k.substring(3).getIntValue())] : nullptr; if (! c) continue;
+        const bool enDb = k == "vol" || k.startsWith("env"); for (auto& q : *pts) c->p.push_back({ (double) q["t"] * seg, enDb ? (double) dbAGan((double) q["v"]) : (double) q["v"] }); std::sort(c->p.begin(), c->p.end()); }
       if (tipo == "inst" && t["vsti"].isObject()) { n->idInst = t["vsti"]["id"].toString(); n->inst = crearPlugin(n->id + "|-1", n->idInst, t["vsti"]["estado"].toString(), sr, bloque, fallos); }
       if (auto* ins = t["inserts"].getArray()) for (auto& i : *ins) { Ranura r; const int numR = (int) n->ins.size(); if (i.isObject() && i["tipo"].toString() == "vst") { r.idPlugin = i["id"].toString(); r.on = (bool) i.getProperty("on", true); r.plug = crearPlugin(n->id + "|" + String(numR), r.idPlugin, i["estado"].toString(), sr, bloque, fallos); } n->ins.push_back(std::move(r)); }
       nuevas.push_back(std::move(n));
     }
     auto indice = [&] (const String& id) { for (int i = 0; i < (int) nuevas.size(); ++i) if (nuevas[(size_t) i]->id == id) return i; return -1; };
     if (auto* lista = p["pistas"].getArray()) for (auto& t : *lista) { const int i = indice(t["id"].toString()); if (i < 0) continue; nuevas[(size_t) i]->destino = indice(t["out"].toString());
-      if (auto* envs = t["envios"].getArray()) for (auto& e : *envs) if (e.isObject() && (bool) e.getProperty("on", true)) { const int a = indice(e["a"].toString()); if (a >= 0 && a != i) nuevas[(size_t) i]->envios.push_back({ a, dbAGan((double) e.getProperty("nivel", -6.0)), (bool) e.getProperty("pre", false) }); } }
-    { const ScopedLock l(mez.cerrojo); mez.sonando = false; mez.pistas = std::move(nuevas); mez.bpm = bpm; mez.ganMaster = dbAGan((double) p["master"].getProperty("vol", 0.0)); mez.preparar(sr, bloque); mez.ordenar(); mez.recalcularAudible(); mez.irA(0); }
+      if (auto* envs = t["envios"].getArray()) { int num = -1; for (auto& e : *envs) { ++num; if (e.isObject() && (bool) e.getProperty("on", true)) { const int a = indice(e["a"].toString()); if (a >= 0 && a != i) nuevas[(size_t) i]->envios.push_back({ a, dbAGan((double) e.getProperty("nivel", -6.0)), (bool) e.getProperty("pre", false), jlimit(0, 3, num) }); } } } }
+    { const ScopedLock l(mez.cerrojo); mez.sonando = false; mez.pistas = std::move(nuevas); mez.bpm = bpm; mez.metronomo = (bool) p.getProperty("metronomo", false); if (auto* cp = p["compas"].getArray()) mez.compas = jmax(1, (int) (*cp)[0]); mez.ganMaster = dbAGan((double) p["master"].getProperty("vol", 0.0)); mez.preparar(sr, bloque); mez.ordenar(); mez.recalcularAudible(); mez.irA(0); }
     // Se cierran las ventanas de los plugins que ya no existen, antes de destruirlos
     for (auto it = ventanas.begin(); it != ventanas.end();) { const String pista = it->first.upToLastOccurrenceOf("/", false, false); const int ranura = it->first.fromLastOccurrenceOf("/", false, false).getIntValue(); if (pluginDe(pista, ranura) != pluginDeVentana[it->first]) { pluginDeVentana.erase(it->first); it = ventanas.erase(it); } else ++it; }
     viejos.clear();
     int plugins = 0; for (auto& q : mez.pistas) { if (q->inst) ++plugins; for (auto& r : q->ins) if (r.plug) ++plugins; }
     emitir(obj({ { "ev", "proyecto" }, { "pistas", (int) mez.pistas.size() }, { "plugins", plugins }, { "frecuencia", sr }, { "bloque", bloque }, { "fallos", fallos.joinIntoString(" · ") } }));
   }
+  static void ponerEq(PistaN& n, const var& eq, double sr) {
+    const bool on = (bool) eq.getProperty("on", true); auto* bandas = eq["bandas"].getArray();
+    for (int i = 0; i < 6; ++i) { auto& f = n.eq[i]; if (! bandas || i >= bandas->size() || ! on || ! (bool) (*bandas)[i].getProperty("on", true)) { f.activo = false; continue; }
+      const var& b = (*bandas)[i]; const String tipo = b["tipo"].toString(); const double g = (double) b.getProperty("g", 0.0);
+      if ((tipo == "peaking" || tipo == "lowshelf" || tipo == "highshelf") && std::abs(g) < 0.01) { f.activo = false; continue; }
+      f.poner(tipo, (double) b.getProperty("f", 1000.0), g, (double) b.getProperty("q", 1.0), sr); } }
   void mezclaEnCaliente(const var& v) {
     const String id = v["id"].toString();
-    if (id == "master") { if (v.hasProperty("vol")) mez.ganMaster = dbAGan((double) v["vol"]); return; }
+    if (id == "master") { if (v.hasProperty("vol")) mez.ganMaster = dbAGan((double) v["vol"]); if (v.hasProperty("metronomo")) mez.metronomo = (bool) v["metronomo"]; return; }
     const int i = mez.indice(id); if (i < 0) return; auto& p = *mez.pistas[(size_t) i];
     if (v.hasProperty("vol")) p.gan = dbAGan((double) v["vol"]); if (v.hasProperty("pan")) p.pan = (float) (double) v["pan"];
     if (v.hasProperty("mute")) p.mute = (bool) v["mute"]; if (v.hasProperty("solo")) { p.solo = (bool) v["solo"]; mez.recalcularAudible(); }
+    if (v.hasProperty("eq")) { const ScopedLock l(mez.cerrojo); ponerEq(p, v["eq"], mez.sr); }
+    if (v.hasProperty("metronomo")) mez.metronomo = (bool) v["metronomo"];
     if (v.hasProperty("ranura") && v.hasProperty("on")) { const int r = (int) v["ranura"]; if (r >= 0 && r < (int) p.ins.size()) p.ins[(size_t) r].on = (bool) v["on"]; }
   }
   AudioPluginInstance* pluginDe(const String& pista, int ranura) { const int i = mez.indice(pista); if (i < 0) return nullptr; auto& p = *mez.pistas[(size_t) i]; if (ranura < 0) return p.inst.get(); return ranura < (int) p.ins.size() ? p.ins[(size_t) ranura].plug.get() : nullptr; }
@@ -313,11 +372,33 @@ private:
     const ScopedLock l(mez.cerrojo); const int bloque = mez.bloqueMax; const double sr = mez.sr; File f(archivo); f.deleteFile();
     std::unique_ptr<AudioFormatWriter> w; if (archivo.isNotEmpty()) if (auto salida = std::unique_ptr<FileOutputStream>(f.createOutputStream())) { WavAudioFormat wav; w.reset(wav.createWriterFor(salida.get(), sr, 2, 24, {}, 0)); if (w) salida.release(); }
     for (auto& p : mez.pistas) { if (p->inst) p->inst->setNonRealtime(true); for (auto& r : p->ins) if (r.plug) r.plug->setNonRealtime(true); }
-    mez.irA(desde * 60.0 / mez.bpm); mez.sonando = true; const int64 total = (int64) ((hasta - desde) * 60.0 / mez.bpm * sr); double suma = 0; float pico = 0;
+    const bool clic = mez.metronomo.exchange(false); mez.irA(desde * 60.0 / mez.bpm); mez.sonando = true; const int64 total = (int64) ((hasta - desde) * 60.0 / mez.bpm * sr); double suma = 0; float pico = 0;
     for (int64 hecho = 0; hecho < total; hecho += bloque) { const int n = (int) jmin((int64) bloque, total - hecho); mez.procesar(n); if (w) w->writeFromAudioSampleBuffer(mez.mezcla, 0, n); for (int i = 0; i < n; ++i) { const float x = mez.mezcla.getSample(0, i); suma += x * x; pico = jmax(pico, std::abs(x)); } }
-    mez.sonando = false; mez.callar = true; w.reset();
+    mez.sonando = false; mez.callar = true; mez.metronomo = clic; w.reset();
     for (auto& p : mez.pistas) { if (p->inst) p->inst->setNonRealtime(false); for (auto& r : p->ins) if (r.plug) r.plug->setNonRealtime(false); }
     emitir(obj({ { "ev", "bounce" }, { "archivo", archivo }, { "segundos", total / sr }, { "rms", std::sqrt(suma / (double) jmax((int64) 1, total)) }, { "pico", pico } }));
+  }
+
+  // ---------- grabación de la entrada ----------
+  bool abrirEntradas() {
+    conectarMezclador(); auto* dev = dispositivos.getCurrentAudioDevice(); if (! dev) return false; if (dev->getActiveInputChannels().countNumberOfSetBits() > 0) return true;
+    auto cfg = dispositivos.getAudioDeviceSetup(); cfg.useDefaultInputChannels = true;
+    if (cfg.inputDeviceName.isEmpty()) if (auto* tipo = dispositivos.getCurrentDeviceTypeObject()) { auto nombres = tipo->getDeviceNames(true); if (nombres.isEmpty()) return false; cfg.inputDeviceName = nombres[jlimit(0, nombres.size() - 1, tipo->getDefaultDeviceIndex(true))]; }
+    const auto error = dispositivos.setAudioDeviceSetup(cfg, true); dev = dispositivos.getCurrentAudioDevice();
+    return error.isEmpty() && dev && dev->getActiveInputChannels().countNumberOfSetBits() > 0;
+  }
+  void prepararGrabacion(const String& archivo, const String& canales) {
+    cerrarGrabacion();
+    if (! abrirEntradas()) { emitir(obj({ { "ev", "error" }, { "texto", "No se pudo abrir la entrada de audio de la tarjeta." } })); return; }
+    File f(archivo); f.deleteFile(); auto salida = std::unique_ptr<FileOutputStream>(f.createOutputStream()); if (! salida) { emitir(obj({ { "ev", "error" }, { "texto", "No se pudo crear el archivo de la grabación." } })); return; }
+    const int modo = canales == "l" ? 1 : canales == "r" ? 2 : 0; WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w(wav.createWriterFor(salida.get(), mez.sr, modo == 0 ? 2u : 1u, 24, {}, 0)); if (! w) return; salida.release();
+    hiloGrab.startThread(); escritorGrab = std::make_unique<AudioFormatWriter::ThreadedWriter>(w.release(), hiloGrab, 65536); archivoGrab = archivo; mez.canalesGrab = modo; mez.escritor = escritorGrab.get();
+    emitir(obj({ { "ev", "grabando" }, { "archivo", archivo } }));
+  }
+  void cerrarGrabacion() {
+    if (! escritorGrab) return; mez.escritor = nullptr; { const ScopedLock l(mez.cerrojo); } escritorGrab.reset();
+    auto* dev = dispositivos.getCurrentAudioDevice(); const double lat = dev ? (dev->getInputLatencyInSamples() + dev->getOutputLatencyInSamples()) / mez.sr : 0.0;
+    emitir(obj({ { "ev", "grabado" }, { "archivo", archivoGrab }, { "latencia", lat } })); archivoGrab = {};
   }
 
   // ---------- tarjeta de sonido ----------
