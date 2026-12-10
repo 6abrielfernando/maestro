@@ -1,0 +1,180 @@
+// Estudio — proceso principal: ventana, menús (con el árbol de Cubase), proyectos en disco, Separador y actualizaciones.
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, session } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { spawn } = require('child_process');
+const actualizador = require('./actualizador');
+const VERSION = require('./package.json').version;
+const MAC = process.platform === 'darwin', WIN = process.platform === 'win32';
+
+let ventana = null, actualizacion = null;
+const enviar = (canal, d) => ventana?.webContents.send(canal, d);
+const AJUSTES = () => path.join(app.getPath('userData'), 'ajustes.json');
+const leerAjustes = () => { try { return JSON.parse(fs.readFileSync(AJUSTES(), 'utf8')); } catch { return {}; } };
+const guardarAjustes = (a) => { try { fs.writeFileSync(AJUSTES(), JSON.stringify(a, null, 1)); } catch {} };
+const RAIZ = () => { const d = path.join(app.getPath('documents'), 'Estudio'); fs.mkdirSync(d, { recursive: true }); return d; };
+const TEMP = () => { const d = path.join(app.getPath('userData'), 'sin-guardar'); fs.mkdirSync(d, { recursive: true }); return d; };
+const limpiar = (n) => String(n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 100);
+function libre(ruta) { if (!fs.existsSync(ruta)) return ruta; const { dir, name, ext } = path.parse(ruta); for (let i = 2; ; i++) { const r = path.join(dir, `${name} (${i})${ext}`); if (!fs.existsSync(r)) return r; } }
+
+// Solo se tocan carpetas de proyecto: las temporales de la app o las que el usuario abrió o guardó en esta sesión
+const permitidas = new Set();
+const dirOk = (d) => { const r = path.resolve(d); if (![...permitidas].some((p) => r === p)) throw new Error('Carpeta de proyecto no autorizada'); return r; };
+const enDir = (d, nombre) => { const base = path.join(dirOk(d), 'audio'); const r = path.resolve(base, nombre); if (!r.startsWith(base + path.sep)) throw new Error('Ruta no válida'); return r; };
+
+function recordar(archivo) {
+  const a = leerAjustes(); a.recientes = [archivo, ...(a.recientes || []).filter((x) => x !== archivo)].slice(0, 12); guardarAjustes(a); menu();
+}
+
+// ---------- menús: mismo árbol que Cubase (lo que aún no existe sale desactivado) ----------
+function menu() {
+  const c = (id, label, acc, extra = {}) => ({ label, accelerator: MAC ? undefined : acc, registerAccelerator: false, click: () => enviar('menu', id), ...extra });
+  const no = (label) => ({ label, enabled: false });
+  const rec = (leerAjustes().recientes || []).filter((f) => fs.existsSync(f));
+  const plantilla = [
+    ...(MAC ? [{ role: 'appMenu' }] : []),
+    { label: 'Archivo', submenu: [
+      c('nuevo', 'Nuevo proyecto…', 'Ctrl+N'), c('abrir', 'Abrir…', 'Ctrl+O'),
+      { label: 'Proyectos recientes', enabled: rec.length > 0, submenu: rec.map((f) => ({ label: path.basename(f, '.estudio'), sublabel: f, click: () => enviar('menu', { id: 'abrirRuta', ruta: f }) })) },
+      { type: 'separator' }, c('guardar', 'Guardar', 'Ctrl+S'), c('guardarComo', 'Guardar como…', 'Ctrl+Shift+S'),
+      { type: 'separator' },
+      { label: 'Importar', submenu: [c('importarAudio', 'Archivo de audio…'), c('importarMidi', 'Archivo MIDI…')] },
+      { label: 'Exportar', submenu: [c('exportar', 'Mezcla de audio…'), no('Archivo MIDI…')] },
+      { type: 'separator' }, MAC ? { role: 'close', label: 'Cerrar' } : { role: 'quit', label: 'Salir' }] },
+    { label: 'Edición', submenu: [
+      c('deshacer', 'Deshacer', 'Ctrl+Z'), c('rehacer', 'Rehacer', 'Ctrl+Shift+Z'), { type: 'separator' },
+      c('cortar', 'Cortar', 'Ctrl+X'), c('copiar', 'Copiar', 'Ctrl+C'), c('pegar', 'Pegar', 'Ctrl+V'), c('suprimir', 'Suprimir', 'Backspace'),
+      { type: 'separator' }, c('dividir', 'Dividir en el cursor', 'Alt+X'), c('duplicar', 'Duplicar', 'Ctrl+D'), c('silenciarEv', 'Enmudecer', 'Shift+M'),
+      { type: 'separator' }, c('todo', 'Seleccionar todo', 'Ctrl+A'), c('nada', 'Anular selección', 'Ctrl+Shift+A'),
+      { type: 'separator' }, c('edGrupo', 'Edición en grupo (pistas del mismo grupo)', 'K')] },
+    { label: 'Proyecto', submenu: [
+      { label: 'Añadir pista', submenu: [c('pistaAudio', 'Audio…'), c('pistaInst', 'Instrumento…'), c('pistaFx', 'Canal FX…'), c('pistaGrupo', 'Canal de grupo…')] },
+      c('dupPista', 'Duplicar pistas'), c('borrarPista', 'Suprimir pistas seleccionadas'), { type: 'separator' },
+      c('autoMostrar', 'Mostrar automatización', 'Ctrl+Shift+T'), { type: 'separator' }, c('tempo', 'Tempo y compás del proyecto…')] },
+    { label: 'Audio', submenu: [
+      c('editorAudio', 'Abrir editor de muestras'), c('hitpoints', 'Hitpoints: calcular'), c('trocear', 'Hitpoints: dividir eventos en hitpoints'), c('hitWarp', 'Hitpoints: crear marcadores de warp'),
+      { type: 'separator' }, c('variaudio', 'VariAudio: analizar afinación'), c('warpQuitar', 'AudioWarp: quitar estirado'),
+      { type: 'separator' }, c('separar', 'Separar en pistas (IA)…'), c('aMidi', 'Convertir a MIDI (IA)…')] },
+    { label: 'MIDI', submenu: [c('editorTeclas', 'Abrir editor de teclas'), c('cuantizar', 'Cuantizar', 'Q'), c('transponer', 'Transponer…')] },
+    { label: 'Transporte', submenu: [
+      c('play', 'Iniciar / Detener', 'Space'), c('grabar', 'Grabar', 'num*'), c('inicio', 'Ir al inicio', 'num.'),
+      { type: 'separator' }, c('ciclo', 'Ciclo', 'num/'), c('metronomo', 'Metrónomo', 'C'), c('locSel', 'Localizadores a la selección', 'P')] },
+    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), no('VST Plug-in Manager (próximamente)')] },
+    { label: 'Ventana', submenu: [{ role: 'minimize', label: 'Minimizar' }, { role: 'togglefullscreen', label: 'Pantalla completa' }, { role: 'zoomIn', label: 'Ampliar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { role: 'resetZoom', label: 'Tamaño normal' }] },
+    { label: 'Ayuda', submenu: [c('buscarAct', 'Buscar actualizaciones'), c('atajos', 'Atajos de teclado'), { label: 'Herramientas de desarrollo', click: () => ventana?.webContents.toggleDevTools() }, { label: `Estudio ${VERSION}`, enabled: false }] },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(plantilla));
+}
+
+function crear() {
+  ventana = new BrowserWindow({ width: 1500, height: 920, minWidth: 1000, minHeight: 640, backgroundColor: '#0f0f13', title: 'Estudio',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
+  ventana.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  let puedeCerrar = false;
+  ventana.on('close', (e) => { if (puedeCerrar) return; e.preventDefault(); enviar('menu', 'cerrando'); });
+  ipcMain.removeAllListeners('cerrarYa'); ipcMain.on('cerrarYa', () => { puedeCerrar = true; ventana?.close(); });
+}
+
+async function buscarActualizacion(manual) {
+  try {
+    const r = await actualizador.comprobar(VERSION);
+    if (r.hay) { actualizacion = r; enviar('actualizacion', { version: r.version, notas: r.notas }); }
+    else if (manual) enviar('aviso', 'Tienes la última versión (' + VERSION + ').');
+  } catch (e) { if (manual) enviar('aviso', 'No se pudo comprobar: ' + e.message); }
+}
+
+app.whenReady().then(() => {
+  // Micrófono y MIDI: la app es local, se conceden a su propia ventana
+  session.defaultSession.setPermissionRequestHandler((_wc, permiso, cb) => cb(['media', 'midi', 'midiSysex', 'audioCapture'].includes(permiso)));
+  session.defaultSession.setPermissionCheckHandler((_wc, permiso) => ['media', 'midi', 'midiSysex', 'audioCapture'].includes(permiso));
+  menu(); crear();
+  setTimeout(buscarActualizacion, 5000); setInterval(buscarActualizacion, 6 * 3600 * 1000);
+});
+app.on('window-all-closed', () => { motorSep?.kill(); app.quit(); });
+
+// ---------- proyectos ----------
+ipcMain.handle('version', () => VERSION);
+ipcMain.handle('ajustes', (_e, cambios) => { const a = { ...leerAjustes(), ...(cambios || {}) }; if (cambios) guardarAjustes(a); return a; });
+ipcMain.handle('proy:nuevo', () => {
+  // Las carpetas temporales vacías de sesiones anteriores se limpian
+  try { for (const d of fs.readdirSync(TEMP())) { const p = path.join(TEMP(), d); if (!fs.existsSync(path.join(p, 'audio')) || !fs.readdirSync(path.join(p, 'audio')).length) fs.rmSync(p, { recursive: true, force: true }); } } catch {}
+  const dir = path.join(TEMP(), 'proyecto-' + Date.now()); fs.mkdirSync(path.join(dir, 'audio'), { recursive: true }); permitidas.add(path.resolve(dir));
+  return { dir, archivo: null };
+});
+function abrirRuta(archivo) {
+  const dir = path.dirname(archivo); permitidas.add(path.resolve(dir)); fs.mkdirSync(path.join(dir, 'audio'), { recursive: true });
+  recordar(archivo); return { dir, archivo, datos: JSON.parse(fs.readFileSync(archivo, 'utf8')) };
+}
+ipcMain.handle('proy:abrir', async (_e, ruta) => {
+  if (!ruta) {
+    const r = await dialog.showOpenDialog(ventana, { defaultPath: RAIZ(), properties: ['openFile'], filters: [{ name: 'Proyecto de Estudio', extensions: ['estudio'] }] });
+    if (r.canceled) return null; ruta = r.filePaths[0];
+  } else if (!(leerAjustes().recientes || []).includes(ruta)) return null;
+  try { return abrirRuta(ruta); } catch (e) { return { error: 'No se pudo abrir: ' + e.message }; }
+});
+ipcMain.handle('proy:guardar', (_e, dir, archivo, json) => {
+  dirOk(dir); if (path.dirname(path.resolve(archivo)) !== path.resolve(dir)) throw new Error('Ruta no válida');
+  const tmp = archivo + '.tmp'; fs.writeFileSync(tmp, json); fs.renameSync(tmp, archivo); return true;
+});
+ipcMain.handle('proy:guardarComo', async (_e, dirActual, json, nombre) => {
+  const r = await dialog.showSaveDialog(ventana, { title: 'Guardar proyecto (se crea una carpeta con su audio)', defaultPath: path.join(RAIZ(), limpiar(nombre) || 'Mi proyecto'), buttonLabel: 'Guardar' });
+  if (r.canceled) return null;
+  const nom = limpiar(path.basename(r.filePath, '.estudio')) || 'Proyecto', dir = libre(path.join(path.dirname(r.filePath), nom));
+  fs.mkdirSync(path.join(dir, 'audio'), { recursive: true });
+  const origen = path.join(dirOk(dirActual), 'audio');
+  for (const f of fs.existsSync(origen) ? fs.readdirSync(origen) : []) if (fs.statSync(path.join(origen, f)).isFile()) fs.copyFileSync(path.join(origen, f), path.join(dir, 'audio', f));
+  const archivo = path.join(dir, nom + '.estudio'); fs.writeFileSync(archivo, json); permitidas.add(path.resolve(dir)); recordar(archivo);
+  return { dir, archivo, nombre: nom };
+});
+ipcMain.handle('dialogo:archivos', async (_e, tipo) => {
+  const filtros = tipo === 'midi' ? [{ name: 'MIDI', extensions: ['mid', 'midi'] }] : [{ name: 'Audio', extensions: ['wav', 'mp3', 'flac', 'aif', 'aiff', 'm4a', 'ogg', 'opus'] }];
+  const r = await dialog.showOpenDialog(ventana, { properties: ['openFile', 'multiSelections'], filters: filtros });
+  return r.canceled ? [] : r.filePaths;
+});
+// Importar: copia el archivo a la carpeta de audio del proyecto y devuelve su nombre y sus datos
+ipcMain.handle('audio:importar', (_e, dir, origen) => {
+  if (!fs.statSync(origen).isFile()) throw new Error('No es un archivo');
+  const destino = libre(path.join(dirOk(dir), 'audio', limpiar(path.basename(origen)) || 'audio.wav'));
+  fs.copyFileSync(origen, destino); return { nombre: path.basename(destino), datos: fs.readFileSync(destino) };
+});
+ipcMain.handle('archivo:leer', (_e, ruta) => fs.readFileSync(ruta));   // solo rutas elegidas por el usuario en un diálogo o arrastradas
+ipcMain.handle('audio:leer', (_e, dir, nombre) => { const f = enDir(dir, nombre); return fs.existsSync(f) ? fs.readFileSync(f) : null; });
+ipcMain.handle('audio:escribir', (_e, dir, nombre, datos) => {
+  const f = libre(enDir(dir, limpiar(nombre) || 'audio.wav')); fs.writeFileSync(f, Buffer.from(datos)); return path.basename(f);
+});
+ipcMain.handle('audio:ruta', (_e, dir, nombre) => enDir(dir, nombre));
+ipcMain.handle('exportar', async (_e, datos, nombre) => {
+  const r = await dialog.showSaveDialog(ventana, { title: 'Exportar mezcla de audio', defaultPath: path.join(app.getPath('music'), (limpiar(nombre) || 'Mezcla') + '.wav'), filters: [{ name: 'WAV', extensions: ['wav'] }] });
+  if (r.canceled) return null; fs.writeFileSync(r.filePath, Buffer.from(datos)); shell.showItemInFolder(r.filePath); return r.filePath;
+});
+ipcMain.handle('confirmar', async (_e, mensaje, detalle, botones) => (await dialog.showMessageBox(ventana, { type: 'question', message: mensaje, detail: detalle || '', buttons: botones || ['Aceptar', 'Cancelar'], defaultId: 0, cancelId: (botones || [0, 0]).length - 1 })).response);
+ipcMain.handle('carpeta', (_e, p) => shell.openPath(p));
+
+// ---------- actualizaciones ----------
+ipcMain.handle('buscarAct', () => buscarActualizacion(true));
+ipcMain.handle('actualizar', async () => {
+  if (!actualizacion?.manifiesto) return { ok: false, error: 'No hay actualización pendiente' };
+  try { await actualizador.instalar(actualizacion.manifiesto, (p) => enviar('actualizando', p)); setTimeout(() => actualizador.reiniciar(), 800); return { ok: true }; }
+  catch (e) { return { ok: false, error: String(e.message || e) }; }
+});
+
+// ---------- Separador integrado: usa el motor de IA que instala la app Separador ----------
+let motorSep = null, restoSep = '';
+function rutasSeparador() {
+  const base = path.join(app.getPath('appData'), 'Separador', 'motor');
+  return { base, py: WIN ? path.join(base, 'venv', 'Scripts', 'python.exe') : path.join(base, 'venv', 'bin', 'python') };
+}
+ipcMain.handle('sep:disponible', () => fs.existsSync(rutasSeparador().py));
+ipcMain.handle('sep:orden', (_e, o) => {
+  const { base, py } = rutasSeparador();
+  if (!fs.existsSync(py)) return { ok: false, error: 'Para usar la IA instala antes la app Separador y pulsa «Instalar» en ella (comparten el motor).' };
+  if (o.archivo) o.archivo = enDir(o.dir, o.archivo);
+  if (o.orden === 'separar') { o.salida = path.join(dirOk(o.dir), 'audio'); }
+  if (!motorSep) {
+    motorSep = spawn(py, ['-u', path.join(__dirname, 'motor', 'motor.py')], { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', SEPARADOR_MODELOS: path.join(base, 'modelos') } });
+    motorSep.stdout.on('data', (d) => { restoSep += d.toString('utf8'); let i; while ((i = restoSep.indexOf('\n')) >= 0) { const l = restoSep.slice(0, i).trim(); restoSep = restoSep.slice(i + 1); if (l) try { enviar('sep', JSON.parse(l)); } catch {} } });
+    motorSep.stderr.on('data', (d) => { const m = d.toString().match(/(\d+)%\|/g); if (m) enviar('sep', { evento: 'porcentaje', valor: parseInt(m[m.length - 1]) }); });
+    motorSep.on('exit', () => { motorSep = null; enviar('sep', { evento: 'caido' }); });
+  }
+  delete o.dir; motorSep.stdin.write(JSON.stringify(o) + '\n'); return { ok: true };
+});

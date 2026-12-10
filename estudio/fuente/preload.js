@@ -1,0 +1,15 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const inv = (c) => (...a) => ipcRenderer.invoke(c, ...a);
+contextBridge.exposeInMainWorld('est', {
+  plataforma: process.platform,
+  version: inv('version'), ajustes: inv('ajustes'),
+  nuevo: inv('proy:nuevo'), abrir: inv('proy:abrir'), guardar: inv('proy:guardar'), guardarComo: inv('proy:guardarComo'),
+  elegirArchivos: inv('dialogo:archivos'), importar: inv('audio:importar'), leerArchivo: inv('archivo:leer'),
+  leerAudio: inv('audio:leer'), escribirAudio: inv('audio:escribir'), rutaAudio: inv('audio:ruta'),
+  exportar: inv('exportar'), confirmar: inv('confirmar'), carpeta: inv('carpeta'),
+  buscarAct: inv('buscarAct'), actualizar: inv('actualizar'),
+  sepDisponible: inv('sep:disponible'), sepOrden: inv('sep:orden'),
+  rutaDe: (f) => webUtils.getPathForFile(f),
+  cerrarYa: () => ipcRenderer.send('cerrarYa'),
+  al: (canal, fn) => ipcRenderer.on(canal, (_e, d) => fn(d)),
+});

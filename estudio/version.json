@@ -1,0 +1,27 @@
+{
+ "version": "0.1.0",
+ "notas": "Primera versión de Estudio: proyecto, MixConsole, EQ, automatización, editor de teclas, AudioWarp, VariAudio y hitpoints.",
+ "electronMinimo": 45,
+ "descarga": "",
+ "archivos": {
+  "arranque.js": "23cebf1cde6951af0e8f78baf050e883c2322fe8d14aa7f739ae4edf430dcb3a",
+  "main.js": "a91079dbfe4aefa4d55280c3a5ee694d8b6e49882a16b6342adc1b880a0b1b27",
+  "preload.js": "81565ed90650424635db8a9b3bd4960dbe8997652b07983296f0832dfacb95d9",
+  "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
+  "package.json": "10e76689a7523b3c444a272030efa5cebf9f510dd04c8eb45a633d74b3eb9677",
+  "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
+  "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
+  "ui/app.js": "97f82d16bdbb7601de590609a21c961e3cfc52dc0681b19b8081e924679959da",
+  "ui/arreglo.js": "eef4be969ae8bd148938f7ba207589bfb6ada735d61b3c8e75dcfa64d75081e1",
+  "ui/editor-audio.js": "866c4fbac54e57e4a756f9640b78c8556e8b1e40d65c94600bc379b219558e95",
+  "ui/estilo.css": "e225bf46158278192b264255fa6c1bf2f537f801772e2cfe598b89b2ca3ae6a1",
+  "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
+  "ui/index.html": "07e02e6a996414750f977c32974d8af5c164ae8658be8b0e73ce24ed099e9f26",
+  "ui/inicio.js": "ba5253e862897b9928fb085228a06331382f4b9070f5d5b30da97cc31ea62f39",
+  "ui/mezcla.js": "0bf44641b7aff66cde4070f091bd813ada765e3b40d574ebab65bc45e3baa979",
+  "ui/motor-audio.js": "39d674b6d443eaed4f8d73afb5a2c66532cf9f990f3e8edfadf9314479e87c6e",
+  "ui/proceso.js": "a1b249513b307b88ac8e13150dd430b4b1c8570c444143c069050bbe3a58e6b7",
+  "ui/teclas.js": "c703ae5b767ecd20ccb51a55dbc8257081cf54a3f268d123f27a443dffafafc9",
+  "ui/util.js": "b1671b3b026a63b600e4df2b76ac498ddfef0e16fa53d4250b63f55a2d5c75e0"
+ }
+}

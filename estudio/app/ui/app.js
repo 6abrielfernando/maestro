@@ -1,0 +1,478 @@
+// Estudio — estado de la aplicación, proyecto, transporte, grabación, importación, exportación e IA.
+const A = {
+  P: null, dir: null, archivo: null, sucio: false,
+  bufs: new Map(), picos: new Map(), proc: new Map(),
+  ctx: null, motor: null,
+  selClips: new Set(), selPista: null, herramienta: 'sel', rejilla: { on: true, div: 1 },
+  cursor: 0, loc: { l: 0, r: 16, ciclo: false }, zoom: 28, scrollX: 0, scrollY: 0,
+  deshacer: [], rehacer: [], portapapeles: [], grab: null, aj: {}, zonaInf: 'mezcla', editor: null,
+};
+const MAC = window.est.plataforma === 'darwin';
+
+// ---------- modelo ----------
+const nuevaPista = (tipo, nombre, extra = {}) => ({
+  id: uid(), tipo, nombre, color: COLORES[(A.P ? A.P.pistas.length : 0) % COLORES.length], vol: 0, pan: 0, mute: false, solo: false, out: 'master',
+  envios: [null, null, null, null], inserts: [null, null, null, null], eq: eqDefecto(), auto: {}, autoVis: false, autoCarriles: ['vol'], alto: 64, clips: [],
+  ...(tipo === 'inst' ? { inst: 'Piano eléctrico' } : {}), ...(tipo === 'audio' ? { entrada: 'st' } : {}), ...extra,
+});
+const proyectoVacio = () => ({ version: 1, nombre: 'Sin título', bpm: 120, compas: [4, 4], metronomo: false, pistas: [], master: { ...nuevaPista('master', 'Stereo Out'), id: 'master', color: '#a1a1aa' } });
+const pista = (id) => (id === 'master' ? A.P.master : A.P.pistas.find((t) => t.id === id));
+const pistaDeClip = (id) => A.P.pistas.find((t) => t.clips.some((c) => c.id === id));
+const clip = (id) => { for (const t of A.P.pistas) { const c = t.clips.find((x) => x.id === id); if (c) return c; } return null; };
+const seg = (b) => b * 60 / A.P.bpm, beat = (s) => s * A.P.bpm / 60;
+const largoClip = (t, c) => (t.tipo === 'audio' ? beat(c.dur) : c.len);
+const compas = () => A.P.compas[0] * 4 / A.P.compas[1];
+const ajustar = (b, forzar) => (A.rejilla.on || forzar ? Math.round(b / A.rejilla.div) * A.rejilla.div : b);
+const bufDe = (c) => A.proc.get(c.id) || A.bufs.get(c.archivo);
+function picosDe(c) {
+  const k = A.proc.has(c.id) ? 'p:' + c.id : c.archivo; let p = A.picos.get(k);
+  if (!p) { const b = bufDe(c); if (!b) return null; p = calcularPicos(b); A.picos.set(k, p); }
+  return p;
+}
+
+// ---------- deshacer ----------
+/** Llamar ANTES de cambiar el proyecto: guarda el estado para poder deshacer. */
+function antes() { A.deshacer.push(JSON.stringify(A.P)); if (A.deshacer.length > 80) A.deshacer.shift(); A.rehacer.length = 0; marcarSucio(); }
+function marcarSucio() { A.sucio = true; titulo(); }
+function titulo() { document.title = `${A.sucio ? '● ' : ''}${A.P.nombre} — Estudio`; $('nomProy').textContent = A.P.nombre + (A.sucio ? ' •' : ''); }
+async function restaurar(json) {
+  const sonaba = A.motor.sonando, pos = A.motor.posBeat(); A.motor.stop();
+  A.P = JSON.parse(json); A.motor.P = A.P; A.selClips.clear(); if (!pista(A.selPista)) A.selPista = A.P.pistas[0]?.id || null;
+  const idEd = A.editor?.clip.id, modoEd = A.editor?.modoActual?.();
+  await reprocesarTodo(); A.motor.construir(); conectarMonitores();
+  if (idEd) { const c = clip(idEd); if (c) abrirEditor(c, modoEd); else cerrarEditor(); }
+  todo(); if (sonaba) A.motor.play(pos);
+}
+function deshacer() { if (!A.deshacer.length) return; A.rehacer.push(JSON.stringify(A.P)); restaurar(A.deshacer.pop()); marcarSucio(); }
+function rehacer() { if (!A.rehacer.length) return; A.deshacer.push(JSON.stringify(A.P)); restaurar(A.rehacer.pop()); marcarSucio(); }
+
+// ---------- refresco ----------
+let pendiente = false;
+function pintar() { if (pendiente) return; pendiente = true; requestAnimationFrame(() => { pendiente = false; dibujarArreglo(); if (A.editor) A.editor.dibujar(); }); }
+/** Cambió la estructura (pistas, ruteo, inserts): se rehace el grafo de audio y la interfaz. */
+function estructura() { const s = A.motor.sonando, p = A.motor.posBeat(); if (s) A.motor.stop(); A.motor.construir(); if (s) A.motor.play(p); conectarMonitores(); todo(); }
+function todo() { pintarCabeceras(); pintarInspector(); pintarMezclador(); pintarTransporte(); pintar(); titulo(); }
+function estado(t) { $('estado').textContent = t || ''; }
+let tAviso;
+function aviso(t, ms = 6000) { const a = $('aviso'); a.textContent = t; a.classList.add('on'); clearTimeout(tAviso); tAviso = setTimeout(() => a.classList.remove('on'), ms); }
+
+// ---------- diálogos ----------
+/** Diálogo modal sencillo. campos: [{ id, etiqueta, tipo: 'texto'|'num'|'sel', valor, opciones }]. Devuelve los valores o null. */
+function dialogo(tit, campos, botonOk = 'Aceptar') {
+  return new Promise((res) => {
+    const f = el('form', { class: 'dlg' }, el('h3', { text: tit }));
+    const entradas = {};
+    for (const c of campos) {
+      let i;
+      if (c.tipo === 'sel') { i = el('select'); for (const o of c.opciones) i.append(el('option', { value: o.v ?? o, text: o.t ?? o })); i.value = c.valor; }
+      else if (c.tipo === 'nota') { f.append(el('p', { class: 'nota', text: c.etiqueta })); continue; }
+      else i = el('input', { type: c.tipo === 'num' ? 'number' : 'text', value: c.valor ?? '', step: c.paso || 'any', min: c.min, max: c.max });
+      entradas[c.id] = i; f.append(el('label', {}, el('span', { text: c.etiqueta }), i));
+    }
+    const fondo = el('div', { class: 'velo' }, f), cerrar = (v) => { fondo.remove(); res(v); };
+    f.append(el('div', { class: 'bots' }, el('button', { type: 'button', text: 'Cancelar', onclick: () => cerrar(null) }), el('button', { class: 'prim', text: botonOk })));
+    f.onsubmit = (e) => { e.preventDefault(); const v = {}; for (const c of campos) if (entradas[c.id]) v[c.id] = c.tipo === 'num' ? parseFloat(entradas[c.id].value) : entradas[c.id].value; cerrar(v); };
+    fondo.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') cerrar(null); };
+    document.body.append(fondo); (Object.values(entradas)[0] || f).focus(); Object.values(entradas)[0]?.select?.();
+  });
+}
+
+// ---------- proyecto: nuevo, abrir, guardar ----------
+async function iniciarAudio() {
+  if (A.ctx) return;
+  A.ctx = new AudioContext({ latencyHint: 'interactive' });
+  if (A.aj.salida && A.ctx.setSinkId) A.ctx.setSinkId(A.aj.salida).catch(() => {});
+  await A.ctx.audioWorklet.addModule('grabador-worklet.js');
+}
+async function ponerProyecto(P, dir, archivo) {
+  A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
+  A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
+  await iniciarAudio(); A.motor = new Motor(A.ctx, P, A.bufs, A.proc);
+  todo();
+  const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') for (const c of t.clips) archivos.add(c.archivo);
+  let k = 0;
+  for (const f of archivos) { estado(`Cargando audio ${++k} de ${archivos.size}…`); try { const d = await window.est.leerAudio(dir, f); if (d) A.bufs.set(f, await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength))); else aviso('Falta el archivo de audio: ' + f); } catch (e) { aviso('No se pudo leer ' + f); } pintar(); }
+  await reprocesarTodo(); estado(''); pintar();
+}
+const firmas = new WeakMap();   // AudioBuffer procesado → con qué marcadores y notas se generó
+const firmaProc = (c) => JSON.stringify([c.archivo, c.warp || [], (c.afin?.notas || []).map((n) => [n.a, n.b, n.des, n.recto])]);
+async function reprocesarTodo() {
+  for (const t of A.P.pistas) if (t.tipo === 'audio') for (const c of t.clips) {
+    if (tieneProceso(c) && A.bufs.has(c.archivo) && (!A.proc.has(c.id) || firmas.get(A.proc.get(c.id)) !== firmaProc(c))) { estado('Aplicando warp y afinación…'); await reprocesar(c, true); }
+    if (!tieneProceso(c) && A.proc.has(c.id)) { A.proc.delete(c.id); A.picos.delete('p:' + c.id); }
+  }
+  estado('');
+}
+/** Vuelve a generar el audio procesado de un clip (tras cambiar marcadores de warp o notas). */
+async function reprocesar(c, silencioso) {
+  const src = A.bufs.get(c.archivo); if (!src) return;
+  const antesDur = bufDe(c).duration, completo = c.off < 0.005 && Math.abs(c.off + c.dur - antesDur) < 0.01;
+  if (!silencioso) estado('Procesando audio…');
+  const r = await procesarClip(c, src);
+  if (r) { A.proc.set(c.id, r); firmas.set(r, firmaProc(c)); } else A.proc.delete(c.id);
+  A.picos.delete('p:' + c.id);
+  const nueva = bufDe(c).duration; if (completo && !silencioso) c.dur = nueva - c.off; else c.dur = Math.min(c.dur, nueva - c.off);
+  if (!silencioso) { estado(''); if (A.motor.sonando) { const p = A.motor.posBeat(); A.motor.play(p); } pintar(); }
+}
+async function confirmarCambios() {
+  if (!A.sucio) return true;
+  const r = await window.est.confirmar(`¿Guardar los cambios de «${A.P.nombre}»?`, 'Si no los guardas, se perderán.', ['Guardar', 'No guardar', 'Cancelar']);
+  if (r === 2) return false; if (r === 0) return guardar(); return true;
+}
+async function nuevoProyecto(preguntar = true) {
+  if (preguntar && !(await confirmarCambios())) return;
+  const r = await window.est.nuevo(); await ponerProyecto(proyectoVacio(), r.dir, null);
+}
+async function abrirProyecto(ruta) {
+  if (!(await confirmarCambios())) return;
+  const r = await window.est.abrir(ruta); if (!r) return; if (r.error) return aviso(r.error);
+  const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo);
+}
+async function guardar(como) {
+  A.P.loc = A.loc;
+  if (!A.archivo || como) {
+    const r = await window.est.guardarComo(A.dir, JSON.stringify(A.P), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
+    A.dir = r.dir; A.archivo = r.archivo; A.P.nombre = r.nombre;
+  }
+  await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); A.sucio = false; titulo(); aviso('Proyecto guardado.', 2000); return true;
+}
+
+// ---------- pistas ----------
+async function anadirPista(tipo, opciones = {}) {
+  const NOM = { audio: 'Audio', inst: 'Instrumento', fx: 'FX', grupo: 'Grupo' }, n = A.P.pistas.filter((t) => t.tipo === tipo).length + 1;
+  let v = opciones;
+  if (!opciones.directo) {
+    const campos = [{ id: 'nombre', etiqueta: 'Nombre', valor: `${NOM[tipo]} ${String(n).padStart(2, '0')}` }, { id: 'num', etiqueta: 'Cantidad', tipo: 'num', valor: 1, min: 1, max: 32 }];
+    if (tipo === 'inst') campos.push({ id: 'inst', etiqueta: 'Instrumento', tipo: 'sel', valor: 'Piano eléctrico', opciones: Object.keys(SINTES) });
+    if (tipo === 'fx') campos.push({ id: 'efecto', etiqueta: 'Efecto', tipo: 'sel', valor: 'reverb', opciones: [{ v: '', t: 'Sin efecto' }, ...Object.entries(FX).map(([k, f]) => ({ v: k, t: f.nombre }))] });
+    if (tipo !== 'grupo' && tipo !== 'fx') campos.push({ id: 'out', etiqueta: 'Salida', tipo: 'sel', valor: 'master', opciones: destinos(null) });
+    v = await dialogo({ audio: 'Añadir pista de audio', inst: 'Añadir pista de instrumento', fx: 'Añadir canal FX', grupo: 'Añadir canal de grupo' }[tipo], campos, 'Añadir pista'); if (!v) return null;
+  }
+  antes(); let ult = null;
+  for (let i = 0; i < (v.num || 1); i++) {
+    const t = nuevaPista(tipo, (v.num || 1) > 1 ? `${v.nombre} ${i + 1}` : v.nombre || `${NOM[tipo]} ${n}`, { out: v.out || 'master', ...(v.inst ? { inst: v.inst } : {}), ...(v.extra || {}) });
+    if (tipo === 'fx' && v.efecto) { t.inserts[0] = fxDefecto(v.efecto); if ('mezcla' in t.inserts[0].p) t.inserts[0].p.mezcla = 1; }
+    // Los grupos y los canales FX van al final, como en Cubase
+    if (tipo === 'audio' || tipo === 'inst') { const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); } else A.P.pistas.push(t);
+    ult = t;
+  }
+  A.selPista = ult.id; estructura(); return ult;
+}
+/** Canales a los que se puede enviar la señal de `t` (sin crear bucles). */
+function destinos(t) {
+  const l = [{ v: 'master', t: 'Stereo Out' }];
+  for (const x of A.P.pistas) if ((x.tipo === 'grupo' || x.tipo === 'fx') && (!t || (x.id !== t.id && !A.motor.alcanza(x.id, t.id)))) l.push({ v: x.id, t: x.nombre });
+  return l;
+}
+async function borrarPistas() {
+  const t = pista(A.selPista); if (!t || t.id === 'master') return;
+  if (t.clips.length && (await window.est.confirmar(`¿Suprimir la pista «${t.nombre}» y sus eventos?`, '', ['Suprimir', 'Cancelar'])) !== 0) return;
+  antes(); A.P.pistas = A.P.pistas.filter((x) => x !== t);
+  for (const x of A.P.pistas) { if (x.out === t.id) x.out = 'master'; x.envios = x.envios.map((e) => (e && e.a === t.id ? null : e)); }
+  A.selPista = A.P.pistas[0]?.id || null; estructura();
+}
+function duplicarPista() {
+  const t = pista(A.selPista); if (!t || t.id === 'master') return; antes();
+  const c = JSON.parse(JSON.stringify(t)); c.id = uid(); c.nombre += ' (copia)';
+  for (const cl of c.clips) { const viejo = cl.id; cl.id = uid(); if (A.proc.has(viejo)) A.proc.set(cl.id, A.proc.get(viejo)); }
+  A.P.pistas.splice(A.P.pistas.indexOf(t) + 1, 0, c); A.selPista = c.id; estructura();
+}
+
+// ---------- importar ----------
+async function importarAudio(ruta, pistaDestino, ini) {
+  const r = await window.est.importar(A.dir, ruta);
+  let buf; try { buf = await A.ctx.decodeAudioData(r.datos.buffer.slice(r.datos.byteOffset, r.datos.byteOffset + r.datos.byteLength)); } catch { aviso('No se pudo leer ese audio: ' + ruta.split(/[\\/]/).pop()); return null; }
+  A.bufs.set(r.nombre, buf);
+  const nombre = r.nombre.replace(/\.[^.]+$/, '');
+  let t = pistaDestino && pistaDestino.tipo === 'audio' ? pistaDestino : null;
+  if (!t) { t = nuevaPista('audio', nombre.slice(0, 40)); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); }
+  const c = { id: uid(), archivo: r.nombre, nombre, ini: ini ?? A.cursor, off: 0, dur: buf.duration, gan: 0 }; t.clips.push(c); return { t, c };
+}
+async function importarArchivos(rutas, pistaDestino, ini) {
+  if (!rutas.length) return; antes(); let n = 0;
+  for (const f of rutas) {
+    estado(`Importando ${++n} de ${rutas.length}…`);
+    if (/\.midi?$/i.test(f)) await importarMidi(f, ini);
+    else { const r = await importarAudio(f, rutas.length === 1 ? pistaDestino : null, ini); if (r) A.selPista = r.t.id; }
+  }
+  estado(''); estructura();
+}
+async function importarMidi(ruta, ini, bpmOrigen) {
+  const d = await window.est.leerArchivo(ruta); let m; try { m = leerMidi(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); } catch (e) { aviso(e.message); return; }
+  const esc = bpmOrigen ? A.P.bpm / bpmOrigen : 1;   // si viene de audio con otro tempo, se conserva su duración real
+  if (!A.P.pistas.some((t) => t.clips.length) && m.bpm && !bpmOrigen) A.P.bpm = m.bpm;
+  for (const p of m.pistas) {
+    const t = nuevaPista('inst', (p.nombre || ruta.split(/[\\/]/).pop().replace(/\.midi?$/i, '')).slice(0, 40));
+    const notas = p.notas.map((n) => ({ t: n.t * esc, d: n.d * esc, n: n.n, v: n.v })), fin = Math.max(...notas.map((n) => n.t + n.d));
+    t.clips.push({ id: uid(), nombre: t.nombre, ini: ini ?? 0, len: Math.ceil(fin / compas()) * compas() || compas(), notas });
+    const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); A.selPista = t.id;
+  }
+}
+
+// ---------- transporte ----------
+function play(desde) { A.ctx.resume(); if (desde != null) A.cursor = desde; A.inicioPlay = A.cursor; A.motor.play(A.cursor); bucle(); pintarTransporte(); }
+function stop() {
+  if (A.grab) return pararGrabacion();
+  if (A.motor.sonando) { A.motor.stop(); A.cursor = A.motor.b0; } else A.cursor = A.cursor === A.inicioPlay ? 0 : (A.inicioPlay ?? 0);   // segundo «stop»: vuelve al punto de inicio
+  pintarTransporte(); pintar();
+}
+function alternarPlay() { if (A.motor.sonando || A.grab) stop(); else play(); }
+function irA(b) { A.cursor = Math.max(0, b); if (A.motor.sonando && !A.grab) A.motor.play(A.cursor); else A.motor.b0 = A.cursor; pintarTransporte(); pintar(); }
+let rafBucle = 0;
+function bucle() {
+  cancelAnimationFrame(rafBucle);
+  const paso = () => {
+    if (!A.motor.sonando) { pintarMedidores(); return; }
+    let p = A.motor.posBeat();
+    if (A.loc.ciclo && !A.grab && A.loc.r > A.loc.l && p >= A.loc.r) { A.motor.play(A.loc.l); p = A.loc.l; }
+    A.cursor = p; escribirAuto(p);
+    const ancho = $('lienzo').clientWidth / A.zoom; if (p > A.scrollX + ancho * 0.95 || p < A.scrollX) A.scrollX = Math.max(0, p - ancho * 0.1);   // la vista sigue al cursor
+    if (!A.grab && !A.loc.ciclo && p > finProyecto(A.P) + compas() * 8) { stop(); return; }
+    pintarTransporte(true); pintarMedidores(); seguirAuto(p); pintar(); rafBucle = requestAnimationFrame(paso);
+  };
+  rafBucle = requestAnimationFrame(paso);
+}
+
+// ---------- automatización: escribir (W) y seguir en pantalla (R) ----------
+const tocando = new Map();   // 'idPista|param' → valor mientras el usuario mueve un control
+function tocar(t, param, v) { if (t.auto[param]?.escribir && A.motor.sonando) tocando.set(t.id + '|' + param, { t, param, v, ult: -1 }); }
+function soltar(t, param) { tocando.delete(t.id + '|' + param); }
+function escribirAuto(p) {
+  for (const o of tocando.values()) {
+    const a = o.t.auto[o.param]; if (!a) continue; if (o.ult < 0) { antes(); o.ini = p; }
+    if (p - o.ult < 0.06 && o.ult >= 0) continue;
+    a.puntos = a.puntos.filter((x) => x.t < o.ini - 1e-6 || x.t > p + 0.05); a.puntos.push({ t: p, v: o.v }); a.puntos.sort((x, y) => x.t - y.t); a.leer = true; o.ult = p;
+  }
+}
+function seguirAuto() { /* los controles visibles se actualizan en pintarMedidores (mezcla.js) */ }
+function valorActual(t, param) {
+  const a = t.auto[param]; if (a && a.leer && a.puntos.length && A.motor.sonando && !tocando.has(t.id + '|' + param)) return valorAuto(a.puntos, A.cursor);
+  return param === 'vol' ? t.vol : param === 'pan' ? t.pan : t.envios[+param.slice(3)]?.nivel ?? -60;
+}
+
+// ---------- entrada de audio, monitorización y grabación ----------
+let flujo = null, fuenteEntrada = null, nodoGrab = null, monitores = [];
+async function abrirEntrada() {
+  if (flujo) return true;
+  try {
+    flujo = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: A.aj.entrada ? { exact: A.aj.entrada } : undefined, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 } });
+    fuenteEntrada = A.ctx.createMediaStreamSource(flujo); nodoGrab = new AudioWorkletNode(A.ctx, 'grabador', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' }); fuenteEntrada.connect(nodoGrab); return true;
+  } catch (e) { flujo = null; aviso('No se pudo abrir la entrada de audio: ' + e.message + '. Revisa Estudio → Configuración de estudio.'); return false; }
+}
+function cerrarEntrada() { for (const m of monitores) try { m.disconnect(); } catch {} monitores = []; if (flujo) { flujo.getTracks().forEach((t) => t.stop()); try { fuenteEntrada.disconnect(); } catch {} } flujo = fuenteEntrada = nodoGrab = null; }
+/** Escuchar la entrada a través del canal (botón de monitor de la pista). */
+async function conectarMonitores() {
+  for (const m of monitores) try { m.disconnect(); } catch {} monitores = [];
+  const con = A.P.pistas.filter((t) => t.tipo === 'audio' && t.monitor);
+  if (!con.length) { if (!A.grab && !A.P.pistas.some((t) => t.arm && t.tipo === 'audio')) cerrarEntrada(); return; }
+  if (!(await abrirEntrada())) return;
+  for (const t of con) { const s = A.motor.tiras.get(t.id); if (!s) continue; const g = A.ctx.createGain(); if (t.entrada === 'st') fuenteEntrada.connect(g); else { const sp = A.ctx.createChannelSplitter(2); fuenteEntrada.connect(sp); sp.connect(g, t.entrada === 'r' ? 1 : 0); monitores.push(sp); } g.connect(s.in); monitores.push(g); }
+}
+async function grabar() {
+  if (A.grab) return pararGrabacion();
+  let armadas = A.P.pistas.filter((t) => t.arm && (t.tipo === 'audio' || t.tipo === 'inst'));
+  if (!armadas.length) { const t = pista(A.selPista); if (t && (t.tipo === 'audio' || t.tipo === 'inst')) { t.arm = true; armadas = [t]; pintarCabeceras(); } else return aviso('Activa el botón de grabación (●) en una pista de audio o de instrumento.'); }
+  const audio = armadas.filter((t) => t.tipo === 'audio');
+  await A.ctx.resume();
+  if (audio.length && !(await abrirEntrada())) return;
+  if (A.motor.sonando) A.motor.stop();
+  A.grab = { b0: A.cursor, trozos: [], audio, inst: armadas.filter((t) => t.tipo === 'inst'), notas: [], abiertas: {} };
+  if (audio.length) { nodoGrab.port.onmessage = (e) => { if (e.data.fin) A.grab?.fin?.(); else A.grab?.trozos.push(e.data); }; nodoGrab.port.postMessage('on'); }
+  play(A.cursor); A.grab.t0 = A.motor.t0; pintarTransporte();
+}
+async function pararGrabacion() {
+  const g = A.grab; if (!g) return; const fin = A.motor.posBeat(); A.motor.stop(); A.cursor = fin;
+  if (g.audio.length) { await new Promise((r) => { g.fin = r; nodoGrab.port.postMessage('off'); setTimeout(r, 500); }); }
+  A.grab = null; antes();
+  if (g.audio.length && g.trozos.length) {
+    const sr = A.ctx.sampleRate, total = g.trozos.reduce((s, x) => s + x.ch[0].length, 0);
+    // Se descarta lo capturado antes de arrancar y se compensa la latencia de entrada y salida
+    const lat = (A.aj.latGrab ?? Math.round(((A.ctx.outputLatency || 0) + (A.ctx.baseLatency || 0)) * 1000)) / 1000;
+    const salto = clamp(Math.round((g.t0 - g.trozos[0].t + lat) * sr), 0, total), n = total - salto;
+    if (n > sr * 0.05) {
+      const L = new Float32Array(total), R = new Float32Array(total); let o = 0; for (const x of g.trozos) { L.set(x.ch[0], o); R.set(x.ch[1], o); o += x.ch[0].length; }
+      for (const t of g.audio) {
+        const mono = t.entrada !== 'st', buf = new AudioBuffer({ numberOfChannels: mono ? 1 : 2, length: n, sampleRate: sr });
+        if (mono) buf.copyToChannel((t.entrada === 'r' ? R : L).subarray(salto), 0); else { buf.copyToChannel(L.subarray(salto), 0); buf.copyToChannel(R.subarray(salto), 1); }
+        const tomas = t.clips.length + 1, nombre = await window.est.escribirAudio(A.dir, `${t.nombre}_${String(tomas).padStart(2, '0')}.wav`, aWav(buf, 24));
+        A.bufs.set(nombre, buf); t.clips.push({ id: uid(), archivo: nombre, nombre: nombre.replace(/\.wav$/, ''), ini: g.b0, off: 0, dur: buf.duration, gan: 0 });
+      }
+    }
+  }
+  if (g.inst.length && g.notas.length) for (const t of g.inst) { const ini = Math.floor(g.b0 / compas()) * compas(), len = Math.max(compas(), Math.ceil((fin - ini) / compas()) * compas()); t.clips.push({ id: uid(), nombre: t.nombre, ini, len, notas: g.notas.map((n) => ({ t: n.t - ini, d: Math.max(0.05, n.d ?? fin - n.t), n: n.n, v: n.v })) }); }
+  conectarMonitores(); todo();
+}
+
+// ---------- teclado MIDI ----------
+const sonandoMidi = new Map();
+function notaMidi(on, n, v) {
+  const dest = A.P.pistas.filter((t) => t.tipo === 'inst' && (t.arm || t.monitor)); const t0 = pista(A.selPista); if (!dest.length && t0?.tipo === 'inst') dest.push(t0);
+  if (on) { A.ctx.resume(); sonandoMidi.set(n, dest.map((t) => A.motor.tiras.get(t.id)?.sinte?.on(n, v, A.ctx.currentTime))); if (A.grab && A.grab.inst.length) { const o = { t: A.motor.posBeat(), n, v, d: null }; A.grab.notas.push(o); A.grab.abiertas[n] = o; } }
+  else { (sonandoMidi.get(n) || []).forEach((h) => h?.off(A.ctx.currentTime)); sonandoMidi.delete(n); const o = A.grab?.abiertas[n]; if (o) { o.d = A.motor.posBeat() - o.t; delete A.grab.abiertas[n]; } }
+}
+async function iniciarMidi() {
+  try { const m = await navigator.requestMIDIAccess(); const enganchar = () => { for (const e of m.inputs.values()) e.onmidimessage = (ev) => { const [s, n, v] = ev.data, tipo = s & 0xf0; if (tipo === 0x90 && v > 0) notaMidi(true, n, v); else if (tipo === 0x80 || tipo === 0x90) notaMidi(false, n, 0); }; }; enganchar(); m.onstatechange = enganchar; } catch { /* sin MIDI */ }
+}
+
+// ---------- exportar ----------
+async function exportarMezcla() {
+  if (!A.P.pistas.some((t) => t.clips.length)) return aviso('El proyecto está vacío.');
+  const usarLoc = A.loc.r > A.loc.l && A.loc.ciclo;
+  const v = await dialogo('Exportar mezcla de audio', [{ id: 'rango', etiqueta: 'Qué exportar', tipo: 'sel', valor: usarLoc ? 'loc' : 'todo', opciones: [{ v: 'todo', t: 'Todo el proyecto' }, { v: 'loc', t: 'Entre los localizadores' }] }, { id: 'bits', etiqueta: 'Formato', tipo: 'sel', valor: '24', opciones: [{ v: '16', t: 'WAV 16 bits' }, { v: '24', t: 'WAV 24 bits' }, { v: '32', t: 'WAV 32 bits flotante' }] }], 'Exportar'); if (!v) return;
+  estado('Exportando la mezcla…'); await new Promise((r) => setTimeout(r, 30));
+  const buf = await mezclar(JSON.parse(JSON.stringify(A.P)), A.bufs, A.proc, A.ctx.sampleRate, v.rango === 'loc' ? A.loc.l : 0, v.rango === 'loc' ? A.loc.r : null);
+  estado(''); const f = await window.est.exportar(aWav(buf, +v.bits), A.P.nombre); if (f) aviso('Mezcla exportada.');
+}
+
+// ---------- IA: separar en pistas y convertir a MIDI con el motor de Separador ----------
+let trabajoIA = null;
+async function ordenIA(orden) {
+  const c = clip([...A.selClips][0]), t = c && pistaDeClip(c.id); if (!c || t.tipo !== 'audio') return aviso('Selecciona antes un evento de audio.');
+  if (trabajoIA) return aviso('Ya hay un proceso de IA en marcha.');
+  let extra = {};
+  if (orden === 'separar') { const v = await dialogo('Separar en pistas (IA)', [{ id: 'modo', etiqueta: 'Pistas', tipo: 'sel', valor: '6', opciones: [{ v: '6', t: '6 pistas: voz, batería, bajo, guitarra, piano y otros' }, { v: 'voz', t: '6 pistas + voz principal y coros' }, { v: 'todo', t: 'Todo: + coros + batería por piezas' }] }, { id: 'n', tipo: 'nota', etiqueta: 'Se separa el archivo completo del evento. Tarda uno o dos minutos con gráfica.' }], 'Separar'); if (!v) return; extra = { coros: v.modo !== '6', bateria: v.modo === 'todo' }; }
+  const r = await window.est.sepOrden({ orden, dir: A.dir, archivo: c.archivo, ...extra }); if (!r.ok) return aviso(r.error, 9000);
+  trabajoIA = { orden, clip: c.id, pista: t.id }; estado(orden === 'separar' ? 'IA: separando en pistas…' : 'IA: convirtiendo a MIDI…');
+}
+window.est.al('sep', async (e) => {
+  if (!trabajoIA) return; const c = clip(trabajoIA.clip);
+  if (e.evento === 'progreso') estado('IA: ' + e.texto + '…');
+  else if (e.evento === 'porcentaje') estado($('estado').textContent.replace(/ \d+ %$/, '') + ` ${e.valor} %`);
+  else if (e.evento === 'hecho' && c) {
+    antes(); const carpeta = e.carpeta.split(/[\\/]/).pop(), origen = pista(trabajoIA.pista);
+    const g = nuevaPista('grupo', 'Stems ' + c.nombre.slice(0, 24)); A.P.pistas.push(g);
+    const COL = { Voz: '#f472b6', Bateria: '#fbbf24', Bajo: '#60a5fa', Guitarra: '#fb923c', Piano: '#a78bfa', Otros: '#34d399' };
+    for (const p of e.pistas) {
+      const rel = carpeta + '/' + p.archivo.split(/[\\/]/).pop(), d = await window.est.leerAudio(A.dir, rel); if (!d) continue;
+      const buf = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); A.bufs.set(rel, buf);
+      const base = p.nombre.startsWith('Bateria') ? 'Bateria' : p.nombre === 'Voz principal' || p.nombre === 'Coros' ? 'Voz' : p.nombre;
+      const t = nuevaPista('audio', p.nombre.replace('Bateria', 'Batería'), { out: g.id, color: COL[base] || '#94a3b8' });
+      t.clips.push({ id: uid(), archivo: rel, nombre: t.nombre, ini: c.ini, off: c.off, dur: Math.min(c.dur, buf.duration - c.off), gan: 0 });
+      A.P.pistas.splice(A.P.pistas.indexOf(g), 0, t);
+    }
+    if (origen) origen.mute = true; trabajoIA = null; estado(''); aviso(`Separado en ${e.pistas.length} pistas (${Math.round(e.segundos)} s). La pista original queda enmudecida.`); estructura();
+  }
+  else if (e.evento === 'midi' && e.estado === 'hecho' && c) { antes(); await importarMidi(e.midi, c.ini - beat(c.off), e.bpm); trabajoIA = null; estado(''); aviso(`MIDI creado: ${e.notas} notas.`); estructura(); }
+  else if (e.evento === 'error' || (e.evento === 'midi' && e.estado === 'error') || e.evento === 'caido') { if (e.evento !== 'caido' || trabajoIA) aviso('IA: ' + (e.texto || 'el motor se ha cerrado.'), 9000); trabajoIA = null; estado(''); }
+});
+
+// ---------- edición de eventos (comunes al arreglo y a los menús) ----------
+/** Edición en grupo: al tocar un evento de una pista cuyo grupo tiene «=» activo, se incluyen los eventos gemelos de las otras pistas del grupo. */
+function conGrupo(ids) {
+  const res = new Set(ids);
+  for (const id of ids) {
+    const t = pistaDeClip(id), g = t && pista(t.out); if (!g || g.tipo !== 'grupo' || !g.edGrupo) continue; const c = clip(id), l = largoClip(t, c);
+    for (const h of A.P.pistas) if (h !== t && h.out === g.id) for (const x of h.clips) if (Math.abs(x.ini - c.ini) < 0.02 && Math.abs(largoClip(h, x) - l) < 0.02) res.add(x.id);
+  }
+  return res;
+}
+function dividirClip(t, c, b) {
+  const l = largoClip(t, c); if (b <= c.ini + 0.001 || b >= c.ini + l - 0.001) return null;
+  const d = JSON.parse(JSON.stringify(c)); d.id = uid(); d.ini = b;
+  if (t.tipo === 'audio') { const s = seg(b - c.ini); d.off = c.off + s; d.dur = c.dur - s; c.dur = s; d.fin = 0; c.fout = 0; if (A.proc.has(c.id)) A.proc.set(d.id, A.proc.get(c.id)); }
+  else { d.len = l - (b - c.ini); c.len = b - c.ini; d.notas = c.notas.filter((n) => n.t >= c.len).map((n) => ({ ...n, t: n.t - c.len })); c.notas = c.notas.filter((n) => n.t < c.len); }
+  t.clips.push(d); return d;
+}
+function dividirEn(b, ids) {
+  const sel = ids || (A.selClips.size ? conGrupo(A.selClips) : new Set(A.P.pistas.flatMap((t) => t.clips.map((c) => c.id)))); let hecho = false;
+  for (const id of sel) { const t = pistaDeClip(id), c = clip(id); if (!c) continue; const l = largoClip(t, c); if (b > c.ini + 0.001 && b < c.ini + l - 0.001) { if (!hecho) { antes(); hecho = true; } dividirClip(t, c, b); } }
+  if (hecho) { reiniciarSiSuena(); pintar(); }
+}
+function reiniciarSiSuena() { if (A.motor.sonando && !A.grab) A.motor.play(A.motor.posBeat()); }
+function suprimir() {
+  if (A.editor?.suprimir?.()) return;
+  if (!A.selClips.size) return; antes(); const ids = conGrupo(A.selClips);
+  for (const t of A.P.pistas) t.clips = t.clips.filter((c) => !ids.has(c.id)); if (A.editor && ids.has(A.editor.clip.id)) cerrarEditor();
+  A.selClips.clear(); reiniciarSiSuena(); pintar();
+}
+function copiar(cortar) {
+  if (!A.selClips.size) return; const ids = conGrupo(A.selClips); A.portapapeles = [];
+  for (const t of A.P.pistas) for (const c of t.clips) if (ids.has(c.id)) A.portapapeles.push({ pista: t.id, c: JSON.parse(JSON.stringify(c)), proc: A.proc.get(c.id) });
+  if (cortar) suprimir();
+}
+function pegar() {
+  if (!A.portapapeles.length) return; antes(); const min = Math.min(...A.portapapeles.map((x) => x.c.ini)), unica = new Set(A.portapapeles.map((x) => x.pista)).size === 1; A.selClips.clear();
+  for (const x of A.portapapeles) {
+    let t = pista(x.pista); const ts = pista(A.selPista); if (unica && ts && t && ts.tipo === t.tipo) t = ts; if (!t) continue;
+    const c = JSON.parse(JSON.stringify(x.c)); c.id = uid(); c.ini = A.cursor + (x.c.ini - min); t.clips.push(c); if (x.proc) A.proc.set(c.id, x.proc); A.selClips.add(c.id);
+  }
+  reiniciarSiSuena(); pintar();
+}
+function duplicar() {
+  if (!A.selClips.size) return; antes(); const ids = conGrupo(A.selClips), nuevos = new Set();
+  let ini = Infinity, fin = 0; for (const id of ids) { const t = pistaDeClip(id), c = clip(id); ini = Math.min(ini, c.ini); fin = Math.max(fin, c.ini + largoClip(t, c)); }
+  for (const id of ids) { const t = pistaDeClip(id), c = clip(id), d = JSON.parse(JSON.stringify(c)); d.id = uid(); d.ini = c.ini + (fin - ini); t.clips.push(d); if (A.proc.has(c.id)) A.proc.set(d.id, A.proc.get(c.id)); nuevos.add(d.id); }
+  A.selClips = nuevos; reiniciarSiSuena(); pintar();
+}
+function enmudecerEventos() { if (!A.selClips.size) return; antes(); const ids = conGrupo(A.selClips), v = !clip([...ids][0]).mute; for (const id of ids) clip(id).mute = v; reiniciarSiSuena(); pintar(); }
+function seleccionarTodo() { if (A.editor?.todo?.()) return; A.selClips = new Set(A.P.pistas.flatMap((t) => t.clips.map((c) => c.id))); pintar(); }
+function locALaSeleccion() { if (!A.selClips.size) return; let a = Infinity, b = 0; for (const id of A.selClips) { const t = pistaDeClip(id), c = clip(id); a = Math.min(a, c.ini); b = Math.max(b, c.ini + largoClip(t, c)); } A.loc.l = a; A.loc.r = b; pintar(); pintarTransporte(); }
+
+// ---------- configuración de estudio y tempo ----------
+async function configEstudio() {
+  let disp = []; try { await navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => s.getTracks().forEach((t) => t.stop())); disp = await navigator.mediaDevices.enumerateDevices(); } catch {}
+  const ent = disp.filter((d) => d.kind === 'audioinput'), sal = disp.filter((d) => d.kind === 'audiooutput');
+  const latAuto = Math.round(((A.ctx.outputLatency || 0) + (A.ctx.baseLatency || 0)) * 1000);
+  const v = await dialogo('Configuración de estudio', [
+    { id: 'entrada', etiqueta: 'Entrada de audio', tipo: 'sel', valor: A.aj.entrada || '', opciones: [{ v: '', t: 'Predeterminada del sistema' }, ...ent.map((d) => ({ v: d.deviceId, t: d.label || 'Entrada' }))] },
+    { id: 'salida', etiqueta: 'Salida de audio', tipo: 'sel', valor: A.aj.salida || '', opciones: [{ v: '', t: 'Predeterminada del sistema' }, ...sal.map((d) => ({ v: d.deviceId, t: d.label || 'Salida' }))] },
+    { id: 'latGrab', etiqueta: `Compensación de grabación (ms). Automática: ${latAuto}`, tipo: 'num', valor: A.aj.latGrab ?? latAuto, min: 0, max: 500 },
+    { id: 'n', tipo: 'nota', etiqueta: `Motor: ${A.ctx.sampleRate} Hz · latencia de salida ${latAuto} ms. Los plugins VST3 llegarán con el motor nativo.` }]);
+  if (!v) return; A.aj = await window.est.ajustes({ entrada: v.entrada, salida: v.salida, latGrab: v.latGrab });
+  if (A.ctx.setSinkId) A.ctx.setSinkId(v.salida || '').catch((e) => aviso('No se pudo cambiar la salida: ' + e.message)); cerrarEntrada(); conectarMonitores();
+}
+async function dialogoTempo() {
+  const v = await dialogo('Tempo y compás del proyecto', [{ id: 'bpm', etiqueta: 'Tempo (BPM)', tipo: 'num', valor: A.P.bpm, min: 20, max: 400 }, { id: 'num', etiqueta: 'Compás: tiempos', tipo: 'num', valor: A.P.compas[0], min: 1, max: 16 }, { id: 'den', etiqueta: 'Compás: figura', tipo: 'sel', valor: String(A.P.compas[1]), opciones: ['2', '4', '8', '16'] }]);
+  if (!v || !(v.bpm >= 20)) return; antes(); A.P.bpm = clamp(v.bpm, 20, 400); A.P.compas = [clamp(Math.round(v.num) || 4, 1, 16), +v.den]; estructura();
+}
+
+// ---------- menús y teclado ----------
+function comando(id) {
+  if (typeof id === 'object') { if (id.id === 'abrirRuta') abrirProyecto(id.ruta); return; }
+  const c = {
+    nuevo: () => nuevoProyecto(), abrir: () => abrirProyecto(), guardar: () => guardar(), guardarComo: () => guardar(true),
+    importarAudio: async () => importarArchivos(await window.est.elegirArchivos('audio'), pista(A.selPista), A.cursor), importarMidi: async () => importarArchivos(await window.est.elegirArchivos('midi'), null, 0),
+    exportar: exportarMezcla, deshacer, rehacer, cortar: () => copiar(true), copiar: () => copiar(false), pegar, suprimir, dividir: () => dividirEn(ajustar(A.cursor)), duplicar, silenciarEv: enmudecerEventos,
+    todo: seleccionarTodo, nada: () => { A.selClips.clear(); pintar(); }, edGrupo: alternarEdGrupo,
+    pistaAudio: () => anadirPista('audio'), pistaInst: () => anadirPista('inst'), pistaFx: () => anadirPista('fx'), pistaGrupo: () => anadirPista('grupo'), dupPista: duplicarPista, borrarPista: borrarPistas,
+    autoMostrar: () => { const t = pista(A.selPista); if (t) { t.autoVis = !t.autoVis; todo(); } }, tempo: dialogoTempo,
+    editorAudio: () => abrirEditorDeSeleccion('audio'), editorTeclas: () => abrirEditorDeSeleccion('inst'), hitpoints: () => conEditorAudio((e) => e.modo('hit')), trocear: () => conEditorAudio((e) => e.trocear()), hitWarp: () => conEditorAudio((e) => e.hitAWarp()),
+    variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
+    cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
+    play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; pintarTransporte(); }, locSel: locALaSeleccion,
+    mezclador: () => zonaInferior('mezcla', true), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    cerrando: async () => { if (await confirmarCambios()) window.est.cerrarYa(); },
+  }[id];
+  if (c) c();
+}
+function alternarEdGrupo() {
+  const t = pista(A.selPista), g = t && (t.tipo === 'grupo' ? t : pista(t.out)); if (!g || g.tipo !== 'grupo') return aviso('La edición en grupo se activa en un canal de grupo (o en una pista enviada a un grupo).');
+  g.edGrupo = !g.edGrupo; marcarSucio(); pintarCabeceras(); aviso(`Edición en grupo de «${g.nombre}»: ${g.edGrupo ? 'activada' : 'desactivada'}.`, 2500);
+}
+function mostrarAtajos() {
+  const l = [['Espacio', 'Iniciar / detener'], ['* (teclado numérico) o R', 'Grabar'], ['. (numérico) o Inicio', 'Ir al inicio'], ['/ (numérico)', 'Ciclo'], ['C', 'Metrónomo'], ['1 · 3 · 5 · 8 · 7', 'Herramientas: seleccionar, dividir, borrar, dibujar, enmudecer'], ['J', 'Ajustar a la rejilla'], ['G / H', 'Reducir / ampliar zoom'], ['Alt+X', 'Dividir en el cursor'], ['Ctrl+D', 'Duplicar'], ['Shift+M', 'Enmudecer eventos'], ['M / S', 'Enmudecer / solo de la pista'], ['K', 'Edición en grupo'], ['P', 'Localizadores a la selección'], ['Ctrl+clic / Alt+clic en la regla', 'Localizador izquierdo / derecho'], ['F3', 'MixConsole'], ['Q', 'Cuantizar (editor de teclas)'], ['Doble clic en un evento', 'Abrir su editor'], ['Alt+arrastrar', 'Copiar eventos'], ['Ctrl+rueda', 'Zoom']];
+  const f = el('div', { class: 'dlg' }, el('h3', { text: 'Atajos de teclado' }), el('div', { class: 'atajos' }, l.map(([k, d]) => [el('b', { text: MAC ? k.replace(/Ctrl/g, '⌘') : k }), el('span', { text: d })])), el('div', { class: 'bots' }, el('button', { class: 'prim', text: 'Cerrar', onclick: () => v.remove() })));
+  const v = el('div', { class: 'velo', onclick: (e) => { if (e.target === v) v.remove(); } }, f); document.body.append(v);
+}
+document.addEventListener('keydown', (e) => {
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.type === 'range')) { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; }
+  const ctrl = MAC ? e.metaKey : e.ctrlKey, k = e.key.toLowerCase(), cmd = (id) => { e.preventDefault(); comando(id); };
+  if (A.focoEditor && A.editor?.tecla && !ctrl && A.editor.tecla(e)) { e.preventDefault(); return; }
+  if (ctrl && k === 'z') return cmd(e.shiftKey ? 'rehacer' : 'deshacer'); if (ctrl && k === 'y') return cmd('rehacer');
+  if (ctrl && k === 's') return cmd(e.shiftKey ? 'guardarComo' : 'guardar'); if (ctrl && k === 'o') return cmd('abrir'); if (ctrl && k === 'n') return cmd('nuevo');
+  if (ctrl && k === 'x') return cmd('cortar'); if (ctrl && k === 'c') return cmd('copiar'); if (ctrl && k === 'v') return cmd('pegar'); if (ctrl && k === 'd') return cmd('duplicar');
+  if (ctrl && k === 'a') return cmd(e.shiftKey ? 'nada' : 'todo'); if (ctrl && e.shiftKey && k === 't') return cmd('autoMostrar');
+  if (ctrl || e.metaKey) return;
+  if (e.altKey && k === 'x') return cmd('dividir');
+  if (e.code === 'Space') return cmd('play'); if (e.code === 'NumpadMultiply' || k === 'r') return cmd('grabar'); if (e.code === 'NumpadDecimal' || e.key === 'Home') return cmd('inicio'); if (e.code === 'NumpadDivide') return cmd('ciclo');
+  if (e.key === 'Delete' || e.key === 'Backspace') return cmd('suprimir'); if (e.key === 'F3') return cmd('mezclador');
+  if (e.shiftKey && k === 'm') return cmd('silenciarEv');
+  if (k === 'c') return cmd('metronomo'); if (k === 'p') return cmd('locSel'); if (k === 'q') return cmd('cuantizar'); if (k === 'k') return cmd('edGrupo');
+  if (k === 'j') { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); return; }
+  if (k === 'g' || k === 'h') { const c = A.cursor, x = (c - A.scrollX) * A.zoom; A.zoom = clamp(A.zoom * (k === 'h' ? 1.3 : 1 / 1.3), 2, 600); A.scrollX = Math.max(0, c - x / A.zoom); pintar(); return; }
+  const h = { 1: 'sel', 3: 'div', 5: 'bor', 8: 'dib', 7: 'mut' }[e.key]; if (h) { A.herramienta = h; pintarHerramientas(); return; }
+  const t = pista(A.selPista);
+  if (t && k === 'm') { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); } if (t && k === 's') { antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const i = A.P.pistas.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1); if (A.P.pistas[i]) { A.selPista = A.P.pistas[i].id; todo(); } e.preventDefault(); }
+  if (e.key === 'Escape') cerrarFlotantes();
+});

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; media-src 'self' blob: mediastream:">
+<title>Estudio</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header id="barra">
+  <b class="marca">Estudio</b><span id="nomProy" class="nom"></span>
+  <div class="grupo" id="herr"></div>
+  <div class="grupo">
+    <button id="bRejilla" title="Ajustar a la rejilla (J)">⌗ Ajustar</button>
+    <select id="selRejilla" title="Tipo de rejilla"><option value="c">Compás</option><option value="2">1/2</option><option value="1" selected>1/4</option><option value="0.5">1/8</option><option value="0.25">1/16</option><option value="0.125">1/32</option><option value="0.3333333">1/8 T</option></select>
+  </div>
+  <div class="grupo"><button id="bMasPista" title="Añadir pista">＋ Pista</button></div>
+  <div class="act" id="act"><span id="actTxt"></span><button class="prim" id="bAct">Actualizar</button></div>
+  <span id="estado" class="estado"></span><span id="ver" class="ver"></span>
+</header>
+
+<main id="centro">
+  <aside id="inspector"></aside>
+  <section id="proyecto">
+    <div id="colPistas"><div id="cabArriba"><span id="numPistas"></span></div><div id="cabeceras"><div id="cabInt"></div></div></div>
+    <div id="zonaLienzo"><canvas id="lienzo"></canvas></div>
+  </section>
+</main>
+
+<div id="tirador"></div>
+<section id="inferior">
+  <nav id="pestanas"><button data-z="mezcla" class="on">MixConsole</button><button data-z="editor">Editor</button><span class="relleno"></span><span id="tituloEditor"></span><button id="bCerrarInf" title="Ocultar la zona inferior">▾</button></nav>
+  <div id="zMezcla" class="zona"></div>
+  <div id="zEditor" class="zona" hidden><div class="vacio">Haz doble clic en un evento para editarlo: MIDI en el editor de teclas, audio en el editor de muestras (AudioWarp, VariAudio y hitpoints).</div></div>
+</section>
+
+<footer id="transporte">
+  <div class="tr-izq"><button id="bCiclo" title="Ciclo (/ numérico)">⟲</button><label>L <input id="locL" class="pos"></label><label>R <input id="locR" class="pos"></label></div>
+  <div class="tr-centro">
+    <button id="bInicio" title="Ir al inicio">⏮</button><button id="bStop" title="Detener">■</button><button id="bPlay" title="Iniciar (espacio)">▶</button><button id="bRec" title="Grabar (* numérico o R)">●</button>
+    <div class="visor"><b id="posCompas">1. 1. 1</b><small id="posTiempo">0:00.000</small></div>
+  </div>
+  <div class="tr-der"><button id="bClic" title="Metrónomo (C)">Clic</button><label>Tempo <input id="tempo" type="number" min="20" max="400" step="0.1"></label><button id="bCompas" title="Tempo y compás"></button><div class="medidor-m"><canvas id="medMaster" width="120" height="14"></canvas></div></div>
+</footer>
+
+<div id="aviso"></div>
+
+<script src="util.js"></script>
+<script src="SignalsmithStretch.js"></script>
+<script src="motor-audio.js"></script>
+<script src="proceso.js"></script>
+<script src="app.js"></script>
+<script src="arreglo.js"></script>
+<script src="mezcla.js"></script>
+<script src="teclas.js"></script>
+<script src="editor-audio.js"></script>
+<script src="inicio.js"></script>
+</body>
+</html>
