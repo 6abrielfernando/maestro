@@ -1,8 +1,8 @@
 {
   "name": "estudio",
-  "productName": "Estudio",
-  "version": "0.1.0",
-  "description": "Estudio — estación de audio a medida: MIDI, audio, mezcla con ruteo, EQ, warp, afinación, Separador e IA",
+  "productName": "Studio",
+  "version": "0.1.1",
+  "description": "Studio — estación de audio a medida: MIDI, audio, mezcla con ruteo, EQ, warp, afinación, Separador e IA",
   "main": "arranque.js",
   "author": "Gabriel Fernando Álvarez",
   "license": "UNLICENSED",

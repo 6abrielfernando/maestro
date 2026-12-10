@@ -159,3 +159,4 @@ input.pos{width:74px;text-align:center;font-variant-numeric:tabular-nums}
 .tira .secM .ranura:not(.llena) ~ .ranura:not(.llena){display:none}
 .tira .faderM{min-height:96px}
 #inferior{height:372px}
+#barra .marca{display:flex;align-items:center;gap:6px}#barra .marca svg{fill:var(--acento)}

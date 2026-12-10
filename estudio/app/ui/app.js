@@ -34,7 +34,7 @@ function picosDe(c) {
 /** Llamar ANTES de cambiar el proyecto: guarda el estado para poder deshacer. */
 function antes() { A.deshacer.push(JSON.stringify(A.P)); if (A.deshacer.length > 80) A.deshacer.shift(); A.rehacer.length = 0; marcarSucio(); }
 function marcarSucio() { A.sucio = true; titulo(); }
-function titulo() { document.title = `${A.sucio ? '● ' : ''}${A.P.nombre} — Estudio`; $('nomProy').textContent = A.P.nombre + (A.sucio ? ' •' : ''); }
+function titulo() { document.title = `${A.sucio ? '● ' : ''}${A.P.nombre} — Studio`; $('nomProy').textContent = A.P.nombre + (A.sucio ? ' •' : ''); }
 async function restaurar(json) {
   const sonaba = A.motor.sonando, pos = A.motor.posBeat(); A.motor.stop();
   A.P = JSON.parse(json); A.motor.P = A.P; A.selClips.clear(); if (!pista(A.selPista)) A.selPista = A.P.pistas[0]?.id || null;

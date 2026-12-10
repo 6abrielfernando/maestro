@@ -12,7 +12,7 @@ const enviar = (canal, d) => ventana?.webContents.send(canal, d);
 const AJUSTES = () => path.join(app.getPath('userData'), 'ajustes.json');
 const leerAjustes = () => { try { return JSON.parse(fs.readFileSync(AJUSTES(), 'utf8')); } catch { return {}; } };
 const guardarAjustes = (a) => { try { fs.writeFileSync(AJUSTES(), JSON.stringify(a, null, 1)); } catch {} };
-const RAIZ = () => { const d = path.join(app.getPath('documents'), 'Estudio'); fs.mkdirSync(d, { recursive: true }); return d; };
+const RAIZ = () => { const d = path.join(app.getPath('documents'), 'Studio'); fs.mkdirSync(d, { recursive: true }); return d; };
 const TEMP = () => { const d = path.join(app.getPath('userData'), 'sin-guardar'); fs.mkdirSync(d, { recursive: true }); return d; };
 const limpiar = (n) => String(n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 100);
 function libre(ruta) { if (!fs.existsSync(ruta)) return ruta; const { dir, name, ext } = path.parse(ruta); for (let i = 2; ; i++) { const r = path.join(dir, `${name} (${i})${ext}`); if (!fs.existsSync(r)) return r; } }
@@ -67,7 +67,7 @@ function menu() {
 }
 
 function crear() {
-  ventana = new BrowserWindow({ width: 1500, height: 920, minWidth: 1000, minHeight: 640, backgroundColor: '#0f0f13', title: 'Estudio',
+  ventana = new BrowserWindow({ width: 1500, height: 920, minWidth: 1000, minHeight: 640, backgroundColor: '#0f0f13', title: 'Studio', icon: path.join(__dirname, 'ui', 'icono.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
   ventana.loadFile(path.join(__dirname, 'ui', 'index.html'));
   let puedeCerrar = false;
@@ -84,6 +84,7 @@ async function buscarActualizacion(manual) {
 }
 
 app.whenReady().then(() => {
+  if (process.platform === 'darwin') { try { app.dock.setIcon(path.join(__dirname, 'ui', 'icono.png')); } catch {} }
   // Micrófono y MIDI: la app es local, se conceden a su propia ventana
   session.defaultSession.setPermissionRequestHandler((_wc, permiso, cb) => cb(['media', 'midi', 'midiSysex', 'audioCapture'].includes(permiso)));
   session.defaultSession.setPermissionCheckHandler((_wc, permiso) => ['media', 'midi', 'midiSysex', 'audioCapture'].includes(permiso));
@@ -107,7 +108,7 @@ function abrirRuta(archivo) {
 }
 ipcMain.handle('proy:abrir', async (_e, ruta) => {
   if (!ruta) {
-    const r = await dialog.showOpenDialog(ventana, { defaultPath: RAIZ(), properties: ['openFile'], filters: [{ name: 'Proyecto de Estudio', extensions: ['estudio'] }] });
+    const r = await dialog.showOpenDialog(ventana, { defaultPath: RAIZ(), properties: ['openFile'], filters: [{ name: 'Proyecto de Studio', extensions: ['estudio'] }] });
     if (r.canceled) return null; ruta = r.filePaths[0];
   } else if (!(leerAjustes().recientes || []).includes(ruta)) return null;
   try { return abrirRuta(ruta); } catch (e) { return { error: 'No se pudo abrir: ' + e.message }; }
