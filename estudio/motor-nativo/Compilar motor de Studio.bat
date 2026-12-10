@@ -72,6 +72,13 @@ if errorlevel 1 set "FALLO=Fallo al compilar" & goto fallo
 if not exist "%DEST%" mkdir "%DEST%"
 copy /y "%BUILD%\StudioMotor_artefacts\Release\studio-motor.exe" "%DEST%\studio-motor.exe" >> "%LOG%" 2>&1
 if errorlevel 1 set "FALLO=No se pudo copiar el motor" & goto fallo
+rem Version del motor y copia para publicarlo (asi los demas equipos lo descargan ya compilado)
+set "VMOTOR=0.0.0"
+for /f "tokens=3" %%v in ('findstr /c:"project(StudioMotor VERSION" "%~dp0CMakeLists.txt"') do set "VMOTOR=%%v"
+echo %VMOTOR%> "%DEST%\version.txt"
+if not exist "%~dp0salida" mkdir "%~dp0salida"
+copy /y "%DEST%\studio-motor.exe" "%~dp0salida\studio-motor.exe" >> "%LOG%" 2>&1
+echo %VMOTOR%> "%~dp0salida\version.txt"
 echo RESULTADO=OK >> "%LOG%"
 echo.
 echo   LISTO. El motor esta instalado.

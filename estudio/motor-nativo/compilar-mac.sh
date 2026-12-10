@@ -20,4 +20,8 @@ echo "Compilando. Tarda unos minutos…"
 { "$CMAKE" -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" && "$CMAKE" --build build --config Release -j 8; } > compilacion.log 2>&1
 if [ $? -ne 0 ]; then echo "NO SE PUDO. Copia estas líneas y pásaselas a Claude:"; tail -40 compilacion.log; exit 1; fi
 rm -rf "$DEST/studio-motor.app"; cp -R "build/StudioMotor_artefacts/Release/studio-motor.app" "$DEST/" && codesign --force --deep --sign - "$DEST/studio-motor.app" 2>/dev/null
+# Versión del motor y copia comprimida para publicarlo (así los demás Mac lo descargan ya compilado)
+VMOTOR="$(sed -n 's/^project(StudioMotor VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"; echo "${VMOTOR:-0.0.0}" > "$DEST/version.txt"
+SALIDA="$HOME/Downloads/studio-motor-mac-$(uname -m).zip"; rm -f "$SALIDA"; ( cd "$DEST" && /usr/bin/ditto -c -k --keepParent studio-motor.app "$SALIDA" )
+echo "Copia para publicar: $SALIDA (versión ${VMOTOR:-0.0.0}). Súbela al chat de Claude."
 echo "LISTO. Abre Studio → menú Estudio → Plugins VST."
