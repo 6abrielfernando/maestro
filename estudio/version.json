@@ -1,0 +1,28 @@
+{
+ "version": "0.1.4",
+ "notas": "Carpetas dentro de carpetas, arrastrar y redimensionar pistas, y zoom horizontal y vertical.",
+ "electronMinimo": 45,
+ "descarga": "",
+ "archivos": {
+  "arranque.js": "23cebf1cde6951af0e8f78baf050e883c2322fe8d14aa7f739ae4edf430dcb3a",
+  "main.js": "6d5e0934de17766db67e5596c874c8c2576b399e440a43f0a46703614b9f412c",
+  "preload.js": "0a95c31a0738219c5f6a9437d289cc17995791dcfbb16ce879700634d7271cf9",
+  "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
+  "package.json": "df0be889af147726395b9e2b057ce76278c40c0453304f2bbaffd6e14d029e4a",
+  "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
+  "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
+  "ui/app.js": "84eb4e05181363d542ece94b6e3ceda6a50194370baa1f07b8cc7cc9a4054443",
+  "ui/arreglo.js": "3458837c1456e71d06caba533b4e42730f39c8f5c6adf746034dcaab4f5c1cdb",
+  "ui/editor-audio.js": "866c4fbac54e57e4a756f9640b78c8556e8b1e40d65c94600bc379b219558e95",
+  "ui/estilo.css": "c15a4c38eb26d5e5d768f4284a22140813f0b6dff1e7f04c22c82c1476758cc4",
+  "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
+  "ui/icono.png": "d60a561227377304824d0cd1afc9a2ea6f13e6a9393819dc15fa85638e132683",
+  "ui/index.html": "bdfe3362711ab41410ff1f1f888177183512d76ebd13595e930d50543904acf0",
+  "ui/inicio.js": "ba5253e862897b9928fb085228a06331382f4b9070f5d5b30da97cc31ea62f39",
+  "ui/mezcla.js": "f8c48958c276398f13cfb4bee192d78502879cd60ec1a3e439d517c119067706",
+  "ui/motor-audio.js": "cdb95fbcc55544d9d33199dd06174a326b35f2143526278978b3395340a02b1f",
+  "ui/proceso.js": "547a8d4ae1942a5d5ced881f32ed600e2ec31d8abca428d74ea641f5f916ab9c",
+  "ui/teclas.js": "c703ae5b767ecd20ccb51a55dbc8257081cf54a3f268d123f27a443dffafafc9",
+  "ui/util.js": "484d9aab3bb4e9549190f467f2f3ba7c91739df77abc104e3eba8e22463fb5bb"
+ }
+}

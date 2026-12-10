@@ -1,0 +1,292 @@
+// Ventana de proyecto: lista de pistas (cabeceras), regla y visor de eventos con sus herramientas.
+const REGLA = 26, ALTO_AUTO = 54;
+const lienzo = $('lienzo'), g2 = lienzo.getContext('2d');
+const HERR = [['sel', '➤', 'Seleccionar (1)'], ['div', '✂', 'Dividir (3)'], ['bor', '⌫', 'Borrar (5)'], ['dib', '✎', 'Dibujar (8)'], ['mut', '✕', 'Enmudecer (7)']];
+
+function pintarHerramientas() {
+  const h = $('herr'); h.innerHTML = '';
+  for (const [id, ic, tit] of HERR) h.append(el('button', { class: A.herramienta === id ? 'on' : '', title: tit, text: ic, onclick: () => { A.herramienta = id; pintarHerramientas(); } }));
+  $('bRejilla').classList.toggle('on', A.rejilla.on);
+  lienzo.style.cursor = { sel: 'default', div: 'col-resize', bor: 'not-allowed', dib: 'crosshair', mut: 'pointer' }[A.herramienta];
+}
+$('bRejilla').onclick = () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); };
+$('selRejilla').onchange = (e) => { A.rejilla.div = e.target.value === 'c' ? compas() : +e.target.value; e.target.blur(); pintar(); };
+$('bMasPista').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('audio'), 'Audio…'], () => anadirPista('audio')], [[icono('inst'), 'Instrumento…'], () => anadirPista('inst')], [[icono('fx'), 'Canal FX…'], () => anadirPista('fx')], [[icono('grupo'), 'Canal de grupo…'], () => anadirPista('grupo')], ['-'], [[icono('carpeta'), 'Carpeta'], () => anadirPista('carpeta')]]);
+$('bIA').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('grupo'), 'Separar en pistas (voz, batería, bajo…)'], () => ordenIA('separar')], [[icono('inst'), 'Convertir audio a MIDI'], () => ordenIA('midi')], ['-'], [[icono('audio'), 'Detectar tempo del evento'], detectarTempoSel]]);
+
+/** Filas del visor: una por pista y, debajo, sus carriles de automatización visibles. */
+function filas() {
+  const f = []; let y = 0;
+  for (const t of pistasVista()) { const h = Math.max(24, Math.round((t.alto || 64) * (A.zoomV || 1))); f.push({ tipo: 'pista', t, y, h }); y += h; if (t.autoVis) for (const param of t.autoCarriles) { f.push({ tipo: 'auto', t, param, y, h: ALTO_AUTO }); y += ALTO_AUTO; } }
+  f.total = y; return f;
+}
+const fracAuto = (param, v) => (AUTO[param]?.lin ? (v - AUTO[param].min) / (AUTO[param].max - AUTO[param].min) : param === 'pan' ? (v + 1) / 2 : dbAFader(v));
+const valAuto = (param, f) => { const i = AUTO[param]; if (i?.lin) { const v = i.min + clamp(f, 0, 1) * (i.max - i.min); return i.escalon ? (v < 64 ? 0 : 127) : param === 'pb' ? Math.round(v * 20) / 20 : Math.round(v); } return param === 'pan' ? clamp(f * 2 - 1, -1, 1) : faderADb(clamp(f, 0, 1)); };
+const paramsAuto = (t) => ['vol', 'pan', ...t.envios.map((e, i) => (e ? 'env' + i : null)).filter(Boolean), ...(t.tipo === 'inst' ? CC_INST : [])];
+
+// ---------- cabeceras ----------
+const menuCarpetas = (t) => [...A.P.pistas.filter((x) => x.tipo === 'carpeta' && x !== t && x.id !== t.carpeta && !dentroDe(x, t)).map((x) => [[icono('carpeta'), 'Mover a «' + x.nombre + '»'], () => moverACarpeta(t, x)]), [[icono('carpeta'), 'Nueva carpeta con esta pista'], () => anadirCarpeta(t)], ...(padreDe(t) ? [['Sacar de la carpeta', () => { antes(); const p = padreDe(padreDe(t)); if (p) t.carpeta = p.id; else delete t.carpeta; estructura(); }]] : [])];
+// Arrastrar una cabecera: cambia el orden o la mete en una carpeta. Arrastrar su borde inferior: cambia la altura.
+{
+  const cont = $('cabInt'), linea = el('div', { class: 'lineaDrop' }); let d = null;
+  const cabEn = (y) => [...cont.querySelectorAll('.cab[data-id]')].find((c) => { const r = c.getBoundingClientRect(); return y >= r.top && y < r.bottom; });
+  cont.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button,select,input')) return; const c = e.target.closest('.cab[data-id]'); if (!c) return;
+    const t = pista(c.dataset.id), r = c.getBoundingClientRect();
+    if (e.clientY > r.bottom - 6) { d = { tipo: 'alto', t, y0: e.clientY, h0: t.alto || 64 }; cont.setPointerCapture(e.pointerId); e.preventDefault(); } else d = { tipo: 'mover', t, y0: e.clientY };
+  });
+  cont.addEventListener('pointermove', (e) => {
+    if (!d) { const c = e.target.closest?.('.cab[data-id]'); cont.style.cursor = c && e.clientY > c.getBoundingClientRect().bottom - 6 ? 'ns-resize' : ''; return; }
+    if (d.tipo === 'alto') { if (!d.hecho) { antes(); d.hecho = true; } d.t.alto = clamp(Math.round(d.h0 + (e.clientY - d.y0) / (A.zoomV || 1)), 26, 320); todo(); return; }
+    if (!d.activo) { if (Math.abs(e.clientY - d.y0) < 6) return; d.activo = true; cont.setPointerCapture(e.pointerId); cont.classList.add('arrastrando'); }
+    const c = cabEn(e.clientY), o = c && pista(c.dataset.id); d.dest = null;
+    if (!o || o === d.t || (d.t.tipo === 'carpeta' && dentroDe(o, d.t))) { linea.remove(); return; }
+    const r = c.getBoundingClientRect(), cr = cont.getBoundingClientRect(), f = (e.clientY - r.top) / r.height;
+    d.dest = o; d.modo = o.tipo === 'carpeta' ? (f < 0.3 ? 'antes' : 'dentro') : f < 0.5 ? 'antes' : 'despues';
+    linea.className = 'lineaDrop' + (d.modo === 'dentro' ? ' dentro' : ''); linea.style.top = ((d.modo === 'despues' ? r.bottom : r.top) - cr.top - (d.modo === 'dentro' ? 0 : 1)) + 'px'; linea.style.height = d.modo === 'dentro' ? r.height + 'px' : '';
+    cont.append(linea);
+  });
+  const fin = () => { const x = d; d = null; linea.remove(); cont.classList.remove('arrastrando'); if (x?.tipo === 'mover' && x.activo && x.dest) soltarPista(x.t, x.dest, x.modo); };
+  cont.addEventListener('pointerup', fin); cont.addEventListener('pointercancel', fin);
+}
+// ---------- zoom horizontal y vertical (esquina inferior derecha) ----------
+{
+  const zh = $('zoomH').querySelector('input'), zv = $('zoomV').querySelector('input');
+  zh.oninput = () => { const ancho = $('lienzo').clientWidth, centro = A.scrollX + ancho / 2 / A.zoom; A.zoom = 2 * Math.pow(300, +zh.value); A.scrollX = Math.max(0, centro - ancho / 2 / A.zoom); pintar(); };
+  zv.oninput = () => { A.zoomV = 0.4 * Math.pow(7.5, +zv.value); todo(); };
+  zh.onchange = zv.onchange = (e) => e.target.blur();
+  zv.ondblclick = () => { A.zoomV = 1; todo(); };
+}
+function sincZoom() { const zh = $('zoomH').querySelector('input'), zv = $('zoomV').querySelector('input'); if (document.activeElement !== zh) zh.value = Math.log(A.zoom / 2) / Math.log(300); if (document.activeElement !== zv) zv.value = Math.log((A.zoomV || 1) / 0.4) / Math.log(7.5); }
+function pintarCabeceras() {
+  const c = $('cabInt'); c.innerHTML = ''; $('numPistas').textContent = `${A.P.pistas.length} pista${A.P.pistas.length === 1 ? '' : 's'}`;
+  for (const f of filas()) {
+    const t = f.t;
+    if (f.tipo === 'pista' && t.tipo === 'carpeta') {
+      const hs = descendientes(t), bt = (cls, txt, tit, on, fn) => el('button', { class: cls + (on ? ' on' : ''), title: tit, text: txt, onclick: (e) => { e.stopPropagation(); fn(); } });
+      const todas = (k) => hs.length > 0 && hs.every((h) => h[k]), poner = (k) => { antes(); const v = !todas(k); hs.forEach((h) => { h[k] = v; }); A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); };
+      const cab = el('div', { class: 'cab carp' + (t.id === A.selPista ? ' sel' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id }, el('span', { class: 'col', style: `background:${t.color}` }),
+        el('div', { class: 'cuerpo' }, el('div', { class: 'f1' },
+          bt('av', t.cerrada ? '▸' : '▾', 'Abrir / cerrar la carpeta', false, () => { t.cerrada = !t.cerrada; marcarSucio(); todo(); }), icono('carpeta'),
+          el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }), el('span', { class: 'ruta', text: hs.length + (hs.length === 1 ? ' pista' : ' pistas') }),
+          bt('m', 'M', 'Enmudecer todas sus pistas', todas('mute'), () => poner('mute')), bt('s', 'S', 'Solo de todas sus pistas', todas('solo'), () => poner('solo')))));
+      cab.onclick = () => { A.selPista = t.id; pintarCabeceras(); pintarInspector(); };
+      cab.oncontextmenu = (e) => { e.preventDefault(); A.selPista = t.id; pintarCabeceras(); menuFlotante(e, [['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['Color…', () => elegirColor(t)], ['-'], ...menuCarpetas(t), ['-'], ['Suprimir carpeta (conserva sus pistas)', borrarPistas]]); };
+      c.append(cab);
+    } else if (f.tipo === 'pista') {
+      const bot = (cls, txt, tit, on, fn) => el('button', { class: cls + (on ? ' on' : ''), title: tit, text: txt, onclick: (e) => { e.stopPropagation(); fn(); } });
+      const a = t.auto, leer = Object.values(a).some((x) => x.leer), escr = Object.values(a).some((x) => x.escribir);
+      const cab = el('div', { class: 'cab' + (t.id === A.selPista ? ' sel' : '') + (t.carpeta && pista(t.carpeta) ? ' hija' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id },
+        el('span', { class: 'col', style: `background:${t.color}` }),
+        el('div', { class: 'cuerpo' },
+          el('div', { class: 'f1' }, icono(t.tipo), el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }),
+            el('span', { class: 'ruta', text: t.out !== 'master' ? '→ ' + (pista(t.out)?.nombre || '') : '' })),
+          el('div', { class: 'f2' },
+            bot('m', 'M', 'Enmudecer (M)', t.mute, () => { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }),
+            bot('s', 'S', 'Solo (S)', t.solo, () => { antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }),
+            t.tipo === 'audio' || t.tipo === 'inst' ? bot('rec', '●', 'Activar grabación', t.arm, () => { t.arm = !t.arm; pintarCabeceras(); }) : null,
+            t.tipo === 'audio' || t.tipo === 'inst' ? bot('mon', '🔈', 'Monitor', t.monitor, () => { t.monitor = !t.monitor; A.ctx.resume(); conectarMonitores(); pintarCabeceras(); }) : null,
+            bot('r', 'R', 'Leer automatización', leer, () => { antes(); const v = !leer; t.autoCarriles.forEach((p) => { (a[p] ||= { leer: false, escribir: false, puntos: [] }).leer = v; }); reiniciarSiSuena(); todo(); }),
+            bot('w', 'W', 'Escribir automatización', escr, () => { const v = !escr; for (const p of ['vol', 'pan', ...t.envios.map((e, i) => (e ? 'env' + i : null)).filter(Boolean)]) (a[p] ||= { leer: false, escribir: false, puntos: [] }).escribir = v; todo(); }),
+            bot('e', 'e', 'Editar configuraciones de canal', false, () => abrirCanal(t)),
+            t.tipo === 'grupo' ? bot('g', '=', 'Edición en grupo: editar a la vez los eventos de sus pistas (K)', t.edGrupo, () => { t.edGrupo = !t.edGrupo; marcarSucio(); pintarCabeceras(); }) : null,
+            bot('av', t.autoVis ? '▴' : '▾', 'Mostrar / ocultar automatización', false, () => { t.autoVis = !t.autoVis; todo(); }))));
+      cab.onclick = () => { A.selPista = t.id; pintarCabeceras(); pintarInspector(); pintarMezclador(); };
+      cab.oncontextmenu = (e) => { e.preventDefault(); A.selPista = t.id; pintarCabeceras(); menuFlotante(e, [['Duplicar pista', duplicarPista], ['Suprimir pista', borrarPistas], ['Color…', () => elegirColor(t)], ['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['-'], ...menuCarpetas(t), ['-'], ['Más alta', () => { t.alto = Math.min(200, (t.alto || 64) + 24); todo(); }], ['Más baja', () => { t.alto = Math.max(40, (t.alto || 64) - 24); todo(); }]]); };
+      c.append(cab);
+    } else {
+      const usados = t.autoCarriles, a = (t.auto[f.param] ||= { leer: true, escribir: false, puntos: [] });
+      const sel = el('select', { onchange: (e) => { antes(); t.autoCarriles[t.autoCarriles.indexOf(f.param)] = e.target.value; todo(); } });
+      for (const p of paramsAuto(t)) if (p === f.param || !usados.includes(p)) sel.append(el('option', { value: p, text: autoInfo(p).nombre }));
+      sel.value = f.param;
+      c.append(el('div', { class: 'cab cabAuto', style: `height:${f.h}px` }, el('span', { class: 'col', style: `background:${t.color};opacity:.4` }), el('div', { class: 'cuerpo' }, el('div', { class: 'f1' }, sel),
+        el('div', { class: 'f2' },
+          el('button', { class: 'r' + (a.leer ? ' on' : ''), text: 'R', title: 'Leer', onclick: () => { antes(); a.leer = !a.leer; reiniciarSiSuena(); todo(); } }), el('button', { class: 'w' + (a.escribir ? ' on' : ''), text: 'W', title: 'Escribir', onclick: () => { a.escribir = !a.escribir; todo(); } }),
+          el('button', { text: '＋', title: 'Añadir carril de automatización', onclick: () => { const libre = paramsAuto(t).find((p) => !usados.includes(p)); if (libre) { t.autoCarriles.push(libre); todo(); } } }),
+          el('button', { text: '－', title: 'Quitar este carril', onclick: () => { if (t.autoCarriles.length > 1) t.autoCarriles = t.autoCarriles.filter((p) => p !== f.param); else t.autoVis = false; todo(); } }),
+          el('button', { text: '⌫', title: 'Borrar todos los puntos', onclick: () => { antes(); a.puntos = []; reiniciarSiSuena(); pintar(); } })))));
+    }
+  }
+  c.style.transform = `translateY(${-A.scrollY}px)`;
+}
+function renombrar(span, t) {
+  const i = el('input', { class: 'ren', value: t.nombre }); span.replaceWith(i); i.focus(); i.select();
+  const fin = (ok) => { if (ok && i.value.trim() && i.value.trim() !== t.nombre) { antes(); t.nombre = i.value.trim().slice(0, 60); } todo(); };
+  i.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') fin(true); if (e.key === 'Escape') fin(false); }; i.onblur = () => fin(true); i.onclick = (e) => e.stopPropagation();
+}
+function elegirColor(t) { const m = COLORES.map((c) => [el('span', { class: 'muestra', style: `background:${c}` }), () => { antes(); t.color = c; todo(); }]); menuFlotante(document.querySelector(`.cab[data-id="${t.id}"]`), m); }
+
+// ---------- menú flotante ----------
+function cerrarFlotantes() { $$('.menu').forEach((m) => m.remove()); }
+function menuFlotante(ancla, items) {
+  cerrarFlotantes();
+  const m = el('div', { class: 'menu' }); for (const [txt, fn, on] of items) m.append(txt === '-' ? el('hr') : el('button', { class: on ? 'on' : '', onclick: () => { cerrarFlotantes(); fn(); } }, txt));
+  const d = ancla.ownerDocument || ancla.view?.document || document, w = d.defaultView || window; d.body.append(m);
+  const r = ancla.getBoundingClientRect ? ancla.getBoundingClientRect() : { left: ancla.clientX, bottom: ancla.clientY, top: ancla.clientY };
+  m.style.left = Math.min(r.left, w.innerWidth - m.offsetWidth - 6) + 'px'; m.style.top = (r.bottom + m.offsetHeight > w.innerHeight ? Math.max(4, r.top - m.offsetHeight) : r.bottom + 2) + 'px';
+  setTimeout(() => d.addEventListener('pointerdown', function f(e) { if (!m.contains(e.target)) { cerrarFlotantes(); d.removeEventListener('pointerdown', f); } }), 0);
+}
+
+// ---------- dibujo ----------
+const xDe = (b) => (b - A.scrollX) * A.zoom, bDe = (x) => x / A.zoom + A.scrollX;
+function dibujarRejilla(g, w, y0, y1, zoom, scroll, fuerte) {
+  const c = compas(), b0 = Math.floor(scroll / c) * c, pxComp = c * zoom; let paso = 1; while (pxComp * paso < 46) paso *= 2;
+  for (let b = b0; (b - scroll) * zoom < w; b += c) {
+    const n = Math.round(b / c), x = Math.round((b - scroll) * zoom) + 0.5;
+    if (n % paso === 0) { g.strokeStyle = fuerte ? '#34343f' : '#2a2a33'; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
+    if (paso === 1 && zoom > 9) { g.strokeStyle = '#1d1d25'; const sub = A.rejilla.div < 1 && zoom * A.rejilla.div > 7 ? A.rejilla.div : 1; for (let k = sub; k < c - 1e-6; k += sub) { const xx = Math.round((b + k - scroll) * zoom) + 0.5; g.beginPath(); g.moveTo(xx, y0); g.lineTo(xx, y1); g.stroke(); } }
+  }
+  return paso;
+}
+function dibujarOnda(g, p, x, y, w, h, t0, t1, color) {
+  if (!p) return; const d = p.datos, mid = y + h / 2, x0 = Math.max(0, Math.floor(x)), x1 = Math.min(g.canvas.clientWidth, Math.ceil(x + w)); g.fillStyle = color;
+  for (let px = x0; px < x1; px++) {
+    const a = Math.floor((t0 + (px - x) / w * (t1 - t0)) * p.porSeg), b = Math.max(a + 1, Math.floor((t0 + (px + 1 - x) / w * (t1 - t0)) * p.porSeg)); let m = 0;
+    for (let i = Math.max(0, a); i < b && i < d.length; i++) if (d[i] > m) m = d[i];
+    const al = Math.max(0.5, Math.sqrt(m) * (h / 2 - 1)); g.fillRect(px, mid - al, 1, al * 2);
+  }
+}
+function rectClip(t, c, f) { return { x: xDe(c.ini), y: REGLA + f.y - A.scrollY + 1, w: Math.max(2, largoClip(t, c) * A.zoom), h: f.h - 2 }; }
+function dibujarArreglo() {
+  const cont = $('zonaLienzo'), w = cont.clientWidth, h = cont.clientHeight, dpr = devicePixelRatio || 1;
+  if (lienzo.width !== Math.round(w * dpr) || lienzo.height !== Math.round(h * dpr)) { lienzo.width = Math.round(w * dpr); lienzo.height = Math.round(h * dpr); lienzo.style.width = w + 'px'; lienzo.style.height = h + 'px'; }
+  const g = g2; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0f0f13'; g.fillRect(0, 0, w, h);
+  sincZoom(); const F = filas(); A.scrollY = clamp(A.scrollY, 0, Math.max(0, F.total - (h - REGLA) + 40)); $('cabInt').style.transform = `translateY(${-A.scrollY}px)`;
+  g.save(); g.beginPath(); g.rect(0, REGLA, w, h - REGLA); g.clip();
+  for (const f of F) { const y = REGLA + f.y - A.scrollY; if (y > h || y + f.h < REGLA) continue; g.fillStyle = f.tipo === 'auto' ? '#101016' : f.t.id === A.selPista ? '#17171f' : '#13131a'; g.fillRect(0, y, w, f.h - 1); }
+  dibujarRejilla(g, w, REGLA, h, A.zoom, A.scrollX);
+  g.font = '11px system-ui, sans-serif'; g.textBaseline = 'top';
+  for (const f of F) {
+    const t = f.t, y = REGLA + f.y - A.scrollY; if (y > h || y + f.h < REGLA) continue;
+    if (f.tipo === 'pista') {
+      for (const c of t.clips) {
+        const r = rectClip(t, c, f); if (r.x > w || r.x + r.w < 0) continue; const sel = A.selClips.has(c.id);
+        g.globalAlpha = c.mute ? 0.35 : 1; g.fillStyle = t.color + (sel ? '55' : '30'); g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 4); g.fill();
+        g.save(); g.beginPath(); g.rect(Math.max(0, r.x), r.y, Math.min(w, r.w), r.h); g.clip();
+        if (t.tipo === 'audio') { const b = bufDe(c); if (b) dibujarOnda(g, picosDe(c), r.x, r.y + 12, r.w, r.h - 13, c.off, c.off + c.dur, t.color); else { g.fillStyle = '#f87171'; g.fillText('Falta el audio', r.x + 5, r.y + 16); } if (tieneProceso(c)) { g.fillStyle = '#fff'; g.globalAlpha = 0.7; g.fillText((c.warp?.length ? '⇔' : '') + (c.afin?.notas.some((n) => n.des || n.recto) ? ' ♯' : ''), r.x + r.w - 26, r.y + 2); g.globalAlpha = c.mute ? 0.35 : 1; } }
+        else if (c.notas.length) { let lo = 127, hi = 0; for (const n of c.notas) { if (n.n < lo) lo = n.n; if (n.n > hi) hi = n.n; } const rango = Math.max(12, hi - lo + 1), ah = Math.max(1.5, (r.h - 16) / rango); g.fillStyle = t.color; for (const n of c.notas) g.fillRect(r.x + n.t * A.zoom, r.y + 13 + (r.h - 16) - (n.n - lo + 1) / rango * (r.h - 16), Math.max(1.5, n.d * A.zoom - 0.5), ah); }
+        g.fillStyle = sel ? '#fff' : '#d4d4dc'; g.fillText(c.nombre || '', Math.max(r.x, 0) + 5, r.y + 2); g.restore();
+        g.strokeStyle = sel ? '#fff' : t.color; g.lineWidth = sel ? 1.5 : 1; g.beginPath(); g.roundRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 4); g.stroke(); g.lineWidth = 1; g.globalAlpha = 1;
+      }
+      if (A.grab && (A.grab.audio.includes(t) || A.grab.inst.includes(t))) { const x = xDe(A.grab.b0), ww = Math.max(2, (A.cursor - A.grab.b0) * A.zoom); g.fillStyle = 'rgba(239,68,68,.3)'; g.fillRect(x, y + 1, ww, f.h - 2); g.strokeStyle = '#ef4444'; g.strokeRect(x + 0.5, y + 1.5, ww, f.h - 3); }
+    } else {
+      const a = t.auto[f.param], pts = a?.puntos || [], yDe = (v) => y + f.h - 5 - fracAuto(f.param, v) * (f.h - 10), est = AUTO[f.param]?.inst ? AUTO[f.param].def : f.param === 'vol' ? t.vol : f.param === 'pan' ? t.pan : t.envios[+f.param.slice(3)]?.nivel ?? -60;
+      g.strokeStyle = t.color; g.globalAlpha = a?.leer ? 1 : 0.4; g.lineWidth = 1.5; g.beginPath();
+      if (!pts.length) { g.setLineDash([4, 4]); g.moveTo(0, yDe(est)); g.lineTo(w, yDe(est)); }
+      else { g.moveTo(0, yDe(pts[0].v)); for (const p of pts) g.lineTo(xDe(p.t), yDe(p.v)); g.lineTo(w, yDe(pts[pts.length - 1].v)); }
+      g.stroke(); g.setLineDash([]); g.lineWidth = 1; g.fillStyle = '#fff'; for (const p of pts) { const x = xDe(p.t); if (x < -5 || x > w + 5) continue; g.beginPath(); g.arc(x, yDe(p.v), arr.punto === p ? 5 : 3.2, 0, 7); g.fill(); }
+      g.globalAlpha = 1;
+    }
+  }
+  if (arr.caja) { const c = arr.caja; g.strokeStyle = '#8b5cf6'; g.fillStyle = 'rgba(139,92,246,.12)'; g.fillRect(c.x0, c.y0, c.x1 - c.x0, c.y1 - c.y0); g.strokeRect(c.x0 + 0.5, c.y0 + 0.5, c.x1 - c.x0, c.y1 - c.y0); }
+  g.restore();
+  // Regla: compases, localizadores y cursor
+  g.fillStyle = '#17171d'; g.fillRect(0, 0, w, REGLA); g.strokeStyle = '#26262f'; g.beginPath(); g.moveTo(0, REGLA - 0.5); g.lineTo(w, REGLA - 0.5); g.stroke();
+  if (A.loc.r > A.loc.l) { g.fillStyle = A.loc.ciclo ? 'rgba(139,92,246,.45)' : 'rgba(161,161,170,.18)'; g.fillRect(xDe(A.loc.l), 0, (A.loc.r - A.loc.l) * A.zoom, REGLA - 1); if (A.loc.ciclo) { g.fillStyle = 'rgba(139,92,246,.06)'; g.fillRect(xDe(A.loc.l), REGLA, (A.loc.r - A.loc.l) * A.zoom, h); } }
+  const c = compas(), pxComp = c * A.zoom; let paso = 1; while (pxComp * paso < 46) paso *= 2;
+  g.fillStyle = '#9a9aa8'; g.textBaseline = 'middle'; g.font = '11px system-ui, sans-serif';
+  for (let b = Math.floor(A.scrollX / c) * c; xDe(b) < w; b += c) { const n = Math.round(b / c); if (n % paso) continue; const x = Math.round(xDe(b)) + 0.5; g.strokeStyle = '#3a3a46'; g.beginPath(); g.moveTo(x, REGLA - 9); g.lineTo(x, REGLA); g.stroke(); g.fillText(String(n + 1), x + 4, REGLA / 2 - 1); }
+  const xc = Math.round(xDe(A.cursor)) + 0.5; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(xc, 0); g.lineTo(xc, h); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(xc - 5, 0); g.lineTo(xc + 5, 0); g.lineTo(xc, 7); g.fill();
+}
+
+// ---------- interacción ----------
+const arr = { arrastre: null, caja: null, punto: null };
+function filaEn(y) { const yy = y - REGLA + A.scrollY; return filas().find((f) => yy >= f.y && yy < f.y + f.h) || null; }
+function clipEn(x, y) {
+  const f = filaEn(y); if (!f || f.tipo !== 'pista') return { f };
+  for (let i = f.t.clips.length - 1; i >= 0; i--) { const c = f.t.clips[i], r = rectClip(f.t, c, f); if (x >= r.x && x <= r.x + r.w) return { f, c, borde: r.w > 16 && x - r.x < 6 ? 'izq' : r.w > 16 && r.x + r.w - x < 6 ? 'der' : null }; }
+  return { f };
+}
+function puntoEn(f, x, y) { const a = f.t.auto[f.param]; if (!a) return null; const y0 = REGLA + f.y - A.scrollY; return a.puntos.find((p) => Math.abs(xDe(p.t) - x) < 7 && Math.abs(y0 + f.h - 5 - fracAuto(f.param, p.v) * (f.h - 10) - y) < 8) || null; }
+const pos = (e) => { const r = lienzo.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+lienzo.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return; cerrarFlotantes(); document.activeElement?.blur?.(); A.ctx?.resume(); A.focoEditor = false;
+  const { x, y } = pos(e), b = bDe(x); lienzo.setPointerCapture(e.pointerId);
+  if (y < REGLA) {
+    if (MAC ? e.metaKey : e.ctrlKey) { A.loc.l = ajustar(b); if (A.loc.r < A.loc.l) A.loc.r = A.loc.l; pintarTransporte(); pintar(); return; }
+    if (e.altKey) { A.loc.r = ajustar(b); if (A.loc.l > A.loc.r) A.loc.l = A.loc.r; pintarTransporte(); pintar(); return; }
+    arr.arrastre = { tipo: 'cursor' }; irA(ajustar(b)); return;
+  }
+  const h = clipEn(x, y), f = h.f; if (!f) { A.selClips.clear(); irA(ajustar(b)); return; }
+  if (f.tipo === 'auto') {
+    const a = (f.t.auto[f.param] ||= { leer: true, escribir: false, puntos: [] }), y0 = REGLA + f.y - A.scrollY; let p = puntoEn(f, x, y);
+    if (A.herramienta === 'bor' && p) { antes(); a.puntos = a.puntos.filter((q) => q !== p); reiniciarSiSuena(); pintar(); return; }
+    antes(); if (!p) { p = { t: Math.max(0, ajustar(b)), v: valAuto(f.param, (y0 + f.h - 5 - y) / (f.h - 10)) }; a.puntos.push(p); a.puntos.sort((q, r) => q.t - r.t); a.leer = true; pintarCabeceras(); }
+    arr.punto = p; arr.arrastre = { tipo: 'punto', f, a, p }; pintar(); return;
+  }
+  const t = f.t; if (A.selPista !== t.id) { A.selPista = t.id; pintarCabeceras(); pintarInspector(); pintarMezclador(); }
+  const c = h.c;
+  if (c) {
+    if (A.herramienta === 'div' || (A.herramienta === 'sel' && e.altKey && !h.borde && false)) { dividirEn(ajustar(b), conGrupo([c.id])); return; }
+    if (A.herramienta === 'bor') { A.selClips = new Set([c.id]); suprimir(); return; }
+    if (A.herramienta === 'mut') { A.selClips = new Set([c.id]); enmudecerEventos(); return; }
+    if (e.shiftKey) { if (A.selClips.has(c.id)) A.selClips.delete(c.id); else A.selClips.add(c.id); pintar(); return; }
+    if (!A.selClips.has(c.id)) A.selClips = new Set([c.id]);
+    const ids = [...conGrupo(A.selClips)];
+    arr.arrastre = { tipo: h.borde ? 'borde' : 'mover', borde: h.borde, c, t, b0: b, x0: x, y0: y, movido: false, copia: e.altKey && !h.borde, orig: ids.map((id) => { const cc = clip(id), tt = pistaDeClip(id); return { c: cc, t: tt, ini: cc.ini, off: cc.off, dur: cc.dur, len: cc.len, fila: A.P.pistas.indexOf(tt) }; }) };
+    pintar(); return;
+  }
+  if (A.herramienta === 'dib' && t.tipo === 'inst') { antes(); const ini = ajustar(b, true) > b ? ajustar(b, true) - A.rejilla.div : ajustar(b, true), n = { id: uid(), nombre: t.nombre, ini: Math.max(0, ini), len: Math.max(A.rejilla.div, 1), notas: [] }; t.clips.push(n); A.selClips = new Set([n.id]); arr.arrastre = { tipo: 'crear', c: n }; pintar(); return; }
+  A.selClips.clear(); arr.arrastre = { tipo: 'caja', x0: x, y0: y, b }; pintar();
+});
+lienzo.addEventListener('pointermove', (e) => {
+  const { x, y } = pos(e), b = bDe(x), d = arr.arrastre;
+  if (!d) { // cursor según lo que hay debajo
+    if (A.herramienta !== 'sel') return; const h = y > REGLA ? clipEn(x, y) : {}; lienzo.style.cursor = h.borde ? 'ew-resize' : h.f?.tipo === 'auto' ? 'crosshair' : 'default'; return;
+  }
+  if (d.tipo === 'cursor') { irA(ajustar(Math.max(0, b))); return; }
+  if (d.tipo === 'punto') { const y0 = REGLA + d.f.y - A.scrollY, i = d.a.puntos.indexOf(d.p), min = i > 0 ? d.a.puntos[i - 1].t : 0, max = i < d.a.puntos.length - 1 ? d.a.puntos[i + 1].t : Infinity; d.p.t = clamp(ajustar(b), min, max); d.p.v = valAuto(d.f.param, (y0 + d.f.h - 5 - y) / (d.f.h - 10)); estado(`${autoInfo(d.f.param).nombre}: ${d.f.param === 'pan' ? (d.p.v * 100).toFixed(0) : fmtDb(d.p.v) + ' dB'}`); pintar(); return; }
+  if (d.tipo === 'crear') { d.c.len = Math.max(A.rejilla.div, ajustar(b, true) - d.c.ini); pintar(); return; }
+  if (d.tipo === 'caja') { arr.caja = { x0: Math.min(d.x0, x), y0: Math.min(d.y0, y), x1: Math.max(d.x0, x), y1: Math.max(d.y0, y) }; A.selClips.clear(); for (const f of filas()) if (f.tipo === 'pista') for (const c of f.t.clips) { const r = rectClip(f.t, c, f); if (r.x < arr.caja.x1 && r.x + r.w > arr.caja.x0 && r.y < arr.caja.y1 && r.y + r.h > arr.caja.y0) A.selClips.add(c.id); } pintar(); return; }
+  if (!d.movido) { if (Math.abs(x - d.x0) < 3 && Math.abs(y - d.y0) < 3) return; d.movido = true; antes();
+    if (d.copia) { const nuevos = new Set(); for (const o of d.orig) { const n = JSON.parse(JSON.stringify(o.c)); n.id = uid(); o.t.clips.push(n); if (A.proc.has(o.c.id)) A.proc.set(n.id, A.proc.get(o.c.id)); o.c = n; nuevos.add(n.id); } A.selClips = nuevos; d.c = d.orig.find((o) => o.ini === d.c.ini && o.t === d.t)?.c || d.orig[0].c; } }
+  const ref = d.orig.find((o) => o.c === d.c) || d.orig[0];
+  if (d.tipo === 'mover') {
+    const delta = ajustar(ref.ini + (b - d.b0)) - ref.ini, minIni = Math.min(...d.orig.map((o) => o.ini)), dd = Math.max(delta, -minIni);
+    for (const o of d.orig) o.c.ini = o.ini + dd;
+    // Cambio de pista: solo si todos los eventos caben en pistas del mismo tipo
+    const fd = filaEn(y), fo = filaEn(d.y0); if (fd && fo && fd.tipo === 'pista' && fo.tipo === 'pista') { const salto = A.P.pistas.indexOf(fd.t) - A.P.pistas.indexOf(fo.t); if (d.orig.every((o) => { const dest = A.P.pistas[o.fila + salto]; return dest && dest.tipo === o.t.tipo; })) for (const o of d.orig) { const dest = A.P.pistas[o.fila + salto], act = pistaDeClip(o.c.id); if (dest !== act) { act.clips = act.clips.filter((q) => q !== o.c); dest.clips.push(o.c); } } }
+  } else for (const o of d.orig) {
+    const audio = o.t.tipo === 'audio', largo = audio ? beat(o.dur) : o.len, total = audio ? beat((bufDe(o.c)?.duration ?? o.off + o.dur)) : Infinity;
+    if (d.borde === 'der') { const fin = clamp(ajustar(ref.ini + (audio ? beat(ref.dur) : ref.len) + (b - d.b0)), o.ini + 0.05, audio ? o.ini + total - beat(o.off) : Infinity), l = fin - o.ini; if (audio) o.c.dur = seg(l); else o.c.len = l; }
+    else { const ini = clamp(ajustar(ref.ini + (b - d.b0)), audio ? Math.max(0, o.ini - beat(o.off)) : 0, o.ini + largo - 0.05), dx = ini - o.ini; o.c.ini = ini; if (audio) { o.c.off = o.off + seg(dx); o.c.dur = o.dur - seg(dx); } else { o.c.len = o.len - dx; o.c.notas = JSON.parse(JSON.stringify(o.notas0 ||= o.c.notas)).map((n) => ({ ...n, t: n.t - dx })); } }
+  }
+  pintar();
+});
+lienzo.addEventListener('pointerup', (e) => {
+  const d = arr.arrastre; arr.arrastre = null; arr.caja = null; arr.punto = null; if (!d) return;
+  if (d.tipo === 'punto') { estado(''); reiniciarSiSuena(); }
+  if (d.tipo === 'caja' && !A.selClips.size && Math.abs(pos(e).x - d.x0) < 3) irA(ajustar(d.b));
+  if ((d.tipo === 'mover' || d.tipo === 'borde') && d.movido) reiniciarSiSuena();
+  if (d.tipo === 'crear') abrirEditor(d.c);
+  pintar();
+});
+lienzo.addEventListener('dblclick', (e) => {
+  const { x, y } = pos(e), h = clipEn(x, y); if (y < REGLA || !h.f) return;
+  if (h.f.tipo === 'auto') { const p = puntoEn(h.f, x, y); if (p) { antes(); const a = h.f.t.auto[h.f.param]; a.puntos = a.puntos.filter((q) => q !== p); reiniciarSiSuena(); pintar(); } return; }
+  if (h.c) return abrirEditor(h.c);
+  if (h.f.t.tipo === 'inst') { antes(); const c = compas(), ini = Math.floor(bDe(x) / c) * c, n = { id: uid(), nombre: h.f.t.nombre, ini, len: c, notas: [] }; h.f.t.clips.push(n); A.selClips = new Set([n.id]); pintar(); abrirEditor(n); }
+});
+lienzo.addEventListener('contextmenu', (e) => {
+  e.preventDefault(); const { x, y } = pos(e), h = clipEn(x, y); if (!h.c) return; if (!A.selClips.has(h.c.id)) A.selClips = new Set([h.c.id]); pintar();
+  const au = h.f.t.tipo === 'audio';
+  menuFlotante(e, [['Abrir editor', () => abrirEditor(h.c)], ['Dividir en el cursor', () => dividirEn(ajustar(A.cursor))], ['Duplicar', duplicar], ['Enmudecer', enmudecerEventos], ['Renombrar…', async () => { const v = await dialogo('Renombrar evento', [{ id: 'n', etiqueta: 'Nombre', valor: h.c.nombre }]); if (v?.n) { antes(); h.c.nombre = v.n; pintar(); } }],
+    ...(au ? [['-'], ['Hitpoints…', () => conEditorAudio((ed) => ed.modo('hit'))], ['AudioWarp…', () => conEditorAudio((ed) => ed.modo('warp'))], ['VariAudio…', () => conEditorAudio((ed) => ed.modo('afin'))], ['Detectar tempo…', detectarTempoSel], ['-'], ['Separar en pistas (IA)…', () => ordenIA('separar')], ['Convertir a MIDI (IA)…', () => ordenIA('midi')]] : []), ['-'], ['Suprimir', suprimir]]);
+});
+lienzo.addEventListener('wheel', (e) => {
+  e.preventDefault(); const { x } = pos(e);
+  if (e.ctrlKey || e.metaKey) { const b = bDe(x); A.zoom = clamp(A.zoom * Math.exp(-e.deltaY * 0.0022), 2, 600); A.scrollX = Math.max(0, b - x / A.zoom); }
+  else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) A.scrollX = Math.max(0, A.scrollX + (e.deltaX || e.deltaY) / A.zoom);
+  else A.scrollY = Math.max(0, A.scrollY + e.deltaY);
+  pintar();
+}, { passive: false });
+$('cabeceras').addEventListener('wheel', (e) => { A.scrollY = Math.max(0, A.scrollY + e.deltaY); pintar(); }, { passive: true });
+new ResizeObserver(() => pintar()).observe($('zonaLienzo'));
+
+// Soltar archivos (del sistema, o arrastrados desde Separador)
+lienzo.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+lienzo.addEventListener('drop', (e) => {
+  e.preventDefault(); const { x, y } = pos(e), rutas = [...e.dataTransfer.files].map((f) => window.est.rutaDe(f)).filter((p) => /\.(wav|mp3|flac|aiff?|m4a|ogg|opus|midi?)$/i.test(p));
+  const f = y > REGLA ? filaEn(y) : null; importarArchivos(rutas, f?.t, Math.max(0, ajustar(bDe(x))));
+});
