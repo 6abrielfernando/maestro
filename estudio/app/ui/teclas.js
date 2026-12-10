@@ -34,7 +34,7 @@ function crearEditorTeclas(cont, t, c) {
     for (const n of notas()) { const x = xDeB(n.t); if (x < TEC) continue; g.fillStyle = ed.sel.has(n) ? '#fff' : t.color; g.fillRect(x, h - 2 - n.v / 127 * (VEL - 8), 3, n.v / 127 * (VEL - 8)); }
     const xc = xDeB(A.cursor - c.ini); if (xc >= TEC && xc < w) { g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(xc + 0.5, 0); g.lineTo(xc + 0.5, h); g.stroke(); }
   };
-  const sonar = (n, v = 100) => { A.ctx.resume(); A.motor.tiras.get(t.id)?.sinte?.nota(n, v, A.ctx.currentTime, 0.25); };
+  const sonar = (n, v = 100) => { if (motorEsNativo()) { window.est.motorOrden({ cmd: 'midi', pista: t.id, on: true, n, v }); setTimeout(() => window.est.motorOrden({ cmd: 'midi', pista: t.id, on: false, n, v: 0 }), 250); return; } A.ctx.resume(); A.motor.tiras.get(t.id)?.sinte?.nota(n, v, A.ctx.currentTime, 0.25); };
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const notaEn = (x, y) => { if (y < REG || y > altoNotas() || x < TEC) return null; const n = nDeY(y), b = bDeX(x); for (let i = c.notas.length - 1; i >= 0; i--) { const q = c.notas[i]; if (q.n === n && b >= q.t && b <= q.t + Math.max(q.d, 3 / ed.zoom)) return q; } return null; };
   cv.addEventListener('pointerdown', (e) => {

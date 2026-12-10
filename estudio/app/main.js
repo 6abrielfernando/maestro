@@ -107,7 +107,9 @@ ipcMain.handle('motor:orden', (_e, o) => {
     motorN.stdout.on('data', (d) => { bufN += d.toString('utf8'); let i; while ((i = bufN.indexOf('\n')) >= 0) { const l = bufN.slice(0, i).trim(); bufN = bufN.slice(i + 1); if (l) { try { enviar('motor', JSON.parse(l)); } catch {} } } });
     motorN.on('exit', () => { motorN = null; enviar('motor', { ev: 'cerrado' }); }); motorN.on('error', (e) => { motorN = null; enviar('motor', { ev: 'error', texto: e.message }); });
   }
-  if (o && typeof o === 'object') { if (o.cmd === 'proyecto' && o.dir) { try { o = { ...o, dirAudio: path.join(dirOk(o.dir), 'audio') }; delete o.dir; } catch (e) { return { ok: false, error: e.message }; } }
+  if (o && typeof o === 'object') { if (o.cmd === 'bounce' && o.archivo && o.archivo !== rutaExport) return { ok: false, error: 'Ruta de exportación no válida' };
+    if (o.cmd === 'grabar') { try { const f = libre(enDir(o.dir, limpiar(o.nombre) || 'Toma.wav')); o = { cmd: 'grabar', archivo: f, canales: o.canales }; motorN.stdin.write(JSON.stringify(o) + '\n'); return { ok: true, archivo: path.basename(f) }; } catch (e) { return { ok: false, error: e.message }; } }
+    if (o.cmd === 'proyecto' && o.dir) { try { o = { ...o, dirAudio: path.join(dirOk(o.dir), 'audio') }; delete o.dir; } catch (e) { return { ok: false, error: e.message }; } }
     try { motorN.stdin.write(JSON.stringify(o) + '\n'); } catch (e) { return { ok: false, error: e.message }; } }
   return { ok: true };
 });
@@ -179,6 +181,9 @@ ipcMain.handle('exportar', async (_e, datos, nombre) => {
   const r = await dialog.showSaveDialog(ventana, { title: 'Exportar mezcla de audio', defaultPath: path.join(app.getPath('music'), (limpiar(nombre) || 'Mezcla') + '.wav'), filters: [{ name: 'WAV', extensions: ['wav'] }] });
   if (r.canceled) return null; fs.writeFileSync(r.filePath, Buffer.from(datos)); shell.showItemInFolder(r.filePath); return r.filePath;
 });
+let rutaExport = null;
+ipcMain.handle('exportar:ruta', async (_e, nombre) => { const r = await dialog.showSaveDialog(ventana, { title: 'Exportar mezcla de audio', defaultPath: path.join(app.getPath('music'), (limpiar(nombre) || 'Mezcla') + '.wav'), filters: [{ name: 'WAV', extensions: ['wav'] }] }); rutaExport = r.canceled ? null : r.filePath; return rutaExport; });
+ipcMain.handle('exportar:mostrar', (_e, f) => { if (f && f === rutaExport && fs.existsSync(f)) shell.showItemInFolder(f); });
 ipcMain.handle('confirmar', async (_e, mensaje, detalle, botones) => (await dialog.showMessageBox(ventana, { type: 'question', message: mensaje, detail: detalle || '', buttons: botones || ['Aceptar', 'Cancelar'], defaultId: 0, cancelId: (botones || [0, 0]).length - 1 })).response);
 ipcMain.handle('carpeta', (_e, p) => shell.openPath(p));
 
