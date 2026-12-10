@@ -18,8 +18,11 @@ class MotorNativo {
       let clips = [];
       if (t.tipo === 'audio') for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
       else if (t.tipo === 'inst') clips = t.clips.map((c) => ({ ini: c.ini, len: c.len, notas: c.notas, mute: c.mute }));
-      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, inserts: t.inserts, vsti: t.vsti, eq: t.eq, auto: t.auto, clips });
+      const enRack = t.tipo === 'inst' && t.rack && (this.P.rack || []).some((r) => r.id === t.rack);
+      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, inserts: t.inserts, vsti: enRack ? undefined : t.vsti, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
     }
+    // Instrumentos del rack (F11): cada uno es un canal de mezcla que recibe las notas de las pistas asignadas
+    for (const r of this.P.rack || []) pistas.push({ id: r.id, tipo: 'rack', vol: r.vol, pan: r.pan, mute: r.mute, solo: r.solo, out: r.out, envios: r.envios, inserts: r.inserts, vsti: r.on === false ? undefined : r.vsti, eq: r.eq, auto: r.auto, clips: [] });
     await this.orden({ cmd: 'proyecto', dir: A.dir, p: { bpm: this.P.bpm, compas: this.P.compas, metronomo: !!this.P.metronomo, master: { vol: this.P.master.vol }, pistas } });
   }
   posBeat() { return this.sonando ? this.ultimo.beat + (performance.now() - this.ultimo.t) / 1000 * this.P.bpm / 60 : this.b0; }
@@ -27,7 +30,7 @@ class MotorNativo {
   stop() { if (!this.sonando) return; this.b0 = this.posBeat(); this.sonando = false; this.orden({ cmd: 'stop' }); }
   alPos(e) { this.niveles = e.niveles || {}; if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
   nivel(id) { return this.niveles[id] || [0, 0]; }
-  aplicarMute() { for (const t of this.P.pistas) if (t.tipo !== 'carpeta') this.orden({ cmd: 'mezcla', id: t.id, mute: !!t.mute, solo: !!t.solo }); }
+  aplicarMute() { for (const t of [...this.P.pistas, ...(this.P.rack || [])]) if (t.tipo !== 'carpeta') this.orden({ cmd: 'mezcla', id: t.id, mute: !!t.mute, solo: !!t.solo }); }
   ponerVol(t) { this.orden({ cmd: 'mezcla', id: t.id, vol: t.vol }); }
   ponerPan(t) { this.orden({ cmd: 'mezcla', id: t.id, pan: t.pan }); }
   ponerEnvio() { this.enviar(); } ponerEq(t) { if (t.id !== 'master') this.orden({ cmd: 'mezcla', id: t.id, eq: t.eq }); } ponerFx() {}
@@ -36,7 +39,7 @@ class MotorNativo {
   exportar(desde, hasta, archivo) { return new Promise((res) => { MotorNativo.alBounce = (e) => { MotorNativo.alBounce = null; res(e); }; this.enviarYa().then(() => this.orden({ cmd: 'bounce', desde, hasta, archivo })); }); }
   alcanza(...a) { return Motor.prototype.alcanza.apply(this, a); }
   // Pide al motor el estado de cada plugin y lo guarda en el proyecto, para que se abra igual la próxima vez
-  estados() { return new Promise((res) => { MotorNativo.alEstados = (l) => { for (const x of l) { const t = this.P.pistas.find((q) => q.id === x.pista); if (!t) continue; if (x.ranura < 0) { if (t.vsti) t.vsti.estado = x.estado; } else if (t.inserts[x.ranura]?.tipo === 'vst') t.inserts[x.ranura].estado = x.estado; } MotorNativo.alEstados = null; res(true); }; this.orden({ cmd: 'estados' }); setTimeout(() => { if (MotorNativo.alEstados) { MotorNativo.alEstados = null; res(false); } }, 2500); }); }
+  estados() { return new Promise((res) => { MotorNativo.alEstados = (l) => { for (const x of l) { const t = this.P.pistas.find((q) => q.id === x.pista) || (this.P.rack || []).find((q) => q.id === x.pista); if (!t) continue; if (x.ranura < 0) { if (t.vsti) t.vsti.estado = x.estado; } else if (t.inserts[x.ranura]?.tipo === 'vst') t.inserts[x.ranura].estado = x.estado; } MotorNativo.alEstados = null; res(true); }; this.orden({ cmd: 'estados' }); setTimeout(() => { if (MotorNativo.alEstados) { MotorNativo.alEstados = null; res(false); } }, 2500); }); }
 }
 MotorNativo.procesados = new Map();
 const motorEsNativo = () => !!A.motor?.nativo;
@@ -66,4 +69,33 @@ async function elegirPlugin(instrumentos) {
 async function abrirVst(t, ranura) {
   if (!motorEsNativo()) return aviso('Los plugins VST suenan con el motor nativo. Actívalo en el menú Estudio → «Motor de audio nativo».', 8000);
   await A.motor.enviarYa(); window.est.motorOrden({ cmd: 'editor', pista: t.id, ranura });
+}
+
+// ---------- Instrumentos VST (rack, F11): se cargan aquí y las pistas de instrumento les mandan sus notas por un canal MIDI ----------
+function quitarDelRack(r) {
+  antes(); for (const t of A.P.pistas) if (t.rack === r.id) { delete t.rack; delete t.canal; }
+  A.P.rack = A.P.rack.filter((x) => x !== r); if (A.selPista === r.id) A.selPista = A.P.pistas[0]?.id || null; estructura(); pintarRack?.();
+}
+let pintarRack = null;
+async function anadirAlRack() {
+  const p = await elegirPlugin(true); if (!p) return;
+  antes(); const r = nuevaPista('rack', p.nombre, { vsti: { id: p.id, nombre: p.nombre }, on: true, color: COLORES[(A.P.rack.length + 3) % COLORES.length] }); delete r.inst; A.P.rack.push(r);
+  // Como en Cubase: se crea a la vez una pista asignada a este instrumento, por el canal 1
+  const t = nuevaPista('inst', p.nombre); t.rack = r.id; t.canal = 1; A.P.pistas.push(t); A.selPista = t.id; estructura(); pintarRack?.();
+  if (!motorEsNativo()) aviso('Instrumento añadido. Sonará al activar el motor nativo (menú Estudio).', 7000);
+}
+function abrirRack() {
+  const lista = el('div', { class: 'rackLista' }), cuerpo = el('div', { class: 'rack' }, lista, el('div', { class: 'plBarra' }, el('button', { class: 'prim', text: '＋ Añadir instrumento…', onclick: anadirAlRack }), el('span', { class: 'nota', text: 'Cada pista de instrumento elige su salida y su canal MIDI en el inspector.' })));
+  pintarRack = () => {
+    lista.innerHTML = ''; if (!A.P.rack.length) lista.append(el('div', { class: 'vacio', text: 'Sin instrumentos. Añade uno: quedará cargado aquí y podrás mandarle varias pistas, cada una por su canal MIDI.' }));
+    A.P.rack.forEach((r, i) => { const usan = A.P.pistas.filter((t) => t.rack === r.id);
+      lista.append(el('div', { class: 'rackFila' + (r.on === false ? ' off' : '') }, el('span', { class: 'rackNum', text: String(i + 1) }),
+        el('button', { class: 'pot' + (r.on === false ? '' : ' on'), text: '⏻', title: 'Activar o desactivar', onclick: () => { antes(); r.on = r.on === false; estructura(); pintarRack(); } }),
+        icono('inst'), el('b', { text: r.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, r) }),
+        el('span', { class: 'nota', text: usan.length ? usan.map((t) => `${t.nombre} (c. ${t.canal || 1})`).join(' · ') : 'ninguna pista asignada' }),
+        el('button', { class: 'e', text: 'e', title: 'Abrir la ventana del instrumento', onclick: () => abrirVst(r, -1) }),
+        el('button', { text: '＋ pista', title: 'Crear otra pista para este instrumento, en el siguiente canal MIDI', onclick: () => { antes(); const t = nuevaPista('inst', r.nombre + ' ' + (usan.length + 1)); t.rack = r.id; t.canal = Math.min(16, usan.length + 1); A.P.pistas.push(t); A.selPista = t.id; estructura(); pintarRack(); } }),
+        el('button', { text: '✕', title: 'Quitar del rack', onclick: () => quitarDelRack(r) }))); });
+  };
+  panel('rack', 'Instrumentos VST', cuerpo, () => { pintarRack = null; }); pintarRack();
 }

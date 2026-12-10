@@ -189,3 +189,18 @@ input.pos{width:74px;text-align:center;font-variant-numeric:tabular-nums}
 .plFila b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.plFila .nota{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plFmt{font-size:10px;color:#6b6b7b}
 .plPie{display:flex;align-items:center;gap:8px;min-height:26px}.plPie span{flex:1;color:#c4b5fd}.plEstado{min-height:16px}
 .plFila.elegir{cursor:pointer}.plFila.elegir:hover{background:rgba(139,92,246,.2)}.dlg .plLista{height:300px;margin-top:8px}.dlg>input{width:100%}
+.panel>header button+button{margin-left:2px}
+body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
+.panel.suelto{position:static;border:none;border-radius:0;box-shadow:none;min-height:100vh}.panel.suelto>header{cursor:default}
+.tira.t-rack{background:#1a2420}
+.rack{width:640px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}.rackLista{min-height:120px;max-height:360px;overflow-y:auto;border:1px solid var(--borde);border-radius:8px;background:#111117}
+.rackFila{display:grid;grid-template-columns:18px 22px 18px minmax(90px,170px) 1fr auto auto auto;gap:8px;align-items:center;padding:6px 8px;border-bottom:1px solid #1a1a22}.rackFila.off b{color:#6b6b7b;text-decoration:line-through}
+.rackFila b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rackFila .nota{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rackNum{color:#55556a;font-size:11px;text-align:right}
+.medCab{width:9px;flex:none;align-self:center;border-radius:2px;margin-right:3px}
+.canal .colF .med{width:16px;height:auto}
+.atajosP{width:560px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}.atajosP>input{width:100%;padding:5px 8px}
+.atLista{height:420px;overflow-y:auto;border:1px solid var(--borde);border-radius:8px;background:#111117;padding:4px 10px 10px}
+.atLista h4{margin:12px 0 4px;font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;color:#c4b5fd}
+.atFila{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid #1a1a22}.atTeclas{display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.atTecla{display:inline-flex}.atTecla button{padding:2px 8px;font-variant-numeric:tabular-nums}.atTecla button:first-child{border-radius:6px 0 0 6px;background:#2b2b36}.atTecla .x{border-radius:0 6px 6px 0;border-left:none;padding:2px 5px;color:var(--suave);font-size:10px}
+.atFila .mas{padding:2px 7px;background:none;border-color:transparent;color:var(--suave)}

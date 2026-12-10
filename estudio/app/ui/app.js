@@ -15,8 +15,8 @@ const nuevaPista = (tipo, nombre, extra = {}) => ({
   envios: [null, null, null, null], inserts: [null, null, null, null], eq: eqDefecto(), auto: {}, autoVis: false, autoCarriles: ['vol'], alto: 64, clips: [],
   ...(tipo === 'inst' ? { inst: 'Piano eléctrico' } : {}), ...(tipo === 'audio' ? { entrada: 'st' } : {}), ...extra,
 });
-const proyectoVacio = () => ({ version: 1, nombre: 'Sin título', bpm: 120, compas: [4, 4], metronomo: false, pistas: [], master: { ...nuevaPista('master', 'Stereo Out'), id: 'master', color: '#a1a1aa' } });
-const pista = (id) => (id === 'master' ? A.P.master : A.P.pistas.find((t) => t.id === id));
+const proyectoVacio = () => ({ version: 1, nombre: 'Sin título', bpm: 120, compas: [4, 4], metronomo: false, pistas: [], rack: [], master: { ...nuevaPista('master', 'Stereo Out'), id: 'master', color: '#a1a1aa' } });
+const pista = (id) => (id === 'master' ? A.P.master : A.P.pistas.find((t) => t.id === id) || (A.P.rack || []).find((t) => t.id === id));
 const pistaDeClip = (id) => A.P.pistas.find((t) => t.clips.some((c) => c.id === id));
 const clip = (id) => { for (const t of A.P.pistas) { const c = t.clips.find((x) => x.id === id); if (c) return c; } return null; };
 const seg = (b) => b * 60 / A.P.bpm, beat = (s) => s * A.P.bpm / 60;
@@ -85,6 +85,7 @@ async function iniciarAudio() {
   await A.ctx.audioWorklet.addModule('grabador-worklet.js');
 }
 async function ponerProyecto(P, dir, archivo) {
+  P.rack ||= [];
   A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
   await iniciarAudio(); if (A.aj?.motor === 'nativo' && A.motorDisponible == null) A.motorDisponible = !!(await window.est.motorOrden(null)).ok; A.motor = crearMotor(P); pintarMotor();
@@ -198,6 +199,7 @@ function destinos(t) {
 }
 async function borrarPistas() {
   const t = pista(A.selPista); if (!t || t.id === 'master') return;
+  if (t.tipo === 'rack') return quitarDelRack(t);
   if (t.tipo === 'carpeta') { antes(); for (const h of hijas(t)) { if (t.carpeta) h.carpeta = t.carpeta; else delete h.carpeta; } A.P.pistas = A.P.pistas.filter((x) => x !== t); A.selPista = A.P.pistas[0]?.id || null; estructura(); return aviso('Carpeta suprimida. Sus pistas siguen en el proyecto.', 3000); }
   if (t.clips.length && (await window.est.confirmar(`¿Suprimir la pista «${t.nombre}» y sus eventos?`, '', ['Suprimir', 'Cancelar'])) !== 0) return;
   antes(); A.P.pistas = A.P.pistas.filter((x) => x !== t);
@@ -495,7 +497,7 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
-    plugins: () => abrirPlugins(), motorNativo: alternarMotorNativo, mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    plugins: () => abrirPlugins(), rack: () => abrirRack(), motorNativo: alternarMotorNativo, mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
     cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();
@@ -504,31 +506,79 @@ function alternarEdGrupo() {
   const t = pista(A.selPista), g = t && (t.tipo === 'grupo' ? t : pista(t.out)); if (!g || g.tipo !== 'grupo') return aviso('La edición en grupo se activa en un canal de grupo (o en una pista enviada a un grupo).');
   g.edGrupo = !g.edGrupo; marcarSucio(); pintarCabeceras(); aviso(`Edición en grupo de «${g.nombre}»: ${g.edGrupo ? 'activada' : 'desactivada'}.`, 2500);
 }
+// ---------- atajos de teclado: tabla de órdenes, valores por defecto y ventana para cambiarlos ----------
+const ATAJOS = [
+  ['Transporte', 'play', 'Iniciar / detener', ['Espacio']], ['Transporte', 'grabar', 'Grabar', ['Num*', 'R']], ['Transporte', 'inicio', 'Ir al inicio', ['Num.', 'Home']], ['Transporte', 'ciclo', 'Ciclo', ['Num/']], ['Transporte', 'metronomo', 'Metrónomo', ['C']], ['Transporte', 'locSel', 'Localizadores a la selección', ['P']],
+  ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []],
+  ['Edición', 'deshacer', 'Deshacer', ['Ctrl+Z']], ['Edición', 'rehacer', 'Rehacer', ['Ctrl+Shift+Z', 'Ctrl+Y']], ['Edición', 'cortar', 'Cortar', ['Ctrl+X']], ['Edición', 'copiar', 'Copiar', ['Ctrl+C']], ['Edición', 'pegar', 'Pegar', ['Ctrl+V']], ['Edición', 'duplicar', 'Duplicar', ['Ctrl+D']], ['Edición', 'suprimir', 'Suprimir', ['Delete', 'Backspace']],
+  ['Edición', 'dividir', 'Dividir en el cursor', ['Alt+X']], ['Edición', 'silenciarEv', 'Enmudecer eventos', ['Shift+M']], ['Edición', 'todo', 'Seleccionar todo', ['Ctrl+A']], ['Edición', 'nada', 'Deseleccionar', ['Ctrl+Shift+A']], ['Edición', 'cuantizar', 'Cuantizar', ['Q']], ['Edición', 'transponer', 'Transponer…', []], ['Edición', 'edGrupo', 'Edición en grupo', ['K']],
+  ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Ajuste a la rejilla', ['J']],
+  ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
+  ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
+  ['Audio', 'editorAudio', 'Abrir editor de muestras', []], ['Audio', 'hitpoints', 'Hitpoints', []], ['Audio', 'variaudio', 'VariAudio', []], ['Audio', 'detectarTempo', 'Detectar tempo', []], ['Audio', 'separar', 'Separar en pistas (IA)', []], ['Audio', 'aMidi', 'Audio a MIDI (IA)', []], ['Audio', 'editorTeclas', 'Abrir editor de teclas', []],
+  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'motorNativo', 'Motor de audio nativo', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
+];
+// Órdenes que no pasan por el menú
+const ACC = {
+  herrSel: () => { A.herramienta = 'sel'; pintarHerramientas(); }, herrDiv: () => { A.herramienta = 'div'; pintarHerramientas(); }, herrBor: () => { A.herramienta = 'bor'; pintarHerramientas(); }, herrDib: () => { A.herramienta = 'dib'; pintarHerramientas(); }, herrMut: () => { A.herramienta = 'mut'; pintarHerramientas(); },
+  rejillaAlt: () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); },
+  zoomMas: () => zoomTeclado(1.3), zoomMenos: () => zoomTeclado(1 / 1.3),
+  pistaMute: () => { const t = pista(A.selPista); if (!t) return; antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); },
+  pistaSolo: () => { const t = pista(A.selPista); if (!t) return; antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); },
+};
+function zoomTeclado(f) { const c = A.cursor, x = (c - A.scrollX) * A.zoom; A.zoom = clamp(A.zoom * f, 2, 600); A.scrollX = Math.max(0, c - x / A.zoom); pintar(); }
+function comboDe(e) {
+  if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock'].includes(e.key)) return null;
+  const m = []; if (MAC ? e.metaKey : e.ctrlKey) m.push('Ctrl'); if (e.altKey) m.push('Alt'); if (e.shiftKey) m.push('Shift');
+  const c = e.code || '', k = c === 'Space' ? 'Espacio' : c === 'NumpadMultiply' ? 'Num*' : c === 'NumpadDecimal' ? 'Num.' : c === 'NumpadDivide' ? 'Num/' : c === 'NumpadAdd' ? 'Num+' : c === 'NumpadSubtract' ? 'Num-' : c === 'NumpadEnter' ? 'NumIntro' : /^Numpad\d$/.test(c) ? 'Num' + c.slice(6) : /^Key[A-Z]$/.test(c) ? c.slice(3) : /^Digit\d$/.test(c) ? c.slice(5) : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  return [...m, k].join('+');
+}
+const teclasDe = (id) => A.aj?.atajos?.[id] ?? ATAJOS.find((x) => x[1] === id)?.[3] ?? [];
+let mapaAt = null;
+function mapaAtajos() { if (!mapaAt) { mapaAt = {}; for (const [, id] of ATAJOS) for (const k of teclasDe(id)) mapaAt[k] = id; } return mapaAt; }
+const verCombo = (k) => (MAC ? k.replace(/Ctrl/g, '⌘').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧') : k).replace('Delete', 'Supr').replace('Backspace', 'Retroceso').replace('Home', 'Inicio');
+let capturaAtajo = null;
+async function ponerAtajos(id, teclas) { const at = { ...(A.aj?.atajos || {}) }; if (teclas == null) delete at[id]; else at[id] = teclas; A.aj = await window.est.ajustes({ atajos: at }); mapaAt = null; }
 function mostrarAtajos() {
-  const l = [['Espacio', 'Iniciar / detener'], ['* (teclado numérico) o R', 'Grabar'], ['. (numérico) o Inicio', 'Ir al inicio'], ['/ (numérico)', 'Ciclo'], ['C', 'Metrónomo'], ['1 · 3 · 5 · 8 · 7', 'Herramientas: seleccionar, dividir, borrar, dibujar, enmudecer'], ['J', 'Ajustar a la rejilla'], ['G / H', 'Reducir / ampliar zoom'], ['Alt+X', 'Dividir en el cursor'], ['Ctrl+D', 'Duplicar'], ['Shift+M', 'Enmudecer eventos'], ['M / S', 'Enmudecer / solo de la pista'], ['K', 'Edición en grupo'], ['P', 'Localizadores a la selección'], ['Ctrl+clic / Alt+clic en la regla', 'Localizador izquierdo / derecho'], ['F3', 'MixConsole'], ['Q', 'Cuantizar (editor de teclas)'], ['Doble clic en un evento', 'Abrir su editor'], ['Alt+arrastrar', 'Copiar eventos'], ['Ctrl+rueda', 'Zoom']];
-  const f = el('div', { class: 'dlg' }, el('h3', { text: 'Atajos de teclado' }), el('div', { class: 'atajos' }, l.map(([k, d]) => [el('b', { text: MAC ? k.replace(/Ctrl/g, '⌘') : k }), el('span', { text: d })])), el('div', { class: 'bots' }, el('button', { class: 'prim', text: 'Cerrar', onclick: () => v.remove() })));
-  const v = el('div', { class: 'velo', onclick: (e) => { if (e.target === v) v.remove(); } }, f); docActivo().body.append(v);
+  const filtro = el('input', { type: 'text', placeholder: 'Buscar una orden o una tecla…' }), lista = el('div', { class: 'atLista' });
+  const pintarA = () => {
+    lista.innerHTML = ''; const q = filtro.value.trim().toLowerCase(); let cat = '';
+    for (const [c, id, nombre, def] of ATAJOS) {
+      const ts = teclasDe(id); if (q && !(nombre + ' ' + c + ' ' + ts.join(' ')).toLowerCase().includes(q)) continue;
+      if (c !== cat) { cat = c; lista.append(el('h4', { text: c })); }
+      const cambiado = JSON.stringify(ts) !== JSON.stringify(def);
+      const pedir = (i) => { aviso('Pulsa la tecla o combinación para «' + nombre + '». Esc para cancelar.', 6000);
+        capturaAtajo = async (e) => { const k = comboDe(e); if (!k) return; e.preventDefault(); e.stopPropagation(); capturaAtajo = null; if (k === 'Escape') return pintarA();
+          const otro = mapaAtajos()[k]; if (otro && otro !== id) { await ponerAtajos(otro, teclasDe(otro).filter((x) => x !== k)); aviso('«' + verCombo(k) + '» estaba en «' + ATAJOS.find((x) => x[1] === otro)[2] + '». Se le ha quitado.', 5000); }
+          const n = [...teclasDe(id)]; if (i == null) n.push(k); else n[i] = k; await ponerAtajos(id, [...new Set(n)]); pintarA(); }; };
+      lista.append(el('div', { class: 'atFila' }, el('span', { text: nombre }), el('div', { class: 'atTeclas' },
+        ...ts.map((k, i) => el('span', { class: 'atTecla' }, el('button', { text: verCombo(k), title: 'Cambiar', onclick: () => pedir(i) }), el('button', { class: 'x', text: '✕', title: 'Quitar', onclick: async () => { await ponerAtajos(id, ts.filter((_, j) => j !== i)); pintarA(); } }))),
+        el('button', { class: 'mas', text: '＋', title: 'Añadir otra tecla', onclick: () => pedir(null) }),
+        cambiado ? el('button', { class: 'mas', text: '↺', title: 'Volver al valor por defecto', onclick: async () => { await ponerAtajos(id, null); pintarA(); } }) : null)));
+    }
+  };
+  filtro.oninput = pintarA;
+  const cuerpo = el('div', { class: 'atajosP' }, filtro, lista, el('div', { class: 'plBarra' }, el('button', { text: 'Restablecer todos', onclick: async () => { if ((await window.est.confirmar('¿Volver todos los atajos a sus valores por defecto?', '', ['Restablecer', 'Cancelar'])) !== 0) return; A.aj = await window.est.ajustes({ atajos: {} }); mapaAt = null; pintarA(); } }), el('span', { class: 'nota', text: 'Clic en una tecla para cambiarla. Los cambios se guardan al momento.' })));
+  panel('atajos', 'Atajos de teclado', cuerpo, () => { capturaAtajo = null; }); pintarA();
 }
 const teclaGlobal = (e) => {
+  if (capturaAtajo) return capturaAtajo(e);
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.type === 'range')) { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; }
-  const ctrl = MAC ? e.metaKey : e.ctrlKey, k = e.key.toLowerCase(), cmd = (id) => { e.preventDefault(); comando(id); };
+  const ctrl = MAC ? e.metaKey : e.ctrlKey;
   if (A.focoEditor && A.editor?.tecla && !ctrl && A.editor.tecla(e)) { e.preventDefault(); return; }
-  if (ctrl && k === 'z') return cmd(e.shiftKey ? 'rehacer' : 'deshacer'); if (ctrl && k === 'y') return cmd('rehacer');
-  if (ctrl && k === 's') return cmd(e.shiftKey ? 'guardarComo' : 'guardar'); if (ctrl && k === 'o') return cmd('abrir'); if (ctrl && k === 'n') return cmd('nuevo');
-  if (ctrl && k === 'x') return cmd('cortar'); if (ctrl && k === 'c') return cmd('copiar'); if (ctrl && k === 'v') return cmd('pegar'); if (ctrl && k === 'd') return cmd('duplicar');
-  if (ctrl && k === 'a') return cmd(e.shiftKey ? 'nada' : 'todo'); if (ctrl && e.shiftKey && k === 't') return cmd('autoMostrar');
-  if (ctrl || e.metaKey) return;
-  if (e.altKey && k === 'x') return cmd('dividir');
-  if (e.code === 'Space') return cmd('play'); if (e.code === 'NumpadMultiply' || k === 'r') return cmd('grabar'); if (e.code === 'NumpadDecimal' || e.key === 'Home') return cmd('inicio'); if (e.code === 'NumpadDivide') return cmd('ciclo');
-  if (e.key === 'Delete' || e.key === 'Backspace') return cmd('suprimir'); if (e.key === 'F3') return cmd(e.altKey ? 'mezclaVentana' : 'mezclador');
-  if (e.shiftKey && k === 'm') return cmd('silenciarEv');
-  if (k === 'c') return cmd('metronomo'); if (k === 'p') return cmd('locSel'); if (k === 'q') return cmd('cuantizar'); if (k === 'k') return cmd('edGrupo');
-  if (k === 'j') { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); return; }
-  if (k === 'g' || k === 'h') { const c = A.cursor, x = (c - A.scrollX) * A.zoom; A.zoom = clamp(A.zoom * (k === 'h' ? 1.3 : 1 / 1.3), 2, 600); A.scrollX = Math.max(0, c - x / A.zoom); pintar(); return; }
-  const h = { 1: 'sel', 3: 'div', 5: 'bor', 8: 'dib', 7: 'mut' }[e.key]; if (h) { A.herramienta = h; pintarHerramientas(); return; }
+  const combo = comboDe(e); if (!combo) return;
+  const id = mapaAtajos()[combo]; if (id) { e.preventDefault(); (ACC[id] || (() => comando(id)))(); return; }
+  if (ctrl || e.altKey) return;
   const t = pista(A.selPista);
-  if (t && k === 'm') { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); } if (t && k === 's') { antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const pv = pistasVista(), i = pv.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1); if (pv[i]) { A.selPista = pv[i].id; todo(); } e.preventDefault(); }
   if (e.key === 'Escape') cerrarFlotantes();
 };
 document.addEventListener('keydown', teclaGlobal);
+// Para que los atajos (sobre todo la barra espaciadora) funcionen siempre: un botón o un desplegable no se quedan con el foco del teclado
+function soltarFoco(d) {
+  d.addEventListener('click', (e) => { const b = e.target.closest?.('button'); if (b) b.blur(); }, true);
+  d.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' || e.target.type === 'range' || e.target.type === 'checkbox') e.target.blur(); }, true);
+  d.addEventListener('pointerup', (e) => { if (e.target.type === 'range') e.target.blur(); }, true);
+  d.addEventListener('keyup', (e) => { if (e.code === 'Space' && e.target.tagName === 'BUTTON') e.preventDefault(); }, true);
+}
+soltarFoco(document);
