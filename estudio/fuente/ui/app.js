@@ -87,7 +87,7 @@ async function iniciarAudio() {
 async function ponerProyecto(P, dir, archivo) {
   A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
-  await iniciarAudio(); A.motor = new Motor(A.ctx, P, A.bufs, A.proc);
+  await iniciarAudio(); if (A.aj?.motor === 'nativo' && A.motorDisponible == null) A.motorDisponible = !!(await window.est.motorOrden(null)).ok; A.motor = crearMotor(P); pintarMotor();
   todo();
   const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') for (const c of t.clips) archivos.add(c.archivo);
   let k = 0;
@@ -130,7 +130,7 @@ async function abrirProyecto(ruta) {
   const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo);
 }
 async function guardar(como) {
-  A.P.loc = A.loc; A.P.vista = await capturarVista();
+  A.P.loc = A.loc; A.P.vista = await capturarVista(); if (motorEsNativo()) await A.motor.estados();
   if (!A.archivo || como) {
     const r = await window.est.guardarComo(A.dir, JSON.stringify(A.P), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
     A.dir = r.dir; A.archivo = r.archivo; A.P.nombre = r.nombre;
@@ -483,7 +483,7 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; pintarTransporte(); }, locSel: locALaSeleccion,
-    plugins: () => abrirPlugins(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    plugins: () => abrirPlugins(), motorNativo: alternarMotorNativo, mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
     cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();

@@ -21,10 +21,10 @@ function refrescarValores(t) { $$(`[data-vol="${t.id}"]`).forEach((e) => { e.tex
 function ranurasInsert(t, compacto) {
   const c = el('div', { class: 'ranuras' });
   t.inserts.forEach((ins, i) => {
-    const abrirMenu = (e) => menuFlotante(e.currentTarget, [...Object.entries(FX).map(([k, f]) => [f.nombre, () => { antes(); t.inserts[i] = fxDefecto(k); if ((t.tipo === 'fx') && 'mezcla' in t.inserts[i].p) t.inserts[i].p.mezcla = 1; estructura(); abrirFx(t, i); }]), ...(ins ? [['-'], ['Quitar efecto', () => { antes(); t.inserts[i] = null; cerrarPanel('fx'); estructura(); }]] : [])]);
+    const abrirMenu = (e) => menuFlotante(e.currentTarget, [...Object.entries(FX).map(([k, f]) => [f.nombre, () => { antes(); t.inserts[i] = fxDefecto(k); if ((t.tipo === 'fx') && 'mezcla' in t.inserts[i].p) t.inserts[i].p.mezcla = 1; estructura(); abrirFx(t, i); }]), ['-'], [[icono('fx'), 'Plugin VST…'], async () => { const p = await elegirPlugin(false); if (!p) return; antes(); t.inserts[i] = { tipo: 'vst', id: p.id, nombre: p.nombre, on: true }; estructura(); if (!motorEsNativo()) aviso('Plugin añadido. Sonará al activar el motor nativo (menú Estudio).', 6000); }], ...(ins ? [['-'], ['Quitar efecto', () => { antes(); t.inserts[i] = null; cerrarPanel('fx'); estructura(); }]] : [])]);
     c.append(el('div', { class: 'ranura' + (ins ? ' llena' : '') + (ins && ins.on === false ? ' off' : '') },
       ins ? el('button', { class: 'pot' + (ins.on !== false ? ' on' : ''), title: 'Activar / desactivar', text: '⏻', onclick: () => { antes(); ins.on = ins.on === false; estructura(); } }) : null,
-      el('button', { class: 'nom', text: ins ? FX[ins.tipo].nombre : compacto ? '' : 'Sin efecto', title: ins ? 'Clic: editar · clic derecho: cambiar' : 'Elegir efecto', onclick: (e) => (ins ? abrirFx(t, i) : abrirMenu(e)), oncontextmenu: (e) => { e.preventDefault(); abrirMenu(e); } }),
+      el('button', { class: 'nom', text: ins ? (ins.tipo === 'vst' ? ins.nombre : FX[ins.tipo].nombre) : compacto ? '' : 'Sin efecto', title: ins ? 'Clic: editar · clic derecho: cambiar' : 'Elegir efecto', onclick: (e) => (ins ? abrirFx(t, i) : abrirMenu(e)), oncontextmenu: (e) => { e.preventDefault(); abrirMenu(e); } }),
       el('button', { class: 'mas', text: '▾', onclick: abrirMenu })));
   });
   return c;
@@ -54,7 +54,8 @@ function pintarInspector() {
     el('label', { class: 'lin' }, el('span', { text: 'Volumen' }), desliz({ min: 0, max: 1, valor: dbAFader(t.vol), doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') }), el('span', { class: 'val', 'data-vol': t.id, text: fmtDb(t.vol) })),
     el('label', { class: 'lin' }, el('span', { text: 'Panorama' }), desliz({ min: -1, max: 1, valor: t.pan, doble: 0, cambio: (v) => cambiarPan(t, v), fin: () => soltar(t, 'pan') }), el('span', { class: 'val', 'data-pan': t.id, text: fmtPan(t.pan) })),
     t.id !== 'master' ? el('label', { class: 'lin' }, el('span', { text: 'Salida' }), selec(destinos(t), t.out, (v) => { antes(); t.out = v; estructura(); })) : null,
-    t.tipo === 'inst' ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), selec(Object.keys(SINTES), t.inst, (v) => { antes(); t.inst = v; estructura(); })) : null,
+    t.tipo === 'inst' ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), selec([...Object.keys(SINTES), { v: '__vst', t: t.vsti ? 'VST: ' + t.vsti.nombre : 'Plugin VST…' }], t.vsti ? '__vst' : t.inst, async (v) => { if (v === '__vst') { const p = await elegirPlugin(true); if (p) { antes(); t.vsti = { id: p.id, nombre: p.nombre }; } } else { antes(); delete t.vsti; t.inst = v; } estructura(); })) : null,
+    t.tipo === 'inst' && t.vsti ? el('label', { class: 'lin' }, el('span', { text: '' }), el('button', { class: 'ancho', text: 'Abrir ' + t.vsti.nombre, onclick: () => abrirVst(t, -1) })) : null,
     t.tipo === 'audio' ? el('label', { class: 'lin' }, el('span', { text: 'Entrada' }), selec([{ v: 'st', t: 'Estéreo' }, { v: 'l', t: 'Mono: izquierda (1)' }, { v: 'r', t: 'Mono: derecha (2)' }], t.entrada, (v) => { t.entrada = v; conectarMonitores(); })) : null));
   c.append(sec('Inserciones', ranurasInsert(t)));
   c.append(sec('Ecualizadores', el('div', { class: 'lin' }, el('button', { class: 'pot' + (t.eq.on ? ' on' : ''), text: '⏻', onclick: () => { antes(); t.eq.on = !t.eq.on; A.motor.ponerEq(t); pintarInspector(); } }), el('button', { class: 'ancho', text: 'Editar EQ…', onclick: () => abrirCanal(t) })), miniEq(t)));
@@ -110,7 +111,7 @@ function panel(k, tit, cuerpo, alCerrar) {
 
 // Panel de un efecto de inserción
 function abrirFx(t, i) {
-  const ins = t.inserts[i]; if (!ins) return; if (ins.tipo === 'comp') return abrirCompresor(t, i); const def = FX[ins.tipo], cuerpo = el('div', { class: 'fxCuerpo' });
+  const ins = t.inserts[i]; if (!ins) return; if (ins.tipo === 'vst') return abrirVst(t, i); if (ins.tipo === 'comp') return abrirCompresor(t, i); const def = FX[ins.tipo], cuerpo = el('div', { class: 'fxCuerpo' });
   for (const [k, [min, max, , un]] of Object.entries(def.p)) {
     const log = un === 'Hz' || un === 's', aPos = (v) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min)), aVal = (x) => (log ? min * Math.pow(max / min, x) : min + x * (max - min));
     const fmt = (v) => (un === 'LP/HP/BP' ? ['Paso bajo', 'Paso alto', 'Paso banda'][Math.round(v)] : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)) + ' ' + un), val = el('span', { class: 'val', text: fmt(ins.p[k]) });
@@ -131,6 +132,9 @@ window.est.al('motor', (e) => {
   else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') PLUG.estado = 'El motor se ha cerrado.'; }
   else if (e.ev === 'error' || e.ev === 'aviso') { PLUG.estado = e.texto; aviso(e.texto, 7000); }
   else if (e.ev === 'plugin-fallido') console.warn('Plugin que no carga:', e.archivo);
+  else if (e.ev === 'pos') { if (A.motor?.nativo) A.motor.alPos(e); return; }
+  else if (e.ev === 'estados') { MotorNativo.alEstados?.(e.plugins); return; }
+  else if (e.ev === 'proyecto') { if (e.fallos) aviso('Motor nativo: ' + e.fallos, 9000); return; }
   PLUG.pintar?.();
 });
 async function ordenMotor(o) {

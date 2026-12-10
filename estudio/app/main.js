@@ -59,7 +59,7 @@ function menu() {
     { label: 'Transporte', submenu: [
       c('play', 'Iniciar / Detener', 'Space'), c('grabar', 'Grabar', 'num*'), c('inicio', 'Ir al inicio', 'num.'),
       { type: 'separator' }, c('ciclo', 'Ciclo', 'num/'), c('metronomo', 'Metrónomo', 'C'), c('locSel', 'Localizadores a la selección', 'P')] },
-    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('mezclaVentana', 'MixConsole en ventana aparte', 'Alt+F3'), c('editorVentana', 'Editor en ventana aparte'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), c('plugins', 'Plugins VST…')] },
+    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('mezclaVentana', 'MixConsole en ventana aparte', 'Alt+F3'), c('editorVentana', 'Editor en ventana aparte'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), c('plugins', 'Plugins VST…'), c('motorNativo', 'Motor de audio nativo (activar o desactivar)')] },
     { label: 'Ventana', submenu: [{ role: 'minimize', label: 'Minimizar' }, { role: 'togglefullscreen', label: 'Pantalla completa' }, { role: 'zoomIn', label: 'Ampliar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { role: 'resetZoom', label: 'Tamaño normal' }] },
     { label: 'Ayuda', submenu: [c('buscarAct', 'Buscar actualizaciones'), c('atajos', 'Atajos de teclado'), { label: 'Herramientas de desarrollo', click: () => ventana?.webContents.toggleDevTools() }, { label: `Estudio ${VERSION}`, enabled: false }] },
   ];
@@ -107,7 +107,8 @@ ipcMain.handle('motor:orden', (_e, o) => {
     motorN.stdout.on('data', (d) => { bufN += d.toString('utf8'); let i; while ((i = bufN.indexOf('\n')) >= 0) { const l = bufN.slice(0, i).trim(); bufN = bufN.slice(i + 1); if (l) { try { enviar('motor', JSON.parse(l)); } catch {} } } });
     motorN.on('exit', () => { motorN = null; enviar('motor', { ev: 'cerrado' }); }); motorN.on('error', (e) => { motorN = null; enviar('motor', { ev: 'error', texto: e.message }); });
   }
-  if (o && typeof o === 'object') { try { motorN.stdin.write(JSON.stringify(o) + '\n'); } catch (e) { return { ok: false, error: e.message }; } }
+  if (o && typeof o === 'object') { if (o.cmd === 'proyecto' && o.dir) { try { o = { ...o, dirAudio: path.join(dirOk(o.dir), 'audio') }; delete o.dir; } catch (e) { return { ok: false, error: e.message }; } }
+    try { motorN.stdin.write(JSON.stringify(o) + '\n'); } catch (e) { return { ok: false, error: e.message }; } }
   return { ok: true };
 });
 app.on('window-all-closed', () => { motorSep?.kill(); motorN?.kill(); app.quit(); });

@@ -188,3 +188,4 @@ input.pos{width:74px;text-align:center;font-variant-numeric:tabular-nums}
 .plFila{display:grid;grid-template-columns:18px 1fr 130px 44px auto;gap:8px;align-items:center;padding:5px 8px;border-bottom:1px solid #1a1a22}.plFila.on{background:rgba(139,92,246,.14)}
 .plFila b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.plFila .nota{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.plFmt{font-size:10px;color:#6b6b7b}
 .plPie{display:flex;align-items:center;gap:8px;min-height:26px}.plPie span{flex:1;color:#c4b5fd}.plEstado{min-height:16px}
+.plFila.elegir{cursor:pointer}.plFila.elegir:hover{background:rgba(139,92,246,.2)}.dlg .plLista{height:300px;margin-top:8px}.dlg>input{width:100%}

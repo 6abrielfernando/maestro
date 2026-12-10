@@ -15,9 +15,9 @@ FetchContent_MakeAvailable(JUCE)
 juce_add_gui_app(StudioMotor PRODUCT_NAME "studio-motor" COMPANY_NAME "Studio" BUNDLE_ID "com.gabrielfernando.studio.motor" MICROPHONE_PERMISSION_ENABLED TRUE MICROPHONE_PERMISSION_TEXT "Studio graba audio de tu tarjeta de sonido.")
 target_sources(StudioMotor PRIVATE Main.cpp)
 target_compile_definitions(StudioMotor PRIVATE
-  JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ASIO=0
+  JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ASIO=0
   JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_APPLICATION_NAME_STRING="studio-motor" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
-target_link_libraries(StudioMotor PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_devices juce::juce_gui_basics
+target_link_libraries(StudioMotor PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_devices juce::juce_gui_basics
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 
 # Solo para pruebas en Linux: un sinte VST3 mínimo con el que comprobar la carga y el procesado.
@@ -27,4 +27,8 @@ if(STUDIO_PLUGIN_PRUEBA)
   target_sources(SintePrueba PRIVATE prueba/Sinte.cpp)
   target_compile_definitions(SintePrueba PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   target_link_libraries(SintePrueba PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+  juce_add_plugin(MitadPrueba PRODUCT_NAME "MitadPrueba" COMPANY_NAME "Studio" PLUGIN_MANUFACTURER_CODE Stdo PLUGIN_CODE Mprb FORMATS VST3 COPY_PLUGIN_AFTER_BUILD FALSE)
+  target_sources(MitadPrueba PRIVATE prueba/Mitad.cpp)
+  target_compile_definitions(MitadPrueba PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(MitadPrueba PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 endif()
