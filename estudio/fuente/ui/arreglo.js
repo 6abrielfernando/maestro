@@ -59,6 +59,7 @@ const menuCarpetas = (t) => [...A.P.pistas.filter((x) => x.tipo === 'carpeta' &&
 }
 function sincZoom() { const zh = $('zoomH').querySelector('input'), zv = $('zoomV').querySelector('input'); if (document.activeElement !== zh) zh.value = Math.log(A.zoom / 2) / Math.log(300); if (document.activeElement !== zv) zv.value = Math.log((A.zoomV || 1) / 0.4) / Math.log(7.5); }
 function pintarCabeceras() {
+  if (typeof MED !== 'undefined') MED.cab = [];
   const c = $('cabInt'); c.innerHTML = ''; $('numPistas').textContent = `${A.P.pistas.length} pista${A.P.pistas.length === 1 ? '' : 's'}`;
   for (const f of filas()) {
     const t = f.t;
@@ -93,6 +94,7 @@ function pintarCabeceras() {
             bot('av', t.autoVis ? '▴' : '▾', 'Mostrar / ocultar automatización', false, () => { t.autoVis = !t.autoVis; todo(); }))));
       cab.onclick = () => { A.selPista = t.id; pintarCabeceras(); pintarInspector(); pintarMezclador(); };
       cab.oncontextmenu = (e) => { e.preventDefault(); A.selPista = t.id; pintarCabeceras(); menuFlotante(e, [['Duplicar pista', duplicarPista], ['Suprimir pista', borrarPistas], ['Color…', () => elegirColor(t)], ['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['-'], ...menuCarpetas(t), ['-'], ['Más alta', () => { t.alto = Math.min(200, (t.alto || 64) + 24); todo(); }], ['Más baja', () => { t.alto = Math.max(40, (t.alto || 64) - 24); todo(); }]]); };
+      if (typeof MED !== 'undefined') { const mc = el('canvas', { class: 'medCab', width: 9, height: Math.max(12, f.h - 8) }); cab.append(mc); MED.cab.push({ id: t.id, cv: mc }); }
       c.append(cab);
     } else {
       const usados = t.autoCarriles, a = (t.auto[f.param] ||= { leer: true, escribir: false, puntos: [] });

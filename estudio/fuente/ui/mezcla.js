@@ -54,7 +54,10 @@ function pintarInspector() {
     el('label', { class: 'lin' }, el('span', { text: 'Volumen' }), desliz({ min: 0, max: 1, valor: dbAFader(t.vol), doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') }), el('span', { class: 'val', 'data-vol': t.id, text: fmtDb(t.vol) })),
     el('label', { class: 'lin' }, el('span', { text: 'Panorama' }), desliz({ min: -1, max: 1, valor: t.pan, doble: 0, cambio: (v) => cambiarPan(t, v), fin: () => soltar(t, 'pan') }), el('span', { class: 'val', 'data-pan': t.id, text: fmtPan(t.pan) })),
     t.id !== 'master' ? el('label', { class: 'lin' }, el('span', { text: 'Salida' }), selec(destinos(t), t.out, (v) => { antes(); t.out = v; estructura(); })) : null,
-    t.tipo === 'inst' ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), selec([...Object.keys(SINTES), { v: '__vst', t: t.vsti ? 'VST: ' + t.vsti.nombre : 'Plugin VST…' }], t.vsti ? '__vst' : t.inst, async (v) => { if (v === '__vst') { const p = await elegirPlugin(true); if (p) { antes(); t.vsti = { id: p.id, nombre: p.nombre }; } } else { antes(); delete t.vsti; t.inst = v; } estructura(); })) : null,
+    t.tipo === 'inst' ? el('label', { class: 'lin' }, el('span', { text: 'Salida MIDI' }), selec([{ v: '', t: 'Instrumento de la pista' }, ...(A.P.rack || []).map((r) => ({ v: r.id, t: 'Rack: ' + r.nombre }))], t.rack && pista(t.rack) ? t.rack : '', (v) => { antes(); if (v) { t.rack = v; t.canal ||= 1; } else { delete t.rack; delete t.canal; } estructura(); })) : null,
+    t.tipo === 'inst' && t.rack && pista(t.rack) ? el('label', { class: 'lin' }, el('span', { text: 'Canal MIDI' }), selec([...Array(16)].map((_, i) => ({ v: String(i + 1), t: String(i + 1) })), String(t.canal || 1), (v) => { antes(); t.canal = +v; estructura(); })) : null,
+    t.tipo === 'rack' ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), el('button', { class: 'ancho', text: 'Abrir ' + (t.vsti?.nombre || ''), onclick: () => abrirVst(t, -1) })) : null,
+    t.tipo === 'inst' && !(t.rack && pista(t.rack)) ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), selec([...Object.keys(SINTES), { v: '__vst', t: t.vsti ? 'VST: ' + t.vsti.nombre : 'Plugin VST…' }], t.vsti ? '__vst' : t.inst, async (v) => { if (v === '__vst') { const p = await elegirPlugin(true); if (p) { antes(); t.vsti = { id: p.id, nombre: p.nombre }; } } else { antes(); delete t.vsti; t.inst = v; } estructura(); })) : null,
     t.tipo === 'inst' && t.vsti ? el('label', { class: 'lin' }, el('span', { text: '' }), el('button', { class: 'ancho', text: 'Abrir ' + t.vsti.nombre, onclick: () => abrirVst(t, -1) })) : null,
     t.tipo === 'audio' ? el('label', { class: 'lin' }, el('span', { text: 'Entrada' }), selec([{ v: 'st', t: 'Estéreo' }, { v: 'l', t: 'Mono: izquierda (1)' }, { v: 'r', t: 'Mono: derecha (2)' }], t.entrada, (v) => { t.entrada = v; conectarMonitores(); })) : null));
   c.append(sec('Inserciones', ranurasInsert(t)));
@@ -67,7 +70,7 @@ function miniEq(t) { const cv = el('canvas', { class: 'miniEq', width: 220, heig
 const tirasUI = new Map();
 function pintarMezclador() {
   const c = $('zMezcla'); c.innerHTML = ''; tirasUI.clear();
-  for (const t of [...pistasVista(true).filter((x) => x.tipo !== 'carpeta'), A.P.master]) {
+  for (const t of [...pistasVista(true).filter((x) => x.tipo !== 'carpeta'), ...(A.P.rack || []), A.P.master]) {
     const med = el('canvas', { class: 'med', width: 14, height: 150 });
     const fader = desliz({ min: 0, max: 1, valor: dbAFader(t.vol), clase: 'fader', doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') });
     const pan = desliz({ min: -1, max: 1, valor: t.pan, clase: 'pan', titulo: 'Panorama', doble: 0, cambio: (v) => cambiarPan(t, v), fin: () => soltar(t, 'pan') });
@@ -87,26 +90,54 @@ function dibujarMedidor(cv, l, r, horizontal) {
   const f = (v) => clamp(dbAFader(ganADb(v)) / dbAFader(6), 0, 1), col = (v) => (v > 1 ? '#ef4444' : v > 0.7 ? '#eab308' : '#22c55e');
   [l, r].forEach((v, i) => { g.fillStyle = col(v); if (horizontal) g.fillRect(0, i * (h / 2) + 1, f(v) * w, h / 2 - 2); else g.fillRect(i * (w / 2) + 1, h - f(v) * h, w / 2 - 2, f(v) * h); });
 }
+// Vúmetros: los de las tiras del MixConsole, más los de las cabeceras de pista y el del panel de canal
+const MED = { cab: [], canal: null, niv: new Map() };
 function pintarMedidores() {
-  if (!A.motor) return;
+  if (!A.motor || !A.P) return;
+  const nivel = (id) => { const [l, r] = A.motor.nivel(id), n = MED.niv.get(id) || { l: 0, r: 0 }; n.l = Math.max(l, n.l * 0.86); n.r = Math.max(r, n.r * 0.86); MED.niv.set(id, n); return n; };
+  const hecho = new Map(), de = (id) => hecho.get(id) || (hecho.set(id, nivel(id)), hecho.get(id));
+  const mezclaVisible = A.aparte.mezcla || !($('inferior').classList.contains('oculta') || A.zonaInf !== 'mezcla');
   for (const [id, u] of tirasUI) {
-    const [l, r] = A.motor.nivel(id); u.l = Math.max(l, (u.l || 0) * 0.86); u.r = Math.max(r, (u.r || 0) * 0.86); if (!A.aparte.mezcla && ($('inferior').classList.contains('oculta') || A.zonaInf !== 'mezcla')) continue;
-    dibujarMedidor(u.med, u.l, u.r);
+    const n = de(id); if (!mezclaVisible) continue; dibujarMedidor(u.med, n.l, n.r);
     if (A.motor.sonando && u.fader.ownerDocument.activeElement !== u.fader) { const a = u.t.auto.vol; if (a?.leer && a.puntos.length && !tocando.has(id + '|vol')) u.fader.value = dbAFader(valorActual(u.t, 'vol')); }
   }
-  const m = A.motor.nivel('master'); pintarMedidores.l = Math.max(m[0], (pintarMedidores.l || 0) * 0.86); pintarMedidores.r = Math.max(m[1], (pintarMedidores.r || 0) * 0.86); dibujarMedidor($('medMaster'), pintarMedidores.l, pintarMedidores.r, true);
+  for (const m of MED.cab) if (m.cv.isConnected) { const n = de(m.id); dibujarMedidor(m.cv, n.l, n.r); }
+  if (MED.canal?.cv.isConnected) { const n = de(MED.canal.id); dibujarMedidor(MED.canal.cv, n.l, n.r); }
+  const m = de('master'); dibujarMedidor($('medMaster'), m.l, m.r, true);
 }
 setInterval(() => { if (A.motor && !A.motor.sonando) pintarMedidores(); }, 60);
 
 // ---------- paneles flotantes ----------
-const paneles = {};
+const paneles = {}, sueltos = {};
 function cerrarPanel(k) { paneles[k]?.cerrar(); }
+// Panel flotante. Con el botón ⧉ pasa a una ventana propia (para llevarlo a otra pantalla) y Studio recuerda esa elección.
 function panel(k, tit, cuerpo, alCerrar) {
-  cerrarPanel(k);
-  const p = el('div', { class: 'panel p-' + k }, el('header', {}, el('b', { text: tit }), el('button', { text: '✕', onclick: () => paneles[k].cerrar() })), cuerpo);
-  const vw = docActivo().defaultView || window; vw.document.body.append(p); const prev = panel.pos?.[k]; p.style.left = (prev?.x ?? Math.max(20, (vw.innerWidth - p.offsetWidth) / 2)) + 'px'; p.style.top = (prev?.y ?? Math.max(50, (vw.innerHeight - p.offsetHeight) / 3)) + 'px';
-  const cab = p.querySelector('header'); cab.onpointerdown = (e) => { if (e.target.tagName === 'BUTTON') return; const ox = e.clientX - p.offsetLeft, oy = e.clientY - p.offsetTop; cab.setPointerCapture(e.pointerId); cab.onpointermove = (m) => { p.style.left = clamp(m.clientX - ox, 0, vw.innerWidth - 80) + 'px'; p.style.top = clamp(m.clientY - oy, 0, vw.innerHeight - 40) + 'px'; }; cab.onpointerup = () => { cab.onpointermove = null; (panel.pos ||= {})[k] = { x: p.offsetLeft, y: p.offsetTop }; }; };
-  paneles[k] = { el: p, cerrar: () => { p.remove(); delete paneles[k]; alCerrar?.(); } }; return p;
+  paneles[k]?.cerrar(true);
+  const p = el('div', { class: 'panel p-' + k }, el('header', {}, el('b', { text: tit }), el('button', { text: '⧉', title: 'Sacar a una ventana propia, o devolver a la ventana principal', onclick: () => soltarPanel(k) }), el('button', { text: '✕', onclick: () => paneles[k].cerrar() })), cuerpo);
+  const cab = p.querySelector('header'); cab.onpointerdown = (e) => { if (e.target.tagName === 'BUTTON' || p.classList.contains('suelto')) return; const vw = p.ownerDocument.defaultView || window, ox = e.clientX - p.offsetLeft, oy = e.clientY - p.offsetTop; cab.setPointerCapture(e.pointerId); cab.onpointermove = (m) => { p.style.left = clamp(m.clientX - ox, 0, vw.innerWidth - 80) + 'px'; p.style.top = clamp(m.clientY - oy, 0, vw.innerHeight - 40) + 'px'; }; cab.onpointerup = () => { cab.onpointermove = null; (panel.pos ||= {})[k] = { x: p.offsetLeft, y: p.offsetTop }; }; };
+  paneles[k] = { el: p, tit, cerrar: (conservarVentana) => { p.remove(); delete paneles[k]; alCerrar?.(); if (!conservarVentana && sueltos[k]) { const w = sueltos[k]; delete sueltos[k]; const i = DOCS.indexOf(w.document); if (i > 0) DOCS.splice(i, 1); w.close(); } } };
+  const w = sueltos[k] && !sueltos[k].closed ? sueltos[k] : null;
+  if (w) { p.classList.add('suelto'); w.document.body.append(p); w.document.title = tit + ' — Studio'; }
+  else { const vw = docActivo().defaultView || window; vw.document.body.append(p); const prev = panel.pos?.[k]; p.style.left = (prev?.x ?? Math.max(20, (vw.innerWidth - p.offsetWidth) / 2)) + 'px'; p.style.top = (prev?.y ?? Math.max(50, (vw.innerHeight - p.offsetHeight) / 3)) + 'px'; if (A.aj?.sueltos?.[k]) soltarPanel(k, true); }
+  return p;
+}
+function soltarPanel(k, sinRecordar) {
+  const P = paneles[k]; if (!P) return; const recordar = (si) => { const s = { ...(A.aj?.sueltos || {}), [k]: si }; A.aj = { ...A.aj, sueltos: s }; window.est.ajustes({ sueltos: s }); };
+  if (sueltos[k]) {   // vuelve a la ventana principal
+    const w = sueltos[k]; delete sueltos[k]; const i = DOCS.indexOf(w.document); if (i > 0) DOCS.splice(i, 1);
+    P.el.classList.remove('suelto'); document.body.append(P.el); P.el.style.left = Math.max(20, (innerWidth - P.el.offsetWidth) / 2) + 'px'; P.el.style.top = Math.max(50, (innerHeight - P.el.offsetHeight) / 3) + 'px'; w.close(); recordar(false); return;
+  }
+  const r = P.el.getBoundingClientRect(), l = A.aj?.limSueltos?.[k], pos = l && Number.isFinite(l.x + l.y) ? `left=${l.x},top=${l.y},` : '';
+  const w = window.open('', 'studio-panel-' + k, `${pos}width=${Math.ceil(r.width)},height=${Math.ceil(r.height)}`); if (!w) return aviso('No se pudo abrir la ventana.');
+  const d = w.document; d.title = P.tit + ' — Studio'; d.documentElement.lang = 'es'; d.body.className = 'cuerpoSuelto';
+  d.head.append(Object.assign(d.createElement('link'), { rel: 'stylesheet', href: new URL('estilo.css', location.href).href }));
+  d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume()); soltarFoco(d);
+  DOCS.push(d); sueltos[k] = w; P.el.classList.add('suelto'); d.body.append(P.el); if (!sinRecordar) recordar(true);
+  let ult = null; const reloj = setInterval(() => {
+    if (!w.closed) { if (w.outerWidth > 0) ult = { x: w.screenX, y: w.screenY }; return; }
+    clearInterval(reloj); if (ult && !A.cerrando) { A.aj = { ...A.aj, limSueltos: { ...(A.aj?.limSueltos || {}), [k]: ult } }; window.est.ajustes({ limSueltos: A.aj.limSueltos }); }
+    if (sueltos[k] === w) { delete sueltos[k]; const i = DOCS.indexOf(d); if (i > 0) DOCS.splice(i, 1); paneles[k]?.cerrar(true); }
+  }, 250);
 }
 
 // Panel de un efecto de inserción
@@ -277,7 +308,7 @@ function abrirCanal(t) {
   const cuerpo = el('div', { class: 'canal' },
     el('div', { class: 'colC' }, el('h4', { text: 'Inserciones' }), ranurasInsert(t), el('h4', { text: 'Envíos' }), ranurasEnvio(t)),
     el('div', { class: 'colEq' }, el('div', { class: 'lin' }, eqOn, el('span', { class: 'nota', text: 'Arrastra los puntos · rueda: anchura (Q) · doble clic: activar o desactivar' }), el('button', { text: 'Restablecer', onclick: () => { antes(); t.eq = eqDefecto(); A.motor.ponerEq(t); pintarBandas(); pintarInspector(); } })), cv, filaBandas),
-    el('div', { class: 'colF' }, el('h4', { text: t.nombre }), el('div', { class: 'faderM' }, desliz({ min: 0, max: 1, valor: dbAFader(t.vol), clase: 'fader', doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') })), el('div', { class: 'val db', 'data-vol': t.id, text: fmtDb(t.vol) })));
+    el('div', { class: 'colF' }, el('h4', { text: t.nombre }), el('div', { class: 'faderM' }, desliz({ min: 0, max: 1, valor: dbAFader(t.vol), clase: 'fader', doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') }), (MED.canal = { id: t.id, cv: el('canvas', { class: 'med', width: 16, height: 240 }) }).cv), el('div', { class: 'val db', 'data-vol': t.id, text: fmtDb(t.vol) })));
   panel('canal', `Configuraciones de canal — ${t.nombre}`, cuerpo, () => { cancelAnimationFrame(raf); if (an) try { s.post.disconnect(an); } catch {} });
   if (s) { an = A.ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0.8; s.post.connect(an); datos = new Float32Array(an.frequencyBinCount); }
   pintarBandas();
@@ -327,13 +358,13 @@ function separar(z, lim) {
   const d = w.document; d.title = tit + ' — Studio'; d.documentElement.lang = 'es';
   d.head.append(Object.assign(d.createElement('link'), { rel: 'stylesheet', href: new URL('estilo.css', location.href).href }));
   nodo.hidden = false; d.body.append(nodo); DOCS.push(d); A.aparte[z] = w;
-  d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume());
+  d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume()); soltarFoco(d);
   w.addEventListener('resize', () => { pintar(); A.editor?.dibujar(); });
   let reloj = 0, ult = null;
   const volver = () => {
     if (A.aparte[z] !== w) return; clearInterval(reloj); delete A.aparte[z];
     if (ult && !A.cerrando) { A.aj = { ...A.aj, limAparte: { ...(A.aj?.limAparte || {}), [z]: ult } }; window.est.ajustes({ limAparte: A.aj.limAparte }); }
-    for (const k in paneles) if (paneles[k].el.ownerDocument === d) paneles[k].cerrar();
+    for (const k in paneles) if (paneles[k].el.ownerDocument === d) paneles[k].cerrar(true);
     d.querySelectorAll('.menu,.velo').forEach((m) => m.remove()); DOCS.splice(DOCS.indexOf(d), 1);
     $('inferior').append(nodo); if (!A.cerrando) recordarAparte(z, false); A.zonaInf = z; $('inferior').classList.remove('oculta'); zonaInferior();
   };

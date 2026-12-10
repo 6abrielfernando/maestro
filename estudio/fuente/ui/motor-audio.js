@@ -118,7 +118,7 @@ class Motor {
   constructor(ctx, P, bufs, proc, opt = {}) { this.ctx = ctx; this.P = P; this.bufs = bufs; this.proc = proc; this.offline = !!opt.offline; this.tiras = new Map(); this.fuentes = new Set(); this.sonando = false; this.b0 = 0; this.t0 = 0; this.construir(); }
   seg(b) { return b * 60 / this.P.bpm; }
   beat(s) { return s * this.P.bpm / 60; }
-  canales() { return [...this.P.pistas.filter((t) => t.tipo !== 'carpeta'), this.P.master]; }
+  canales() { return [...this.P.pistas.filter((t) => t.tipo !== 'carpeta'), ...(this.P.rack || []), this.P.master]; }
 
   construir() {
     const c = this.ctx;

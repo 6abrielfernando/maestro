@@ -53,7 +53,9 @@ struct Bicuad {
 // Curva de automatización: puntos (segundos, valor) unidos por rectas
 struct Curva { std::vector<std::pair<double, double>> p; bool hay() const { return ! p.empty(); }
   double en(double t) const { if (t <= p.front().first) return p.front().second; if (t >= p.back().first) return p.back().second; size_t i = 1; while (p[i].first < t) ++i; const auto& a = p[i - 1]; const auto& b = p[i]; return a.second + (b.second - a.second) * (t - a.first) / jmax(1e-9, b.first - a.first); } };
-struct NotaEv { double seg; bool on; int n, v; };
+struct NotaEv { double seg; bool on; int n, v; int canal = 1, fuente = -1; };
+// Una pista MIDI que alimenta a un instrumento: su canal y sus curvas de controladores
+struct FuenteMidi { int canal = 1; Curva cc11, cc64, cc1, cc74, pb; int u11 = -1, u64 = -1, u1 = -1, u74 = -1, uPb = -1; };
 struct Ranura { std::unique_ptr<AudioPluginInstance> plug; bool on = true; String idPlugin; };
 struct EnvioN { int a = -1; float gan = 0; bool pre = false; int num = 0; };
 struct PistaN {
@@ -62,7 +64,7 @@ struct PistaN {
   std::atomic<float> gan { 1 }, pan { 0 }, nivL { 0 }, nivR { 0 }; std::atomic<bool> mute { false }, solo { false }, audible { true };
   int destino = -1; AudioBuffer<float> buf; Bicuad eq[6]; float kAnt[4] = { -9, 0, 0, 0 }; bool mono = false;
   CriticalSection cerrojoMidi; MidiBuffer pendiente;
-  Curva aVol, aPan, aEnv[4], aCc11, aCc64, aCc1, aCc74, aPb; int uCc11 = -1, uCc64 = -1, uCc1 = -1, uCc74 = -1, uPb = -1;
+  Curva aVol, aPan, aEnv[4]; std::vector<FuenteMidi> fuentes; int rackDestino = -1, canalMidi = 1;
 };
 static float dbAGan(double db) { return db <= -60.0 ? 0.0f : (float) std::pow(10.0, db / 20.0); }
 
@@ -82,7 +84,7 @@ public:
     bool hay = false; for (auto& p : pistas) hay = hay || p->solo.load();
     std::vector<bool> viva(pistas.size(), ! hay);
     if (hay) {
-      for (size_t i = 0; i < pistas.size(); ++i) if (pistas[i]->solo.load()) { int k = (int) i, n = 0; while (k >= 0 && n++ < 32) { viva[(size_t) k] = true; for (auto& e : pistas[(size_t) k]->envios) if (e.a >= 0) viva[(size_t) e.a] = true; k = pistas[(size_t) k]->destino; } }
+      for (size_t i = 0; i < pistas.size(); ++i) if (pistas[i]->solo.load()) { int k = (int) i, n = 0; while (k >= 0 && n++ < 32) { viva[(size_t) k] = true; for (auto& e : pistas[(size_t) k]->envios) if (e.a >= 0) viva[(size_t) e.a] = true; k = pistas[(size_t) k]->rackDestino >= 0 ? pistas[(size_t) k]->rackDestino : pistas[(size_t) k]->destino; } }
       for (size_t i = 0; i < pistas.size(); ++i) { int k = pistas[i]->destino, n = 0; while (k >= 0 && n++ < 32) { if (pistas[(size_t) k]->solo.load()) { viva[i] = true; break; } k = pistas[(size_t) k]->destino; } }
     }
     for (size_t i = 0; i < pistas.size(); ++i) pistas[i]->audible = viva[i];
@@ -95,7 +97,7 @@ public:
     while (! cola.empty()) { int i = cola.back(); cola.pop_back(); orden.push_back(i); for (int d : sale[(size_t) i]) if (--entradas[(size_t) d] == 0) cola.push_back(d); }
     for (int i = 0; i < n; ++i) if (std::find(orden.begin(), orden.end(), i) == orden.end()) orden.push_back(i);   // ciclos: al final
   }
-  void irA(double seg) { posSeg = seg; for (auto& p : pistas) { p->uCc11 = p->uCc64 = p->uCc1 = p->uCc74 = p->uPb = -1; p->sigNota = 0; while (p->sigNota < p->notas.size() && p->notas[p->sigNota].seg < seg) ++p->sigNota; } callar = true; }
+  void irA(double seg) { posSeg = seg; for (auto& p : pistas) { for (auto& f : p->fuentes) f.u11 = f.u64 = f.u1 = f.u74 = f.uPb = -1; p->sigNota = 0; while (p->sigNota < p->notas.size() && p->notas[p->sigNota].seg < seg) ++p->sigNota; } callar = true; }
 
   void procesarPlugin(AudioPluginInstance& plug, AudioBuffer<float>& buf, int n, MidiBuffer& midi) {
     const int canales = jlimit(2, trabajo.getNumChannels(), jmax(plug.getTotalNumInputChannels(), plug.getTotalNumOutputChannels()));
@@ -124,10 +126,12 @@ public:
       if (p.inst) {
         MidiBuffer midi; if (silenciar) for (int ch = 1; ch <= 16; ++ch) { midi.addEvent(MidiMessage::allNotesOff(ch), 0); midi.addEvent(MidiMessage::allSoundOff(ch), 0); }
         { const ScopedTryLock tm(p.cerrojoMidi); if (tm.isLocked() && ! p.pendiente.isEmpty()) { midi.addEvents(p.pendiente, 0, -1, 0); p.pendiente.clear(); } }
-        if (toca) { auto cc = [&] (const Curva& c, int& ult, int num) { if (! c.hay()) return; const int v = jlimit(0, 127, roundToInt(c.en(t0))); if (v != ult) { ult = v; midi.addEvent(MidiMessage::controllerEvent(1, num, v), 0); } };
-          cc(p.aCc11, p.uCc11, 11); cc(p.aCc64, p.uCc64, 64); cc(p.aCc1, p.uCc1, 1); cc(p.aCc74, p.uCc74, 74);
-          if (p.aPb.hay()) { const int v = jlimit(0, 16383, roundToInt(8192 + p.aPb.en(t0) / 2.0 * 8191)); if (v != p.uPb) { p.uPb = v; midi.addEvent(MidiMessage::pitchWheel(1, v), 0); } } }
-        if (toca) while (p.sigNota < p.notas.size() && p.notas[p.sigNota].seg < t1) { auto& e = p.notas[p.sigNota++]; const int pos = jlimit(0, n - 1, (int) ((e.seg - t0) * sr)); midi.addEvent(e.on ? MidiMessage::noteOn(1, e.n, (uint8) jlimit(1, 127, e.v)) : MidiMessage::noteOff(1, e.n), pos); }
+        if (toca) for (auto& f : p.fuentes) { auto cc = [&] (const Curva& c, int& ult, int num) { if (! c.hay()) return; const int v = jlimit(0, 127, roundToInt(c.en(t0))); if (v != ult) { ult = v; midi.addEvent(MidiMessage::controllerEvent(f.canal, num, v), 0); } };
+          cc(f.cc11, f.u11, 11); cc(f.cc64, f.u64, 64); cc(f.cc1, f.u1, 1); cc(f.cc74, f.u74, 74);
+          if (f.pb.hay()) { const int v = jlimit(0, 16383, roundToInt(8192 + f.pb.en(t0) / 2.0 * 8191)); if (v != f.uPb) { f.uPb = v; midi.addEvent(MidiMessage::pitchWheel(f.canal, v), 0); } } }
+        if (toca) while (p.sigNota < p.notas.size() && p.notas[p.sigNota].seg < t1) { auto& e = p.notas[p.sigNota++];
+          if (e.on && e.fuente >= 0 && e.fuente < (int) pistas.size()) { auto& origen = *pistas[(size_t) e.fuente]; if (origen.mute.load() || ! origen.audible.load()) continue; }   // pista MIDI enmudecida
+          const int pos = jlimit(0, n - 1, (int) ((e.seg - t0) * sr)); midi.addEvent(e.on ? MidiMessage::noteOn(e.canal, e.n, (uint8) jlimit(1, 127, e.v)) : MidiMessage::noteOff(e.canal, e.n), pos); }
         procesarPlugin(*p.inst, b, n, midi);
       }
       for (auto& r : p.ins) if (r.plug && r.on) { MidiBuffer vacio; procesarPlugin(*r.plug, b, n, vacio); }
@@ -203,7 +207,7 @@ private:
     else if (cmd == "proyecto") cargarProyecto(v);
     else if (cmd == "play") { conectarMezclador(); mez.irA((double) v.getProperty("beat", 0.0) * 60.0 / mez.bpm); mez.sonando = true; latido.startTimerHz(30); }
     else if (cmd == "stop") { mez.sonando = false; mez.callar = true; cerrarGrabacion(); informarPos(); }
-    else if (cmd == "midi") { const int i = mez.indice(v["pista"].toString()); if (i >= 0) { conectarMezclador(); auto& p = *mez.pistas[(size_t) i]; const int n = jlimit(0, 127, (int) v.getProperty("n", 60)); const ScopedLock l(p.cerrojoMidi); p.pendiente.addEvent((bool) v.getProperty("on", true) ? MidiMessage::noteOn(1, n, (uint8) jlimit(1, 127, (int) v.getProperty("v", 100))) : MidiMessage::noteOff(1, n), 0); } }
+    else if (cmd == "midi") { int i = mez.indice(v["pista"].toString()); if (i >= 0) { conectarMezclador(); int canal = 1; if (mez.pistas[(size_t) i]->rackDestino >= 0) { canal = mez.pistas[(size_t) i]->canalMidi; i = mez.pistas[(size_t) i]->rackDestino; } auto& p = *mez.pistas[(size_t) i]; const int n = jlimit(0, 127, (int) v.getProperty("n", 60)); const ScopedLock l(p.cerrojoMidi); p.pendiente.addEvent((bool) v.getProperty("on", true) ? MidiMessage::noteOn(canal, n, (uint8) jlimit(1, 127, (int) v.getProperty("v", 100))) : MidiMessage::noteOff(canal, n), 0); } }
     else if (cmd == "grabar") prepararGrabacion(v["archivo"].toString(), v["canales"].toString());
     else if (cmd == "mezcla") mezclaEnCaliente(v);
     else if (cmd == "editor") abrirEditor(v["pista"].toString(), (int) v.getProperty("ranura", -1));
@@ -310,20 +314,27 @@ private:
           ClipAudio ca; ca.datos = cacheAudio[clave]; if (ca.datos->getNumChannels() > 1) todoMono = false; ca.ini = (double) c.getProperty("ini", 0.0) * seg; ca.off = (double) c.getProperty("off", 0.0); ca.fin = jmax(0.003, (double) c.getProperty("fin", 0.0)); ca.fout = jmax(0.003, (double) c.getProperty("fout", 0.0)); ca.dur = (double) c.getProperty("dur", 0.0); ca.gan = dbAGan((double) c.getProperty("gan", 0.0)); n->clips.push_back(std::move(ca));
         } else if (tipo == "inst") {
           const double ini = (double) c.getProperty("ini", 0.0), len = (double) c.getProperty("len", 4.0);
-          if (auto* notas = c["notas"].getArray()) for (auto& q : *notas) { const double a = (double) q["t"], d = jmin((double) q["d"], len - a); if (a < 0 || a >= len) continue; n->notas.push_back({ (ini + a) * seg, true, (int) q["n"], (int) q.getProperty("v", 100) }); n->notas.push_back({ (ini + a + d) * seg - 0.002, false, (int) q["n"], 0 }); }
+          if (auto* notas = c["notas"].getArray()) for (auto& q : *notas) { const double a = (double) q["t"], d = jmin((double) q["d"], len - a); if (a < 0 || a >= len) continue; n->notas.push_back({ (ini + a) * seg, true, (int) q["n"], (int) q.getProperty("v", 100), 1, -1 }); n->notas.push_back({ (ini + a + d) * seg - 0.002, false, (int) q["n"], 0, 1, -1 }); }
         }
       }
       std::sort(n->notas.begin(), n->notas.end(), [] (const NotaEv& a, const NotaEv& b) { return a.seg < b.seg || (a.seg == b.seg && ! a.on && b.on); });
       n->mono = todoMono && ! n->clips.empty(); ponerEq(*n, t["eq"], sr);
       if (t["auto"].isObject()) if (auto* au = t["auto"].getDynamicObject()) for (auto& par : au->getProperties()) {
         if (! (bool) par.value.getProperty("leer", false)) continue; auto* pts = par.value["puntos"].getArray(); if (! pts || pts->isEmpty()) continue;
-        const String k = par.name.toString(); Curva* c = k == "vol" ? &n->aVol : k == "pan" ? &n->aPan : k == "cc11" ? &n->aCc11 : k == "cc64" ? &n->aCc64 : k == "cc1" ? &n->aCc1 : k == "cc74" ? &n->aCc74 : k == "pb" ? &n->aPb : k.startsWith("env") ? &n->aEnv[jlimit(0, 3, k.substring(3).getIntValue())] : nullptr; if (! c) continue;
+        if (n->fuentes.empty()) n->fuentes.push_back({});
+        const String k = par.name.toString(); auto& fm = n->fuentes[0]; Curva* c = k == "vol" ? &n->aVol : k == "pan" ? &n->aPan : k == "cc11" ? &fm.cc11 : k == "cc64" ? &fm.cc64 : k == "cc1" ? &fm.cc1 : k == "cc74" ? &fm.cc74 : k == "pb" ? &fm.pb : k.startsWith("env") ? &n->aEnv[jlimit(0, 3, k.substring(3).getIntValue())] : nullptr; if (! c) continue;
         const bool enDb = k == "vol" || k.startsWith("env"); for (auto& q : *pts) c->p.push_back({ (double) q["t"] * seg, enDb ? (double) dbAGan((double) q["v"]) : (double) q["v"] }); std::sort(c->p.begin(), c->p.end()); }
-      if (tipo == "inst" && t["vsti"].isObject()) { n->idInst = t["vsti"]["id"].toString(); n->inst = crearPlugin(n->id + "|-1", n->idInst, t["vsti"]["estado"].toString(), sr, bloque, fallos); }
+      n->canalMidi = jlimit(1, 16, (int) t.getProperty("canal", 1));
+      if ((tipo == "inst" || tipo == "rack") && t["vsti"].isObject()) { n->idInst = t["vsti"]["id"].toString(); n->inst = crearPlugin(n->id + "|-1", n->idInst, t["vsti"]["estado"].toString(), sr, bloque, fallos); }
       if (auto* ins = t["inserts"].getArray()) for (auto& i : *ins) { Ranura r; const int numR = (int) n->ins.size(); if (i.isObject() && i["tipo"].toString() == "vst") { r.idPlugin = i["id"].toString(); r.on = (bool) i.getProperty("on", true); r.plug = crearPlugin(n->id + "|" + String(numR), r.idPlugin, i["estado"].toString(), sr, bloque, fallos); } n->ins.push_back(std::move(r)); }
       nuevas.push_back(std::move(n));
     }
     auto indice = [&] (const String& id) { for (int i = 0; i < (int) nuevas.size(); ++i) if (nuevas[(size_t) i]->id == id) return i; return -1; };
+    // Pistas MIDI enviadas a un instrumento del rack: sus notas y controladores pasan a ese instrumento, por su canal
+    if (auto* lista = p["pistas"].getArray()) for (auto& t : *lista) { const int i = indice(t["id"].toString()), r = t["rack"].toString().isNotEmpty() ? indice(t["rack"].toString()) : -1; if (i < 0) continue; auto& o = *nuevas[(size_t) i];
+      if (r >= 0 && r != i && nuevas[(size_t) r]->tipo == "rack") { auto& d = *nuevas[(size_t) r]; o.rackDestino = r; for (auto e : o.notas) { e.canal = o.canalMidi; e.fuente = i; d.notas.push_back(e); } o.notas.clear(); FuenteMidi f = o.fuentes.empty() ? FuenteMidi() : o.fuentes[0]; f.canal = o.canalMidi; d.fuentes.push_back(std::move(f)); o.fuentes.clear(); }
+      else if (o.tipo != "rack") for (auto& e : o.notas) e.fuente = i; }
+    for (auto& q : nuevas) std::sort(q->notas.begin(), q->notas.end(), [] (const NotaEv& a, const NotaEv& b) { return a.seg < b.seg || (a.seg == b.seg && ! a.on && b.on); });
     if (auto* lista = p["pistas"].getArray()) for (auto& t : *lista) { const int i = indice(t["id"].toString()); if (i < 0) continue; nuevas[(size_t) i]->destino = indice(t["out"].toString());
       if (auto* envs = t["envios"].getArray()) { int num = -1; for (auto& e : *envs) { ++num; if (e.isObject() && (bool) e.getProperty("on", true)) { const int a = indice(e["a"].toString()); if (a >= 0 && a != i) nuevas[(size_t) i]->envios.push_back({ a, dbAGan((double) e.getProperty("nivel", -6.0)), (bool) e.getProperty("pre", false), jlimit(0, 3, num) }); } } } }
     { const ScopedLock l(mez.cerrojo); mez.sonando = false; mez.pistas = std::move(nuevas); mez.bpm = bpm; mez.metronomo = (bool) p.getProperty("metronomo", false); if (auto* cp = p["compas"].getArray()) mez.compas = jmax(1, (int) (*cp)[0]); mez.ganMaster = dbAGan((double) p["master"].getProperty("vol", 0.0)); mez.preparar(sr, bloque); mez.ordenar(); mez.recalcularAudible(); mez.irA(0); }
