@@ -1,28 +1,28 @@
 {
- "version": "0.1.1",
- "notas": "Ahora se llama Studio y estrena icono.",
+ "version": "0.1.2",
+ "notas": "MixConsole y editor en ventanas aparte, para llevarlas a otra pantalla.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "23cebf1cde6951af0e8f78baf050e883c2322fe8d14aa7f739ae4edf430dcb3a",
-  "main.js": "64f38d7329426ab103d607529bfe993051926153847e9ba7111cf4e99e5b3f63",
+  "main.js": "6037db28a51d3d1ac25af483e2e49279364601a341d595f60519df5759c57f5d",
   "preload.js": "81565ed90650424635db8a9b3bd4960dbe8997652b07983296f0832dfacb95d9",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "09136dbbdfb0ce70977f5f6595fe1acc8d49ea90b8d4a515aa5688796b4f5ddb",
+  "package.json": "5f3f2c63506026c91746200ec41faaa13318622b33f891875551e4bad96bd1c6",
   "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
-  "ui/app.js": "4f0cbdd85a3c7ebdcaed1c315cfc1f32b46998599e9a67a9947e5711c55f4398",
-  "ui/arreglo.js": "eef4be969ae8bd148938f7ba207589bfb6ada735d61b3c8e75dcfa64d75081e1",
+  "ui/app.js": "eebc3368b886359a324805671a432c60213e8a5a409c14a3ddf923c6a1c0f729",
+  "ui/arreglo.js": "04c230de55b2adbce09b34bb71ffbecf294d4cd86aa926bb9712add491524843",
   "ui/editor-audio.js": "866c4fbac54e57e4a756f9640b78c8556e8b1e40d65c94600bc379b219558e95",
-  "ui/estilo.css": "c46e0c8ef71d8dba9ab38cebae264519a9e4f4ee32218bdf69bc30ecdd44ed42",
+  "ui/estilo.css": "9785c2fc0ce7a6f03d867187c3466fe18e2a5848cd290ae52e6a4c46cda36354",
   "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
   "ui/icono.png": "d60a561227377304824d0cd1afc9a2ea6f13e6a9393819dc15fa85638e132683",
-  "ui/index.html": "e81e661dd13a879694f39ad3883335823db8c348fb9342707a7c78eba6897968",
+  "ui/index.html": "6ef36030364f5b8040ab0e8671344017c12143e0c4dff1f642533205802ae2d3",
   "ui/inicio.js": "ba5253e862897b9928fb085228a06331382f4b9070f5d5b30da97cc31ea62f39",
-  "ui/mezcla.js": "0bf44641b7aff66cde4070f091bd813ada765e3b40d574ebab65bc45e3baa979",
+  "ui/mezcla.js": "b577535a8123ea2f743c746a1914f2dfa8032979cfe7004d8c56ff6d2ce9fec5",
   "ui/motor-audio.js": "39d674b6d443eaed4f8d73afb5a2c66532cf9f990f3e8edfadf9314479e87c6e",
   "ui/proceso.js": "a1b249513b307b88ac8e13150dd430b4b1c8570c444143c069050bbe3a58e6b7",
   "ui/teclas.js": "c703ae5b767ecd20ccb51a55dbc8257081cf54a3f268d123f27a443dffafafc9",
-  "ui/util.js": "b1671b3b026a63b600e4df2b76ac498ddfef0e16fa53d4250b63f55a2d5c75e0"
+  "ui/util.js": "973a6efcc6aa5b213d250ae1a86012a8584c0034b9f65312102e524b2f245f90"
  }
 }

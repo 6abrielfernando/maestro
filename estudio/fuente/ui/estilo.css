@@ -160,3 +160,4 @@ input.pos{width:74px;text-align:center;font-variant-numeric:tabular-nums}
 .tira .faderM{min-height:96px}
 #inferior{height:372px}
 #barra .marca{display:flex;align-items:center;gap:6px}#barra .marca svg{fill:var(--acento)}
+#pestanas button.fuera{opacity:.55}#pestanas button.fuera::after{content:' ⧉'}

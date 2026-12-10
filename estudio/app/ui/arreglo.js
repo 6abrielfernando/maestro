@@ -72,14 +72,14 @@ function renombrar(span, t) {
 function elegirColor(t) { const m = COLORES.map((c) => [el('span', { class: 'muestra', style: `background:${c}` }), () => { antes(); t.color = c; todo(); }]); menuFlotante(document.querySelector(`.cab[data-id="${t.id}"]`), m); }
 
 // ---------- menú flotante ----------
-function cerrarFlotantes() { document.querySelectorAll('.menu').forEach((m) => m.remove()); }
+function cerrarFlotantes() { $$('.menu').forEach((m) => m.remove()); }
 function menuFlotante(ancla, items) {
   cerrarFlotantes();
   const m = el('div', { class: 'menu' }); for (const [txt, fn, on] of items) m.append(txt === '-' ? el('hr') : el('button', { class: on ? 'on' : '', onclick: () => { cerrarFlotantes(); fn(); } }, txt));
-  document.body.append(m);
+  const d = ancla.ownerDocument || ancla.view?.document || document, w = d.defaultView || window; d.body.append(m);
   const r = ancla.getBoundingClientRect ? ancla.getBoundingClientRect() : { left: ancla.clientX, bottom: ancla.clientY, top: ancla.clientY };
-  m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 6) + 'px'; m.style.top = (r.bottom + m.offsetHeight > innerHeight ? Math.max(4, r.top - m.offsetHeight) : r.bottom + 2) + 'px';
-  setTimeout(() => document.addEventListener('pointerdown', function f(e) { if (!m.contains(e.target)) { cerrarFlotantes(); document.removeEventListener('pointerdown', f); } }), 0);
+  m.style.left = Math.min(r.left, w.innerWidth - m.offsetWidth - 6) + 'px'; m.style.top = (r.bottom + m.offsetHeight > w.innerHeight ? Math.max(4, r.top - m.offsetHeight) : r.bottom + 2) + 'px';
+  setTimeout(() => d.addEventListener('pointerdown', function f(e) { if (!m.contains(e.target)) { cerrarFlotantes(); d.removeEventListener('pointerdown', f); } }), 0);
 }
 
 // ---------- dibujo ----------

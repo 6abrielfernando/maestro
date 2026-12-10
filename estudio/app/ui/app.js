@@ -73,7 +73,7 @@ function dialogo(tit, campos, botonOk = 'Aceptar') {
     f.append(el('div', { class: 'bots' }, el('button', { type: 'button', text: 'Cancelar', onclick: () => cerrar(null) }), el('button', { class: 'prim', text: botonOk })));
     f.onsubmit = (e) => { e.preventDefault(); const v = {}; for (const c of campos) if (entradas[c.id]) v[c.id] = c.tipo === 'num' ? parseFloat(entradas[c.id].value) : entradas[c.id].value; cerrar(v); };
     fondo.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') cerrar(null); };
-    document.body.append(fondo); (Object.values(entradas)[0] || f).focus(); Object.values(entradas)[0]?.select?.();
+    docActivo().body.append(fondo); (Object.values(entradas)[0] || f).focus(); Object.values(entradas)[0]?.select?.();
   });
 }
 
@@ -440,8 +440,8 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; pintarTransporte(); }, locSel: locALaSeleccion,
-    mezclador: () => zonaInferior('mezcla', true), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
-    cerrando: async () => { if (await confirmarCambios()) window.est.cerrarYa(); },
+    mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    cerrando: async () => { if (await confirmarCambios()) { A.cerrando = true; window.est.cerrarYa(); } },
   }[id];
   if (c) c();
 }
@@ -452,9 +452,9 @@ function alternarEdGrupo() {
 function mostrarAtajos() {
   const l = [['Espacio', 'Iniciar / detener'], ['* (teclado numérico) o R', 'Grabar'], ['. (numérico) o Inicio', 'Ir al inicio'], ['/ (numérico)', 'Ciclo'], ['C', 'Metrónomo'], ['1 · 3 · 5 · 8 · 7', 'Herramientas: seleccionar, dividir, borrar, dibujar, enmudecer'], ['J', 'Ajustar a la rejilla'], ['G / H', 'Reducir / ampliar zoom'], ['Alt+X', 'Dividir en el cursor'], ['Ctrl+D', 'Duplicar'], ['Shift+M', 'Enmudecer eventos'], ['M / S', 'Enmudecer / solo de la pista'], ['K', 'Edición en grupo'], ['P', 'Localizadores a la selección'], ['Ctrl+clic / Alt+clic en la regla', 'Localizador izquierdo / derecho'], ['F3', 'MixConsole'], ['Q', 'Cuantizar (editor de teclas)'], ['Doble clic en un evento', 'Abrir su editor'], ['Alt+arrastrar', 'Copiar eventos'], ['Ctrl+rueda', 'Zoom']];
   const f = el('div', { class: 'dlg' }, el('h3', { text: 'Atajos de teclado' }), el('div', { class: 'atajos' }, l.map(([k, d]) => [el('b', { text: MAC ? k.replace(/Ctrl/g, '⌘') : k }), el('span', { text: d })])), el('div', { class: 'bots' }, el('button', { class: 'prim', text: 'Cerrar', onclick: () => v.remove() })));
-  const v = el('div', { class: 'velo', onclick: (e) => { if (e.target === v) v.remove(); } }, f); document.body.append(v);
+  const v = el('div', { class: 'velo', onclick: (e) => { if (e.target === v) v.remove(); } }, f); docActivo().body.append(v);
 }
-document.addEventListener('keydown', (e) => {
+const teclaGlobal = (e) => {
   if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.type === 'range')) { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; }
   const ctrl = MAC ? e.metaKey : e.ctrlKey, k = e.key.toLowerCase(), cmd = (id) => { e.preventDefault(); comando(id); };
   if (A.focoEditor && A.editor?.tecla && !ctrl && A.editor.tecla(e)) { e.preventDefault(); return; }
@@ -465,7 +465,7 @@ document.addEventListener('keydown', (e) => {
   if (ctrl || e.metaKey) return;
   if (e.altKey && k === 'x') return cmd('dividir');
   if (e.code === 'Space') return cmd('play'); if (e.code === 'NumpadMultiply' || k === 'r') return cmd('grabar'); if (e.code === 'NumpadDecimal' || e.key === 'Home') return cmd('inicio'); if (e.code === 'NumpadDivide') return cmd('ciclo');
-  if (e.key === 'Delete' || e.key === 'Backspace') return cmd('suprimir'); if (e.key === 'F3') return cmd('mezclador');
+  if (e.key === 'Delete' || e.key === 'Backspace') return cmd('suprimir'); if (e.key === 'F3') return cmd(e.altKey ? 'mezclaVentana' : 'mezclador');
   if (e.shiftKey && k === 'm') return cmd('silenciarEv');
   if (k === 'c') return cmd('metronomo'); if (k === 'p') return cmd('locSel'); if (k === 'q') return cmd('cuantizar'); if (k === 'k') return cmd('edGrupo');
   if (k === 'j') { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); return; }
@@ -475,4 +475,5 @@ document.addEventListener('keydown', (e) => {
   if (t && k === 'm') { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); } if (t && k === 's') { antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const i = A.P.pistas.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1); if (A.P.pistas[i]) { A.selPista = A.P.pistas[i].id; todo(); } e.preventDefault(); }
   if (e.key === 'Escape') cerrarFlotantes();
-});
+};
+document.addEventListener('keydown', teclaGlobal);

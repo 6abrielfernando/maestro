@@ -59,7 +59,7 @@ function menu() {
     { label: 'Transporte', submenu: [
       c('play', 'Iniciar / Detener', 'Space'), c('grabar', 'Grabar', 'num*'), c('inicio', 'Ir al inicio', 'num.'),
       { type: 'separator' }, c('ciclo', 'Ciclo', 'num/'), c('metronomo', 'Metrónomo', 'C'), c('locSel', 'Localizadores a la selección', 'P')] },
-    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), no('VST Plug-in Manager (próximamente)')] },
+    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('mezclaVentana', 'MixConsole en ventana aparte', 'Alt+F3'), c('editorVentana', 'Editor en ventana aparte'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), no('VST Plug-in Manager (próximamente)')] },
     { label: 'Ventana', submenu: [{ role: 'minimize', label: 'Minimizar' }, { role: 'togglefullscreen', label: 'Pantalla completa' }, { role: 'zoomIn', label: 'Ampliar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { role: 'resetZoom', label: 'Tamaño normal' }] },
     { label: 'Ayuda', submenu: [c('buscarAct', 'Buscar actualizaciones'), c('atajos', 'Atajos de teclado'), { label: 'Herramientas de desarrollo', click: () => ventana?.webContents.toggleDevTools() }, { label: `Estudio ${VERSION}`, enabled: false }] },
   ];
@@ -68,8 +68,13 @@ function menu() {
 
 function crear() {
   ventana = new BrowserWindow({ width: 1500, height: 920, minWidth: 1000, minHeight: 640, backgroundColor: '#0f0f13', title: 'Studio', icon: path.join(__dirname, 'ui', 'icono.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false } });
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   ventana.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  // Ventanas aparte (MixConsole y editor): las abre la interfaz con window.open y comparten su estado
+  ventana.webContents.setWindowOpenHandler(({ url, frameName }) => ((url === 'about:blank' || url === '') && /^studio-(mezcla|editor)$/.test(frameName)
+    ? { action: 'allow', overrideBrowserWindowOptions: { minWidth: 480, minHeight: 220, backgroundColor: '#0f0f13', icon: path.join(__dirname, 'ui', 'icono.png'), autoHideMenuBar: true } } : { action: 'deny' }));
+  ventana.webContents.on('did-create-window', (w) => { if (process.platform !== 'darwin') w.removeMenu(); });
+  ventana.on('closed', () => { for (const w of BrowserWindow.getAllWindows()) if (w !== ventana) w.destroy(); });
   let puedeCerrar = false;
   ventana.on('close', (e) => { if (puedeCerrar) return; e.preventDefault(); enviar('menu', 'cerrando'); });
   ipcMain.removeAllListeners('cerrarYa'); ipcMain.on('cerrarYa', () => { puedeCerrar = true; ventana?.close(); });

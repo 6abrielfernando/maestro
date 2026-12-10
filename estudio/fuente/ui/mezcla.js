@@ -15,7 +15,7 @@ function cambiarVol(t, db) { t.vol = db; A.motor.ponerVol(t); tocar(t, 'vol', db
 function cambiarPan(t, v) { t.pan = Math.abs(v) < 0.03 ? 0 : v; A.motor.ponerPan(t); tocar(t, 'pan', t.pan); refrescarValores(t); }
 function cambiarEnvio(t, i, db) { t.envios[i].nivel = db; A.motor.ponerEnvio(t, i); tocar(t, 'env' + i, db); }
 const fmtPan = (p) => (p === 0 ? 'C' : (p < 0 ? 'L' : 'R') + Math.round(Math.abs(p) * 100));
-function refrescarValores(t) { document.querySelectorAll(`[data-vol="${t.id}"]`).forEach((e) => { e.textContent = fmtDb(t.vol); }); document.querySelectorAll(`[data-pan="${t.id}"]`).forEach((e) => { e.textContent = fmtPan(t.pan); }); }
+function refrescarValores(t) { $$(`[data-vol="${t.id}"]`).forEach((e) => { e.textContent = fmtDb(t.vol); }); $$(`[data-pan="${t.id}"]`).forEach((e) => { e.textContent = fmtPan(t.pan); }); }
 
 /** Ranuras de inserción de un canal (se usan en el inspector, el mezclador y la configuración de canal). */
 function ranurasInsert(t, compacto) {
@@ -88,9 +88,9 @@ function dibujarMedidor(cv, l, r, horizontal) {
 function pintarMedidores() {
   if (!A.motor) return;
   for (const [id, u] of tirasUI) {
-    const [l, r] = A.motor.nivel(id); u.l = Math.max(l, (u.l || 0) * 0.86); u.r = Math.max(r, (u.r || 0) * 0.86); if ($('inferior').classList.contains('oculta') || A.zonaInf !== 'mezcla') continue;
+    const [l, r] = A.motor.nivel(id); u.l = Math.max(l, (u.l || 0) * 0.86); u.r = Math.max(r, (u.r || 0) * 0.86); if (!A.aparte.mezcla && ($('inferior').classList.contains('oculta') || A.zonaInf !== 'mezcla')) continue;
     dibujarMedidor(u.med, u.l, u.r);
-    if (A.motor.sonando && document.activeElement !== u.fader) { const a = u.t.auto.vol; if (a?.leer && a.puntos.length && !tocando.has(id + '|vol')) u.fader.value = dbAFader(valorActual(u.t, 'vol')); }
+    if (A.motor.sonando && u.fader.ownerDocument.activeElement !== u.fader) { const a = u.t.auto.vol; if (a?.leer && a.puntos.length && !tocando.has(id + '|vol')) u.fader.value = dbAFader(valorActual(u.t, 'vol')); }
   }
   const m = A.motor.nivel('master'); pintarMedidores.l = Math.max(m[0], (pintarMedidores.l || 0) * 0.86); pintarMedidores.r = Math.max(m[1], (pintarMedidores.r || 0) * 0.86); dibujarMedidor($('medMaster'), pintarMedidores.l, pintarMedidores.r, true);
 }
@@ -102,8 +102,8 @@ function cerrarPanel(k) { paneles[k]?.cerrar(); }
 function panel(k, tit, cuerpo, alCerrar) {
   cerrarPanel(k);
   const p = el('div', { class: 'panel p-' + k }, el('header', {}, el('b', { text: tit }), el('button', { text: '✕', onclick: () => paneles[k].cerrar() })), cuerpo);
-  document.body.append(p); const prev = panel.pos?.[k]; p.style.left = (prev?.x ?? Math.max(20, (innerWidth - p.offsetWidth) / 2)) + 'px'; p.style.top = (prev?.y ?? Math.max(50, (innerHeight - p.offsetHeight) / 3)) + 'px';
-  const cab = p.querySelector('header'); cab.onpointerdown = (e) => { if (e.target.tagName === 'BUTTON') return; const ox = e.clientX - p.offsetLeft, oy = e.clientY - p.offsetTop; cab.setPointerCapture(e.pointerId); cab.onpointermove = (m) => { p.style.left = clamp(m.clientX - ox, 0, innerWidth - 80) + 'px'; p.style.top = clamp(m.clientY - oy, 0, innerHeight - 40) + 'px'; }; cab.onpointerup = () => { cab.onpointermove = null; (panel.pos ||= {})[k] = { x: p.offsetLeft, y: p.offsetTop }; }; };
+  const vw = docActivo().defaultView || window; vw.document.body.append(p); const prev = panel.pos?.[k]; p.style.left = (prev?.x ?? Math.max(20, (vw.innerWidth - p.offsetWidth) / 2)) + 'px'; p.style.top = (prev?.y ?? Math.max(50, (vw.innerHeight - p.offsetHeight) / 3)) + 'px';
+  const cab = p.querySelector('header'); cab.onpointerdown = (e) => { if (e.target.tagName === 'BUTTON') return; const ox = e.clientX - p.offsetLeft, oy = e.clientY - p.offsetTop; cab.setPointerCapture(e.pointerId); cab.onpointermove = (m) => { p.style.left = clamp(m.clientX - ox, 0, vw.innerWidth - 80) + 'px'; p.style.top = clamp(m.clientY - oy, 0, vw.innerHeight - 40) + 'px'; }; cab.onpointerup = () => { cab.onpointermove = null; (panel.pos ||= {})[k] = { x: p.offsetLeft, y: p.offsetTop }; }; };
   paneles[k] = { el: p, cerrar: () => { p.remove(); delete paneles[k]; alCerrar?.(); } }; return p;
 }
 
@@ -187,15 +187,46 @@ $('locL').onchange = (e) => { const v = leerPos(e.target.value); if (v != null) 
 $('locR').onchange = (e) => { const v = leerPos(e.target.value); if (v != null) A.loc.r = v; e.target.blur(); pintarTransporte(); pintar(); };
 
 // ---------- zona inferior ----------
+const ZONAS = { mezcla: ['zMezcla', 'MixConsole'], editor: ['zEditor', 'Editor'] };
+A.aparte = {};
+// cual: 'mezcla' | 'editor' | null (mostrar u ocultar) | undefined (solo refrescar)
 function zonaInferior(cual, abrir) {
-  const z = $('inferior'), oculta = z.classList.contains('oculta');
-  if (cual == null) z.classList.toggle('oculta'); else if (abrir && !oculta && A.zonaInf === cual && cual === 'mezcla') z.classList.add('oculta'); else { z.classList.remove('oculta'); A.zonaInf = cual; }
+  if (cual && A.aparte[cual]) { A.aparte[cual].focus(); cual = undefined; }
+  else if (cual && A.aj?.aparte?.[cual]) return separar(cual);
+  const z = $('inferior'), oculta = z.classList.contains('oculta'), libres = Object.keys(ZONAS).filter((k) => !A.aparte[k]);
+  if (cual === null) z.classList.toggle('oculta'); else if (cual && abrir && !oculta && A.zonaInf === cual && cual === 'mezcla') z.classList.add('oculta'); else if (cual) { z.classList.remove('oculta'); A.zonaInf = cual; }
+  if (!libres.includes(A.zonaInf) && libres.length) A.zonaInf = libres[0];
+  if (!libres.length) z.classList.add('oculta');
   $('tirador').hidden = z.classList.contains('oculta');
-  document.querySelectorAll('#pestanas [data-z]').forEach((b) => b.classList.toggle('on', b.dataset.z === A.zonaInf)); $('zMezcla').hidden = A.zonaInf !== 'mezcla'; $('zEditor').hidden = A.zonaInf !== 'editor';
+  document.querySelectorAll('#pestanas [data-z]').forEach((b) => { b.classList.toggle('on', b.dataset.z === A.zonaInf && !A.aparte[b.dataset.z]); b.classList.toggle('fuera', !!A.aparte[b.dataset.z]); });
+  for (const k in ZONAS) $(ZONAS[k][0]).hidden = A.aparte[k] ? false : A.zonaInf !== k;
+  if (A.aparte.editor) A.aparte.editor.document.title = ($('tituloEditor').textContent || 'Editor') + ' — Studio';
   pintar(); requestAnimationFrame(() => A.editor?.dibujar());
 }
+// Saca el MixConsole o el editor a una ventana propia, que se puede llevar a otra pantalla. Al cerrarla, vuelve a la zona inferior.
+function separar(z) {
+  if (A.aparte[z]) return A.aparte[z].focus();
+  const [id, tit] = ZONAS[z], nodo = $(id), w = window.open('', 'studio-' + z, z === 'mezcla' ? 'width=1200,height=520' : 'width=1300,height=620');
+  if (!w) return aviso('No se pudo abrir la ventana.');
+  const d = w.document; d.title = tit + ' — Studio'; d.documentElement.lang = 'es';
+  d.head.append(Object.assign(d.createElement('link'), { rel: 'stylesheet', href: new URL('estilo.css', location.href).href }));
+  nodo.hidden = false; d.body.append(nodo); DOCS.push(d); A.aparte[z] = w;
+  d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume());
+  w.addEventListener('resize', () => { pintar(); A.editor?.dibujar(); });
+  let reloj = 0;
+  const volver = () => {
+    if (A.aparte[z] !== w) return; clearInterval(reloj); delete A.aparte[z];
+    for (const k in paneles) if (paneles[k].el.ownerDocument === d) paneles[k].cerrar();
+    d.querySelectorAll('.menu,.velo').forEach((m) => m.remove()); DOCS.splice(DOCS.indexOf(d), 1);
+    $('inferior').append(nodo); if (!A.cerrando) recordarAparte(z, false); A.zonaInf = z; $('inferior').classList.remove('oculta'); zonaInferior();
+  };
+  reloj = setInterval(() => { if (w.closed) volver(); }, 250);
+  recordarAparte(z, true); zonaInferior(); if (z === 'editor') A.focoEditor = true;
+}
+function recordarAparte(z, si) { const a = { ...(A.aj?.aparte || {}), [z]: si }; A.aj = { ...A.aj, aparte: a }; window.est.ajustes({ aparte: a }); }
 document.querySelectorAll('#pestanas [data-z]').forEach((b) => { b.onclick = () => zonaInferior(b.dataset.z); });
 $('bCerrarInf').onclick = () => zonaInferior(null);
+$('bSeparar').onclick = () => separar(A.zonaInf);
 $('tirador').onpointerdown = (e) => { const z = $('inferior'), y0 = e.clientY, h0 = z.offsetHeight; $('tirador').setPointerCapture(e.pointerId); $('tirador').onpointermove = (m) => { z.style.height = clamp(h0 + (y0 - m.clientY), 140, innerHeight - 220) + 'px'; pintar(); A.editor?.dibujar(); }; $('tirador').onpointerup = () => { $('tirador').onpointermove = null; }; };
 
 // ---------- editores ----------

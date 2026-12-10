@@ -1,5 +1,9 @@
 // Utilidades comunes de Estudio
-const $ = (id) => document.getElementById(id);
+// Documentos de la app: la ventana principal y las ventanas aparte (MixConsole, editor)
+const DOCS = [document];
+const $ = (id) => { for (const d of DOCS) { const e = d.getElementById(id); if (e) return e; } return null; };
+const $$ = (sel) => DOCS.flatMap((d) => [...d.querySelectorAll(sel)]);
+const docActivo = () => DOCS.find((d) => d.hasFocus()) || document;
 const el = (tag, attrs = {}, ...hijos) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
