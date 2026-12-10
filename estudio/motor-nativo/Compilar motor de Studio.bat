@@ -17,21 +17,25 @@ echo.
 rem ---------- 1. compilador de C++ ----------
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 set "VSDIR="
-if exist "%VSWHERE%" for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+if exist "%TEMP%\studio-vs.txt" del "%TEMP%\studio-vs.txt"
+if exist "%VSWHERE%" "%VSWHERE%" -latest -version "[16.0,)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%TEMP%\studio-vs.txt" 2>nul
+if exist "%TEMP%\studio-vs.txt" set /p VSDIR=<"%TEMP%\studio-vs.txt"
 if defined VSDIR goto tengo_vs
 echo [1/4] Instalando las herramientas de C++ de Microsoft...
 echo PASO=instalar-cpp >> "%LOG%"
 winget install -e --id Microsoft.VisualStudio.2022.BuildTools --accept-source-agreements --accept-package-agreements --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended" >> "%LOG%" 2>&1
-if exist "%VSWHERE%" for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
+if exist "%TEMP%\studio-vs.txt" del "%TEMP%\studio-vs.txt"
+if exist "%VSWHERE%" "%VSWHERE%" -latest -version "[16.0,)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%TEMP%\studio-vs.txt" 2>nul
+if exist "%TEMP%\studio-vs.txt" set /p VSDIR=<"%TEMP%\studio-vs.txt"
 if not defined VSDIR set "FALLO=No se pudieron instalar las herramientas de C++" & goto fallo
 :tengo_vs
 echo [1/4] Herramientas de C++: listas
 echo VSDIR=%VSDIR% >> "%LOG%"
+rem Solo sirve Visual Studio 2019 o posterior: el de 2017 es demasiado antiguo para la biblioteca de audio
 
 rem ---------- 2. cmake ----------
 set "CMAKE="
-for /f "delims=" %%i in ('where cmake 2^>nul') do if not defined CMAKE set "CMAKE=%%i"
-if not defined CMAKE if exist "%ProgramFiles%\CMake\bin\cmake.exe" set "CMAKE=%ProgramFiles%\CMake\bin\cmake.exe"
+if exist "%ProgramFiles%\CMake\bin\cmake.exe" set "CMAKE=%ProgramFiles%\CMake\bin\cmake.exe"
 if not defined CMAKE if exist "%VSDIR%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" set "CMAKE=%VSDIR%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 if defined CMAKE goto tengo_cmake
 echo [2/4] Instalando CMake...
