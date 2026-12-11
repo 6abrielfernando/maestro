@@ -1,9 +1,10 @@
 // Motor nativo: la mezcla corre en el programa studio-motor (carga plugins VST3 / AU y saca el audio por la tarjeta).
 // Tiene la misma interfaz que Motor (motor-audio.js), así el resto de Studio no cambia.
 // Hace: audio, notas, ruteo, envíos, EQ de canal, automatización (también controladores MIDI), metrónomo, warp y afinación, y exportar.
-// También graba la entrada de la tarjeta y recibe notas en directo. Todavía no hace: efectos e instrumentos internos ni monitorizar la entrada.
+// También graba la entrada de la tarjeta, recibe notas en directo y trae los efectos e instrumentos propios de Studio. Todavía no hace: monitorizar la entrada.
+// Es el motor por defecto. Si no está instalado, Studio usa el motor interno (Web Audio).
 class MotorNativo {
-  constructor(P) { this.P = P; this.nativo = true; this.tiras = new Map(); this.sonando = false; this.b0 = 0; this.t0 = 0; this.niveles = {}; this.ultimo = { beat: 0, t: performance.now() }; this.enviar(); }
+  constructor(P) { this.P = P; this.nativo = true; this.tiras = new Map(); this.sonando = false; this.b0 = 0; this.t0 = 0; this.niveles = {}; this.fxDatos = {}; this.ultimo = { beat: 0, t: performance.now() }; this.enviar(); }
   orden(o) { return window.est.motorOrden(o); }
   construir() { this.enviar(); }
   enviar() { clearTimeout(this.tEnv); this.tEnv = setTimeout(() => this.enviarYa(), 80); }
@@ -19,7 +20,7 @@ class MotorNativo {
       if (t.tipo === 'audio') for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
       else if (t.tipo === 'inst') clips = t.clips.map((c) => ({ ini: c.ini, len: c.len, notas: c.notas, mute: c.mute }));
       const enRack = t.tipo === 'inst' && t.rack && (this.P.rack || []).some((r) => r.id === t.rack);
-      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, inserts: t.inserts, vsti: enRack ? undefined : t.vsti, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
+      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, inserts: t.inserts, vsti: enRack ? undefined : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
     }
     // Instrumentos del rack (F11): cada uno es un canal de mezcla que recibe las notas de las pistas asignadas
     for (const r of this.P.rack || []) pistas.push({ id: r.id, tipo: 'rack', vol: r.vol, pan: r.pan, mute: r.mute, solo: r.solo, out: r.out, envios: r.envios, inserts: r.inserts, vsti: r.on === false ? undefined : r.vsti, eq: r.eq, auto: r.auto, clips: [] });
@@ -28,12 +29,14 @@ class MotorNativo {
   posBeat() { return this.sonando ? this.ultimo.beat + (performance.now() - this.ultimo.t) / 1000 * this.P.bpm / 60 : this.b0; }
   play(b) { this.b0 = Math.max(0, b); this.sonando = true; this.ultimo = { beat: this.b0, t: performance.now() }; const turno = (this.turno = (this.turno || 0) + 1); this.enviarYa().then(() => { if (this.sonando && turno === this.turno) this.orden({ cmd: 'play', beat: this.b0 }); }); }
   stop() { if (!this.sonando) return; this.b0 = this.posBeat(); this.sonando = false; this.orden({ cmd: 'stop' }); }
-  alPos(e) { this.niveles = e.niveles || {}; if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
+  alPos(e) { this.niveles = e.niveles || {}; this.fxDatos = e.fx || {}; if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
   nivel(id) { return this.niveles[id] || [0, 0]; }
   aplicarMute() { for (const t of [...this.P.pistas, ...(this.P.rack || [])]) if (t.tipo !== 'carpeta') this.orden({ cmd: 'mezcla', id: t.id, mute: !!t.mute, solo: !!t.solo }); }
   ponerVol(t) { this.orden({ cmd: 'mezcla', id: t.id, vol: t.vol }); }
   ponerPan(t) { this.orden({ cmd: 'mezcla', id: t.id, pan: t.pan }); }
-  ponerEnvio() { this.enviar(); } ponerEq(t) { if (t.id !== 'master') this.orden({ cmd: 'mezcla', id: t.id, eq: t.eq }); } ponerFx() {}
+  ponerEnvio() { this.enviar(); } ponerEq(t) { if (t.id !== 'master') this.orden({ cmd: 'mezcla', id: t.id, eq: t.eq }); } ponerFx(t, i) { const ins = t.inserts[i]; if (ins && ins.tipo !== 'vst') this.orden({ cmd: 'mezcla', id: t.id, ranura: i, fx: { tipo: ins.tipo, p: ins.p, on: ins.on !== false } }); }
+  // Datos en vivo de un compresor interno: [reducción dB, pico de entrada, pico de salida]
+  datosFx(t, i) { return this.fxDatos[t.id + '/' + i] || null; }
   ponerMetronomo() { this.orden({ cmd: 'mezcla', id: 'master', metronomo: !!this.P.metronomo }); }
   // Mezcla a un archivo sin pasar por la tarjeta
   exportar(desde, hasta, archivo) { return new Promise((res) => { MotorNativo.alBounce = (e) => { MotorNativo.alBounce = null; res(e); }; this.enviarYa().then(() => this.orden({ cmd: 'bounce', desde, hasta, archivo })); }); }
@@ -43,14 +46,12 @@ class MotorNativo {
 }
 MotorNativo.procesados = new Map();
 const motorEsNativo = () => !!A.motor?.nativo;
-function crearMotor(P) { return A.aj?.motor === 'nativo' && A.motorDisponible ? new MotorNativo(P) : new Motor(A.ctx, P, A.bufs, A.proc); }
-async function alternarMotorNativo() {
-  const quiere = !motorEsNativo();
-  if (quiere) { const r = await window.est.motorOrden(null); if (!r.ok) return aviso(r.falta ? 'El motor nativo no está instalado y no se pudo descargar. Comprueba la conexión a internet.' : 'El motor nativo no arranca: ' + (r.error || ''), 9000); A.motorDisponible = true; }
-  A.motor.stop(); A.aj = await window.est.ajustes({ motor: quiere ? 'nativo' : 'interno' }); A.motor = crearMotor(A.P); if (!quiere) window.est.motorOrden({ cmd: 'proyecto', dir: A.dir, p: { bpm: 120, master: { vol: 0 }, pistas: [] } });
-  pintarMotor(); todo(); aviso(quiere ? 'Motor nativo activo: suenan el audio, las notas y tus plugins VST. Aún no: efectos e instrumentos internos.' : 'Motor interno activo.', 7000);
-}
-function pintarMotor() { const v = $('ver'); v.textContent = v.textContent.replace(/ · nativo$/, '') + (motorEsNativo() ? ' · nativo' : ''); }
+// El motor nativo se usa siempre que esté instalado. Sin él (o con uno antiguo, sin los efectos internos) queda el motor interno.
+const MOTOR_MIN = '0.3.0';
+const verMenor = (a, b) => { const x = String(a || '0').split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+async function comprobarMotor() { const r = await window.est.motorOrden(null); A.motorVersion = r.version || null; A.motorAntiguo = !!r.ok && verMenor(r.version, MOTOR_MIN); A.motorDisponible = !!r.ok && A.aj?.motor !== 'interno' && (!A.motorAntiguo || A.aj?.motor === 'nativo'); return r; }
+function crearMotor(P) { return A.motorDisponible ? new MotorNativo(P) : new Motor(A.ctx, P, A.bufs, A.proc); }
+function pintarMotor() { const v = $('ver'); v.textContent = v.textContent.replace(/ · (nativo|motor interno)$/, '') + (motorEsNativo() ? '' : ' · motor interno'); v.title = motorEsNativo() ? 'Motor nativo ' + (A.motorVersion || '') : 'Motor interno: los plugins VST no suenan. El motor nativo se descarga solo cuando hay conexión.'; }
 // Elegir un plugin de la lista del motor. Devuelve { id, nombre } o null.
 async function elegirPlugin(instrumentos) {
   const r = await window.est.motorOrden(null); if (!r.ok) { aviso(r.falta ? 'El motor nativo no está instalado y no se pudo descargar. Comprueba la conexión a internet.' : 'El motor nativo no arranca.', 8000); return null; }
@@ -67,7 +68,7 @@ async function elegirPlugin(instrumentos) {
   });
 }
 async function abrirVst(t, ranura) {
-  if (!motorEsNativo()) return aviso('Los plugins VST suenan con el motor nativo. Actívalo en el menú Estudio → «Motor de audio nativo».', 8000);
+  if (!motorEsNativo()) return aviso('Los plugins VST suenan con el motor nativo, y ahora no está disponible. Studio lo descarga solo cuando hay conexión.', 8000);
   await A.motor.enviarYa(); window.est.motorOrden({ cmd: 'editor', pista: t.id, ranura });
 }
 
@@ -82,7 +83,7 @@ async function anadirAlRack() {
   antes(); const r = nuevaPista('rack', p.nombre, { vsti: { id: p.id, nombre: p.nombre }, on: true, color: COLORES[(A.P.rack.length + 3) % COLORES.length] }); delete r.inst; A.P.rack.push(r);
   // Como en Cubase: se crea a la vez una pista asignada a este instrumento, por el canal 1
   const t = nuevaPista('inst', p.nombre); t.rack = r.id; t.canal = 1; A.P.pistas.push(t); A.selPista = t.id; estructura(); pintarRack?.();
-  if (!motorEsNativo()) aviso('Instrumento añadido. Sonará al activar el motor nativo (menú Estudio).', 7000);
+  if (!motorEsNativo()) aviso('Instrumento añadido. Sonará cuando el motor nativo esté disponible.', 7000);
 }
 function abrirRack() {
   const lista = el('div', { class: 'rackLista' }), cuerpo = el('div', { class: 'rack' }, lista, el('div', { class: 'plBarra' }, el('button', { class: 'prim', text: '＋ Añadir instrumento…', onclick: anadirAlRack }), el('span', { class: 'nota', text: 'Cada pista de instrumento elige su salida y su canal MIDI en el inspector.' })));

@@ -9,7 +9,7 @@ fi
 FUENTE="$HOME/Library/Application Support/Studio/motor-fuente"; DEST="$HOME/Library/Application Support/Studio/motor"
 BASE="https://raw.githubusercontent.com/6abrielfernando/maestro/main/estudio/motor-nativo"
 mkdir -p "$FUENTE" "$DEST"; cd "$FUENTE" || exit 1
-curl -fsSL "$BASE/CMakeLists.txt" -o CMakeLists.txt && curl -fsSL "$BASE/Main.cpp" -o Main.cpp || { echo "No se pudo descargar el código."; exit 1; }
+curl -fsSL "$BASE/CMakeLists.txt" -o CMakeLists.txt && curl -fsSL "$BASE/Main.cpp" -o Main.cpp && curl -fsSL "$BASE/Internos.h" -o Internos.h || { echo "No se pudo descargar el código."; exit 1; }
 CMAKE="$(command -v cmake || true)"
 if [ -z "$CMAKE" ]; then
   echo "Instalando CMake…"

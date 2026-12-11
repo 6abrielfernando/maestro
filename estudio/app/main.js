@@ -59,7 +59,7 @@ function menu() {
     { label: 'Transporte', submenu: [
       c('play', 'Iniciar / Detener', 'Space'), c('grabar', 'Grabar', 'num*'), c('inicio', 'Ir al inicio', 'num.'),
       { type: 'separator' }, c('ciclo', 'Ciclo', 'num/'), c('metronomo', 'Metrónomo', 'C'), c('locSel', 'Localizadores a la selección', 'P')] },
-    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('mezclaVentana', 'MixConsole en ventana aparte', 'Alt+F3'), c('editorVentana', 'Editor en ventana aparte'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), c('rack', 'Instrumentos VST', 'F11'), c('plugins', 'Plugins VST…'), c('motorNativo', 'Motor de audio nativo (activar o desactivar)')] },
+    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('mezclaVentana', 'MixConsole en ventana aparte', 'Alt+F3'), c('editorVentana', 'Editor en ventana aparte'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), c('rack', 'Instrumentos VST', 'F11'), c('plugins', 'Plugins VST…')] },
     { label: 'Ventana', submenu: [{ role: 'minimize', label: 'Minimizar' }, { role: 'togglefullscreen', accelerator: MAC ? 'Ctrl+Cmd+F' : 'Shift+F11', label: 'Pantalla completa' }, { role: 'zoomIn', label: 'Ampliar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { role: 'resetZoom', label: 'Tamaño normal' }] },
     { label: 'Ayuda', submenu: [c('buscarAct', 'Buscar actualizaciones'), c('atajos', 'Atajos de teclado'), { label: 'Herramientas de desarrollo', click: () => ventana?.webContents.toggleDevTools() }, { label: `Estudio ${VERSION}`, enabled: false }] },
   ];
@@ -111,7 +111,7 @@ function asegurarMotor() {
     const local = fs.existsSync(r) ? (fs.existsSync(fv) ? fs.readFileSync(fv, 'utf8').trim() : '0.0.0') : null;
     try {
       const { net } = require('electron'), crypto = require('crypto');
-      const resp = await net.fetch(CANAL_MOTOR + 'motor.json', { cache: 'no-store' }); if (!resp.ok) return { ok: !!local, local };
+      const resp = await net.fetch(CANAL_MOTOR + 'motor.json', { cache: 'no-store', signal: AbortSignal.timeout(6000) }); if (!resp.ok) return { ok: !!local, local };
       const info = await resp.json(), pl = info[WIN ? 'win' : MAC ? 'mac-' + process.arch : 'linux'];
       if (!pl || !/^[A-Za-z0-9._-]+$/.test(pl.archivo || '')) return { ok: !!local, local, sinBinario: true };
       if (local && !verMayor(info.version, local)) return { ok: true, local };
@@ -132,6 +132,7 @@ function asegurarMotor() {
   return bajandoMotor;
 }
 ipcMain.handle('motor:orden', async (_e, o) => {
+  if (!motorN) { try { await asegurarMotor(); } catch {} }   // antes de arrancarlo: trae la versión nueva si la hay
   let r = rutaMotor(); if (!fs.existsSync(r)) { const m = await asegurarMotor(); if (!fs.existsSync(r)) return { ok: false, falta: true, ruta: r, sinBinario: !!m.sinBinario, error: m.error }; }
   if (!motorN) {
     try { motorN = spawn(r, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch (e) { motorN = null; return { ok: false, error: e.message }; }
@@ -143,7 +144,8 @@ ipcMain.handle('motor:orden', async (_e, o) => {
     if (o.cmd === 'grabar') { try { const f = libre(enDir(o.dir, limpiar(o.nombre) || 'Toma.wav')); o = { cmd: 'grabar', archivo: f, canales: o.canales }; motorN.stdin.write(JSON.stringify(o) + '\n'); return { ok: true, archivo: path.basename(f) }; } catch (e) { return { ok: false, error: e.message }; } }
     if (o.cmd === 'proyecto' && o.dir) { try { o = { ...o, dirAudio: path.join(dirOk(o.dir), 'audio') }; delete o.dir; } catch (e) { return { ok: false, error: e.message }; } }
     try { motorN.stdin.write(JSON.stringify(o) + '\n'); } catch (e) { return { ok: false, error: e.message }; } }
-  return { ok: true };
+  let version = null; try { version = fs.readFileSync(path.join(path.dirname(MAC ? path.resolve(r, '../../..') : r), 'version.txt'), 'utf8').trim(); } catch {}
+  return { ok: true, version };
 });
 app.on('window-all-closed', () => { motorSep?.kill(); motorN?.kill(); app.quit(); });
 

@@ -88,7 +88,7 @@ async function ponerProyecto(P, dir, archivo) {
   P.rack ||= [];
   A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
-  await iniciarAudio(); if (A.aj?.motor === 'nativo' && A.motorDisponible == null) A.motorDisponible = !!(await window.est.motorOrden(null)).ok; A.motor = crearMotor(P); pintarMotor();
+  await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } A.motor = crearMotor(P); pintarMotor();
   todo();
   const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') for (const c of t.clips) archivos.add(c.archivo);
   let k = 0;
@@ -497,7 +497,7 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
-    plugins: () => abrirPlugins(), rack: () => abrirRack(), motorNativo: alternarMotorNativo, mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    plugins: () => abrirPlugins(), rack: () => abrirRack(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
     cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();
@@ -516,7 +516,7 @@ const ATAJOS = [
   ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
   ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
   ['Audio', 'editorAudio', 'Abrir editor de muestras', []], ['Audio', 'hitpoints', 'Hitpoints', []], ['Audio', 'variaudio', 'VariAudio', []], ['Audio', 'detectarTempo', 'Detectar tempo', []], ['Audio', 'separar', 'Separar en pistas (IA)', []], ['Audio', 'aMidi', 'Audio a MIDI (IA)', []], ['Audio', 'editorTeclas', 'Abrir editor de teclas', []],
-  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'motorNativo', 'Motor de audio nativo', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
+  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
 ];
 // Órdenes que no pasan por el menú
 const ACC = {
