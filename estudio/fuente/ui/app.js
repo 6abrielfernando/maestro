@@ -66,7 +66,7 @@ function dialogo(tit, campos, botonOk = 'Aceptar') {
       let i;
       if (c.tipo === 'sel') { i = el('select'); for (const o of c.opciones) i.append(el('option', { value: o.v ?? o, text: o.t ?? o })); i.value = c.valor; }
       else if (c.tipo === 'nota') { f.append(el('p', { class: 'nota', text: c.etiqueta })); continue; }
-      else i = el('input', { type: c.tipo === 'num' ? 'number' : 'text', value: c.valor ?? '', step: c.paso || 'any', min: c.min, max: c.max });
+      else i = el('input', { type: c.tipo === 'num' ? 'number' : c.tipo === 'clave' ? 'password' : 'text', value: c.valor ?? '', step: c.paso || 'any', min: c.min, max: c.max });
       entradas[c.id] = i; f.append(el('label', {}, el('span', { text: c.etiqueta }), i));
     }
     const fondo = el('div', { class: 'velo' }, f), cerrar = (v) => { fondo.remove(); res(v); };
@@ -378,8 +378,13 @@ async function ordenIA(orden) {
   if (trabajoIA) return aviso('Ya hay un proceso de IA en marcha.');
   let extra = {};
   if (orden === 'separar') { const v = await dialogo('Separar en pistas (IA)', [{ id: 'modo', etiqueta: 'Pistas', tipo: 'sel', valor: '6', opciones: [{ v: '6', t: '6 pistas: voz, batería, bajo, guitarra, piano y otros' }, { v: 'voz', t: '6 pistas + voz principal y coros' }, { v: 'todo', t: 'Todo: + coros + batería por piezas' }] }, { id: 'n', tipo: 'nota', etiqueta: 'Se separa el archivo completo del evento. Tarda uno o dos minutos con gráfica.' }], 'Separar'); if (!v) return; extra = { coros: v.modo !== '6', bateria: v.modo === 'todo' }; }
-  const r = await window.est.sepOrden({ orden, dir: A.dir, archivo: c.archivo, ...extra }); if (!r.ok) return aviso(r.error, 9000);
-  trabajoIA = { orden, clip: c.id, pista: t.id }; estado(orden === 'separar' ? 'IA: separando en pistas…' : 'IA: convirtiendo a MIDI…');
+  const r = await lanzarSeparador(c, t, orden, extra); if (!r.ok) aviso(r.error, 9000);
+}
+// Lanza el motor de Separador sobre un evento de audio, sin diálogos (lo usan el menú IA y el asistente)
+async function lanzarSeparador(c, t, orden, extra = {}) {
+  if (trabajoIA) return { ok: false, error: 'Ya hay un proceso de IA en marcha.' };
+  const r = await window.est.sepOrden({ orden, dir: A.dir, archivo: c.archivo, ...extra }); if (!r.ok) return r;
+  trabajoIA = { orden, clip: c.id, pista: t.id }; estado(orden === 'separar' ? 'IA: separando en pistas…' : 'IA: convirtiendo a MIDI…'); return { ok: true };
 }
 window.est.al('sep', async (e) => {
   if (!trabajoIA) return; const c = clip(trabajoIA.clip);
@@ -497,7 +502,7 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
-    plugins: () => abrirPlugins(), rack: () => abrirRack(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
     cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();
@@ -516,7 +521,7 @@ const ATAJOS = [
   ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
   ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
   ['Audio', 'editorAudio', 'Abrir editor de muestras', []], ['Audio', 'hitpoints', 'Hitpoints', []], ['Audio', 'variaudio', 'VariAudio', []], ['Audio', 'detectarTempo', 'Detectar tempo', []], ['Audio', 'separar', 'Separar en pistas (IA)', []], ['Audio', 'aMidi', 'Audio a MIDI (IA)', []], ['Audio', 'editorTeclas', 'Abrir editor de teclas', []],
-  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
+  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'asistente', 'Asistente IA', ['Ctrl+Alt+A']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
 ];
 // Órdenes que no pasan por el menú
 const ACC = {
