@@ -59,7 +59,7 @@ function menu() {
     { label: 'Transporte', submenu: [
       c('play', 'Iniciar / Detener', 'Space'), c('grabar', 'Grabar', 'num*'), c('inicio', 'Ir al inicio', 'num.'),
       { type: 'separator' }, c('ciclo', 'Ciclo', 'num/'), c('metronomo', 'Metrónomo', 'C'), c('locSel', 'Localizadores a la selección', 'P')] },
-    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('mezclaVentana', 'MixConsole en ventana aparte', 'Alt+F3'), c('editorVentana', 'Editor en ventana aparte'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), c('rack', 'Instrumentos VST', 'F11'), c('plugins', 'Plugins VST…')] },
+    { label: 'Estudio', submenu: [c('mezclador', 'MixConsole', 'F3'), c('mezclaVentana', 'MixConsole en ventana aparte', 'Alt+F3'), c('editorVentana', 'Editor en ventana aparte'), c('zonaInf', 'Zona inferior', 'Ctrl+Alt+E'), { type: 'separator' }, c('configEstudio', 'Configuración de estudio…'), c('rack', 'Instrumentos VST', 'F11'), c('plugins', 'Plugins VST…'), { type: 'separator' }, c('asistente', 'Asistente IA', 'Ctrl+Alt+A')] },
     { label: 'Ventana', submenu: [{ role: 'minimize', label: 'Minimizar' }, { role: 'togglefullscreen', accelerator: MAC ? 'Ctrl+Cmd+F' : 'Shift+F11', label: 'Pantalla completa' }, { role: 'zoomIn', label: 'Ampliar interfaz' }, { role: 'zoomOut', label: 'Reducir interfaz' }, { role: 'resetZoom', label: 'Tamaño normal' }] },
     { label: 'Ayuda', submenu: [c('buscarAct', 'Buscar actualizaciones'), c('atajos', 'Atajos de teclado'), { label: 'Herramientas de desarrollo', click: () => ventana?.webContents.toggleDevTools() }, { label: `Estudio ${VERSION}`, enabled: false }] },
   ];
@@ -141,7 +141,7 @@ ipcMain.handle('motor:orden', async (_e, o) => {
     motorN.stdout.on('data', (d) => { bufN += d.toString('utf8'); let i; while ((i = bufN.indexOf('\n')) >= 0) { const l = bufN.slice(0, i).trim(); bufN = bufN.slice(i + 1); if (l) { try { enviar('motor', JSON.parse(l)); } catch {} } } });
     motorN.on('exit', () => { motorN = null; enviar('motor', { ev: 'cerrado' }); }); motorN.on('error', (e) => { motorN = null; enviar('motor', { ev: 'error', texto: e.message }); });
   }
-  if (o && typeof o === 'object') { if (o.cmd === 'bounce' && o.archivo && o.archivo !== rutaExport) return { ok: false, error: 'Ruta de exportación no válida' };
+  if (o && typeof o === 'object') { if (o.cmd === 'bounce' && o.archivo && o.archivo !== rutaExport && o.archivo !== rutaAnalisis) return { ok: false, error: 'Ruta de exportación no válida' };
     if (o.cmd === 'grabar') { try { const f = libre(enDir(o.dir, limpiar(o.nombre) || 'Toma.wav')); o = { cmd: 'grabar', archivo: f, canales: o.canales }; motorN.stdin.write(JSON.stringify(o) + '\n'); return { ok: true, archivo: path.basename(f) }; } catch (e) { return { ok: false, error: e.message }; } }
     if (o.cmd === 'proyecto' && o.dir) { try { o = { ...o, dirAudio: path.join(dirOk(o.dir), 'audio') }; delete o.dir; } catch (e) { return { ok: false, error: e.message }; } }
     try { motorN.stdin.write(JSON.stringify(o) + '\n'); } catch (e) { return { ok: false, error: e.message }; } }
@@ -149,6 +149,37 @@ ipcMain.handle('motor:orden', async (_e, o) => {
   return { ok: true, version };
 });
 app.on('window-all-closed', () => { motorSep?.kill(); motorN?.kill(); app.quit(); });
+
+// ---------- asistente IA: habla con la API de Claude con la clave del usuario ----------
+// La clave se guarda cifrada con el almacén del sistema y no sale de este proceso.
+const RUTA_IA = () => path.join(app.getPath('userData'), 'ia.bin');
+const MODELOS_IA = ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5'];
+const modeloIA = () => { const m = leerAjustes().iaModelo; return MODELOS_IA.includes(m) ? m : MODELOS_IA[0]; };
+ipcMain.handle('ia:clave', async (_e, d) => {
+  const { safeStorage } = require('electron');
+  try {
+    if (d && typeof d.modelo === 'string' && MODELOS_IA.includes(d.modelo)) guardarAjustes({ ...leerAjustes(), iaModelo: d.modelo });
+    if (d && d.borrar) fs.rmSync(RUTA_IA(), { force: true });
+    if (d && typeof d.clave === 'string' && d.clave.trim()) {
+      if (!(await safeStorage.isAsyncEncryptionAvailable().catch(() => false))) return { ok: false, hay: fs.existsSync(RUTA_IA()), modelo: modeloIA(), error: 'Este equipo no ofrece almacén cifrado: la clave no se guarda.' };
+      fs.writeFileSync(RUTA_IA(), await safeStorage.encryptStringAsync(d.clave.trim()), { mode: 0o600 });
+    }
+    return { ok: true, hay: fs.existsSync(RUTA_IA()), modelo: modeloIA() };
+  } catch (e) { return { ok: false, hay: false, modelo: modeloIA(), error: e.message }; }
+});
+ipcMain.handle('ia:mensaje', async (_e, d) => {
+  const { safeStorage, net } = require('electron');
+  let clave = ''; try { const r = await safeStorage.decryptStringAsync(fs.readFileSync(RUTA_IA())); clave = typeof r === 'string' ? r : r?.result || ''; } catch {}
+  if (!clave) return { ok: false, error: 'Falta la clave de API. Pulsa ⚙ en el asistente.' };
+  try {
+    const r = await net.fetch(process.env.ESTUDIO_IA_URL || 'https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(120000),
+      headers: { 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: modeloIA(), max_tokens: 4096, system: String(d?.system || '').slice(0, 200000), messages: Array.isArray(d?.messages) ? d.messages : [], tools: Array.isArray(d?.tools) ? d.tools : [] }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, error: r.status === 401 ? 'La clave de API no es válida. Cámbiala en ⚙.' : r.status === 429 ? 'Límite de uso alcanzado. Espera un momento.' : r.status === 400 && /credit/i.test(j?.error?.message || '') ? 'La cuenta de la API no tiene crédito.' : `Error ${r.status}: ${j?.error?.message || 'sin detalle'}` };
+    return { ok: true, content: j.content || [], stop_reason: j.stop_reason };
+  } catch (e) { return { ok: false, error: /timeout|aborted/i.test(e.message) ? 'Claude tarda demasiado. Prueba otra vez.' : 'Sin conexión con Claude: ' + e.message }; }
+});
 
 // ---------- proyectos ----------
 ipcMain.handle('version', () => VERSION);
@@ -217,6 +248,10 @@ ipcMain.handle('exportar', async (_e, datos, nombre) => {
   if (r.canceled) return null; fs.writeFileSync(r.filePath, Buffer.from(datos)); shell.showItemInFolder(r.filePath); return r.filePath;
 });
 let rutaExport = null;
+// Mezcla temporal para que el asistente analice el sonido (se sobrescribe cada vez)
+const rutaAnalisis = path.join(app.getPath('temp'), 'studio-analisis.wav');
+ipcMain.handle('analisis:ruta', () => rutaAnalisis);
+ipcMain.handle('analisis:leer', () => { try { return fs.readFileSync(rutaAnalisis); } catch { return null; } });
 ipcMain.handle('exportar:ruta', async (_e, nombre) => { const r = await dialog.showSaveDialog(ventana, { title: 'Exportar mezcla de audio', defaultPath: path.join(app.getPath('music'), (limpiar(nombre) || 'Mezcla') + '.wav'), filters: [{ name: 'WAV', extensions: ['wav'] }] }); rutaExport = r.canceled ? null : r.filePath; return rutaExport; });
 ipcMain.handle('exportar:mostrar', (_e, f) => { if (f && f === rutaExport && fs.existsSync(f)) shell.showItemInFolder(f); });
 ipcMain.handle('confirmar', async (_e, mensaje, detalle, botones) => (await dialog.showMessageBox(ventana, { type: 'question', message: mensaje, detail: detalle || '', buttons: botones || ['Aceptar', 'Cancelar'], defaultId: 0, cancelId: (botones || [0, 0]).length - 1 })).response);
