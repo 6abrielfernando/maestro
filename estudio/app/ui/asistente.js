@@ -1,8 +1,8 @@
 // Asistente IA: un chat dentro de Studio que habla con Claude por la API, con la clave del usuario.
 // La clave se guarda cifrada en el proceso principal: esta ventana nunca la ve.
 // El asistente ve un resumen del proyecto y puede actuar con herramientas (pistas, mezcla, efectos, EQ, notas, tempo). Cada turno se deshace con Ctrl+Z.
-const IA = { mensajes: [], ocupado: false, vista: [], ref: null };   // ref: canción de referencia cargada { nombre, buf, medida, bpm }
-const IA_SIN_CAMBIO = new Set(['transporte', 'listar_plugins', 'analizar_sonido', 'exportar_mezcla', 'grabar', 'importar', 'cargar_referencia', 'comparar_con_referencia', 'separar_pistas', 'audio_a_midi']);
+const IA = { mensajes: [], ocupado: false, vista: [], ref: null, seleccion: null, pintar: null };   // ref: canción de referencia cargada { nombre, buf, medida, bpm }
+const IA_SIN_CAMBIO = new Set(['transporte', 'listar_plugins', 'analizar_sonido', 'exportar_mezcla', 'grabar', 'importar', 'cargar_referencia', 'comparar_con_referencia', 'separar_pistas', 'audio_a_midi']);   // generar_audio y generar_con_yue2 sí cambian el proyecto
 window.est.al('gen', (e) => estado(e.texto ? 'IA: ' + e.texto : ''));   // no tocan el proyecto, o guardan su propio paso de deshacer
 const IA_HERRAMIENTAS = [
   { name: 'crear_pista', description: 'Crea una pista. tipo: audio, inst (instrumento), fx (canal de efecto) o grupo. Para inst, "instrumento" elige el sonido propio de Studio.', input_schema: { type: 'object', properties: { tipo: { type: 'string', enum: ['audio', 'inst', 'fx', 'grupo'] }, nombre: { type: 'string' }, instrumento: { type: 'string', enum: ['Piano eléctrico', 'Bajo', 'Pad', 'Solista', 'Órgano', 'Cuerdas', 'Batería'] }, efecto: { type: 'string', enum: ['comp', 'reverb', 'delay', 'sat', 'filtro', 'gan'], description: 'Solo para tipo fx' } }, required: ['tipo'] } },
@@ -22,10 +22,31 @@ const IA_HERRAMIENTAS = [
   { name: 'cargar_referencia', description: 'Abre el selector de archivos para que el usuario elija una canción de referencia (no entra en el proyecto). Devuelve sus medidas: niveles, estéreo, bandas y tempo. La referencia queda cargada para comparar.', input_schema: { type: 'object', properties: {} } },
   { name: 'comparar_con_referencia', description: 'Compara la mezcla actual con la referencia. La referencia es la canción cargada con cargar_referencia o, si se da «pista», una pista del proyecto que contiene la referencia (por ejemplo algo grabado con loopback); esa pista se excluye de la mezcla medida. Devuelve las medidas de ambas y, por banda, cuántos dB le sobran (+) o le faltan (-) a la mezcla frente a la referencia, con los niveles igualados. Úsala para acercar la mezcla a la referencia: después mide las pistas, ajusta y vuelve a comparar.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, desde: { type: 'number' }, hasta: { type: 'number' } } } },
   { name: 'separar_pistas', description: 'Lanza el Separador (IA local) sobre el primer evento de audio de una pista: lo separa en pistas nuevas dentro de una carpeta. modo: 6 = voz, batería, bajo, guitarra, piano y otros; voz = además voz principal y coros; todo = además batería por piezas. Tarda uno o dos minutos y sigue en segundo plano: avisa al usuario y no esperes el resultado.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, modo: { type: 'string', enum: ['6', 'voz', 'todo'] } }, required: ['pista'] } },
-  { name: 'audio_a_midi', description: 'Lanza la conversión a MIDI (IA local) del primer evento de audio de una pista. Crea una pista de instrumento con las notas. Sigue en segundo plano.', input_schema: { type: 'object', properties: { pista: { type: 'string' } }, required: ['pista'] } },
-  { name: 'generar_instrumento', description: 'Crea una pista de audio de un instrumento con el modelo local ACE-Step 1.5. Si el proyecto ya suena en ese tramo, el modelo escucha la mezcla y genera el instrumento para que encaje en tempo y armonía; si está vacío, genera desde cero. Tarda de uno a varios minutos. instrumento: familia de la pista. descripcion: en INGLÉS, muy concreta, de 60 a 150 palabras; es lo que decide el resultado (ver instrucciones). tonalidad: en inglés, por ejemplo "C minor" o "G major"; dedúcela de las notas del proyecto o pregunta al usuario si no la sabes. desde y hasta en negras (mínimo 10 segundos, máximo 4 minutos).', input_schema: { type: 'object', properties: { instrumento: { type: 'string', enum: ['drums', 'bass', 'guitar', 'keyboard', 'synth', 'strings', 'brass', 'woodwinds', 'percussion', 'fx', 'vocals', 'backing_vocals'] }, descripcion: { type: 'string' }, tonalidad: { type: 'string' }, nombre: { type: 'string', description: 'Nombre de la pista nueva, en español' }, desde: { type: 'number' }, hasta: { type: 'number' } }, required: ['instrumento', 'descripcion', 'tonalidad'] } },
+  { name: 'audio_a_midi', description: 'Lanza la conversión a MIDI (IA local) del audio de una pista. Sin tramo: el primer evento de audio. Con desde y hasta (en negras), o con selección mágica: solo ese tramo, de cualquier pista que suene. Crea una pista de instrumento con las notas. Sigue en segundo plano.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, desde: { type: 'number' }, hasta: { type: 'number' } }, required: ['pista'] } },
+  { name: 'generar_audio', description: 'Genera audio con el modelo local ACE-Step 1.5 y lo coloca en el proyecto. Tarda de uno a varios minutos. Tres modos. «instrumento»: crea la parte de UN instrumento que encaja con lo que suena en ese tramo (el modelo escucha la mezcla); con el proyecto en silencio, genera desde cero. «version»: convierte el fragmento que suena (la mezcla, o la pista «fuente») en otra versión con otro estilo o instrumentación, conservando melodía, armonía y estructura (por ejemplo, cover instrumental big band). «reinterpretar»: vuelve a tocar el audio de la pista «fuente» en ese tramo con el mismo sonido pero otra interpretación, y sustituye la región. Tú no escribes el prompt final: rellenas «ficha» con campos en INGLÉS y Studio lo compone. Cada campo debe ser concreto y técnico, sin adjetivos vacíos. tonalidad en inglés («C minor»); dedúcela de las notas del proyecto o pregúntala.', input_schema: { type: 'object', properties: {
+      modo: { type: 'string', enum: ['instrumento', 'version', 'reinterpretar'] },
+      instrumento: { type: 'string', enum: ['drums', 'bass', 'guitar', 'keyboard', 'synth', 'strings', 'brass', 'woodwinds', 'percussion', 'fx', 'vocals', 'backing_vocals'], description: 'Familia del instrumento. Obligatorio en modo instrumento.' },
+      ficha: { type: 'object', description: 'Campos en inglés que describen el resultado.', properties: {
+        genero_y_epoca: { type: 'string', description: 'Género, subgénero y época. Ej.: "2000s British alternative rock, stadium anthem".' },
+        instrumentos: { type: 'string', description: 'Instrumento exacto con modelo o tipo y cadena de señal. Ej.: "Fender Telecaster, bridge pickup, into a Vox AC30 at edge of breakup". En modo version: la instrumentación completa del arreglo.' },
+        interpretacion: { type: 'string', description: 'Técnica y forma de tocar. Ej.: "picked eighth-note arpeggios, palm-muted in verses, open ringing strings".' },
+        papel_y_patron: { type: 'string', description: 'Papel en el arreglo y patrón rítmico o melódico. Ej.: "rhythmic bed doubling the chord roots, dotted-eighth motif answering the vocal".' },
+        registro_y_dinamica: { type: 'string', description: 'Registro, densidad y evolución dinámica. Ej.: "mid-high register, sparse at first, builds to full strumming".' },
+        efectos: { type: 'string', description: 'Efectos y su ajuste. Ej.: "dotted-eighth delay with 35% feedback, long plate reverb, light chorus".' },
+        produccion: { type: 'string', description: 'Carácter de grabación y mezcla. Ej.: "wide stereo, bright and polished, tight low end, modern studio".' },
+        referencia_sonora: { type: 'string', description: 'Artista, banda o canción de referencia, si el usuario la dio. Solo nombres.' },
+        evitar: { type: 'string', description: 'Lo que no debe aparecer. Ej.: "no distortion, no vocals, no drums".' } }, required: ['genero_y_epoca', 'instrumentos', 'interpretacion', 'produccion'] },
+      tonalidad: { type: 'string' }, desde: { type: 'number', description: 'En negras. Por defecto, la selección mágica.' }, hasta: { type: 'number' },
+      fuente: { type: 'string', description: 'Pista de origen (id o nombre). En version: opcional, por defecto la mezcla. En reinterpretar: por defecto la pista de la selección.' },
+      fidelidad: { type: 'number', description: 'Solo version y reinterpretar. De 0.2 (muy libre) a 1 (muy fiel al original). Por defecto 0.7 en version y 0.85 en reinterpretar.' },
+      nombre: { type: 'string', description: 'Nombre de la pista nueva, en español.' } }, required: ['modo', 'ficha', 'tonalidad'] } },
+  { name: 'generar_con_yue2', description: 'Genera audio con YuE2, el segundo modelo local (solo PC con NVIDIA). Sirve para dos cosas que ACE-Step no hace: (1) INTERPRETAR UNA MELODÍA ESCRITA: toma las notas de una pista de instrumento del proyecto («pista_notas»), con acordes opcionales, y las toca con el sonido descrito en «estilo»; (2) CANCIÓN COMPLETA con voz a partir de «estilo» y «letra», o pieza instrumental completa desde cero. YuE2 NO escucha la mezcla ni entrega un instrumento aislado garantizado: da una mezcla completa. Para un instrumento solo, describe en «estilo» un único instrumento sin acompañamiento. Para añadir un instrumento que encaje con lo que suena, usa generar_audio. estilo: en inglés, una línea con género, instrumentos, carácter y tempo (para canción: también idioma y tipo de voz). letra: con etiquetas [Verse], [Chorus]…; vacía para instrumental. acordes: uno por compás, en cifrado americano (C, Am, F#m7, G7, Bbmaj7…); opcional. Tarda varios minutos y la duración no es exacta.', input_schema: { type: 'object', properties: {
+      estilo: { type: 'string' }, letra: { type: 'string' }, instrumental: { type: 'boolean', description: 'true = sin voz. Obligatorio true cuando se usa pista_notas.' },
+      pista_notas: { type: 'string', description: 'Pista de instrumento cuyas notas son la melodía que hay que tocar.' }, acordes: { type: 'array', items: { type: 'string' } },
+      tonalidad: { type: 'string', description: 'En inglés, p. ej. "C minor". Necesaria con pista_notas.' }, desde: { type: 'number' }, hasta: { type: 'number' }, nombre: { type: 'string' } }, required: ['estilo', 'instrumental'] } },
   { name: 'transporte', description: 'Reproduce, para o mueve el cursor. posicion en negras.', input_schema: { type: 'object', properties: { accion: { type: 'string', enum: ['reproducir', 'parar', 'ir'] }, posicion: { type: 'number' } }, required: ['accion'] } },
 ];
+const iaSel = () => (A.magia ? IA.seleccion : null);   // la selección mágica vale mientras siga dibujada
 // Resumen del proyecto que ve el asistente en cada mensaje
 function iaResumen() {
   const P = A.P; if (!P) return { proyecto: null };
@@ -34,7 +55,7 @@ function iaResumen() {
     efectos: (t.inserts || []).map((x, i) => (x ? { ranura: i, efecto: x.tipo === 'vst' ? 'VST ' + (x.nombre || '') : x.tipo, ...(x.on === false ? { apagado: true } : {}), ...(x.tipo !== 'vst' ? { p: x.p } : {}) } : null)).filter(Boolean),
     eq: (t.eq?.bandas || []).map((b, i) => (b.on && (b.g || b.tipo === 'highpass' || b.tipo === 'lowpass') ? { banda: i, f: b.f, g: b.g, q: b.q } : null)).filter(Boolean),
     eventos: (t.clips || []).map((c) => (t.tipo === 'audio' ? { inicio: +c.ini.toFixed(2), segundos: +(+c.dur).toFixed(2), archivo: c.archivo } : { inicio: c.ini, negras: c.len, notas: c.notas?.length || 0 })).slice(0, 24) });
-  return { nombre: P.nombre, bpm: P.bpm, compas: P.compas.join('/'), negrasPorCompas: P.compas[0] * 4 / P.compas[1], cursorEnNegras: +(+A.cursor || 0).toFixed(2), pistaSeleccionada: A.selPista || null, motor: motorEsNativo() ? 'nativo' : 'interno', pistas: P.pistas.filter((t) => t.tipo !== 'carpeta').map(pista), rack: (P.rack || []).map(pista), masterVol: P.master.vol };
+  return { nombre: P.nombre, bpm: P.bpm, compas: P.compas.join('/'), negrasPorCompas: P.compas[0] * 4 / P.compas[1], cursorEnNegras: +(+A.cursor || 0).toFixed(2), pistaSeleccionada: A.selPista || null, ...(iaSel() ? { seleccionMagica: iaSel() } : {}), motor: motorEsNativo() ? 'nativo' : 'interno', pistas: P.pistas.filter((t) => t.tipo !== 'carpeta').map(pista), rack: (P.rack || []).map(pista), masterVol: P.master.vol };
 }
 function iaPista(ref) {
   const todas = [...A.P.pistas, ...(A.P.rack || [])], r = String(ref ?? '').trim(), m = r.toLowerCase();
@@ -137,22 +158,61 @@ async function iaEjecutar(nombre, e) {
         const dif = {}; for (const k of Object.keys(mez.bandasDb)) dif[k] = +((mez.bandasDb[k] - mez.rmsDb) - (ref.bandasDb[k] - ref.rmsDb)).toFixed(1);
         return JSON.stringify({ referencia: nombreRef, mezcla: mez, medidaReferencia: ref, balancePorBandaDb: dif, nota: 'balancePorBandaDb: positivo = a la mezcla le sobra esa banda frente a la referencia; negativo = le falta. Niveles igualados antes de comparar.', volumenDb: +(mez.rmsDb - ref.rmsDb).toFixed(1), crestaDb: +(mez.crestaDb - ref.crestaDb).toFixed(1), anchuraDb: +(mez.anchuraDb - ref.anchuraDb).toFixed(1), ...(IA.ref && !e.pista ? { tempoReferenciaBpm: IA.ref.bpm, tempoProyectoBpm: A.P.bpm } : {}) }); }
       finally { estado(''); if (motorEsNativo()) A.motor.enviar(); } }
-    case 'generar_instrumento': {
-      const g = await window.est.genEstado(); if (!g.instalado) throw new Error('El generador de instrumentos (ACE-Step 1.5) no está instalado en este equipo. El usuario debe instalarlo una vez: en Windows, con «Instalar generador de Studio.bat»; en Mac, con el comando de instalación. Pídeselo y no reintentes.');
+    case 'generar_audio': {
+      const g = await window.est.genEstado(); if (!g.instalado) throw new Error('El generador (ACE-Step 1.5) no está instalado en este equipo. El usuario debe instalarlo una vez: en Windows, con «Instalar generador de Studio.bat»; en Mac, con el comando de instalación. Pídeselo y no reintentes.');
       if (A.grab) throw new Error('No se puede generar durante una grabación.'); if (A.motor.sonando) stop();
-      const total = finProyecto(A.P), neg = 60 / A.P.bpm, ini = clamp(+e.desde || 0, 0, 1e6);
-      let fin = Number.isFinite(+e.hasta) && +e.hasta > ini ? +e.hasta : Math.max(total, ini + compas() * 8); fin = clamp(fin, ini + Math.ceil(10 / neg), ini + Math.floor(240 / neg));
-      const seg = (fin - ini) * neg; let fuente = null;
-      if (total > ini) { estado('IA: preparando la mezcla de contexto…'); const buf = await iaMezclar(JSON.parse(JSON.stringify(A.P)), ini, fin); if (motorEsNativo()) A.motor.enviar(); if (!iaMedir(buf, 0, Math.min(seg, buf.duration)).silencio) fuente = aWav(buf, 16); }
-      const r = await window.est.genOrden({ instrumento: e.instrumento, descripcion: e.descripcion, tonalidad: e.tonalidad, bpm: A.P.bpm, compas: String(A.P.compas[0]), segundos: seg, fuente }); estado('');
+      const sel = iaSel(), modo = e.modo, neg = 60 / A.P.bpm, total = finProyecto(A.P);
+      const ini = clamp(Number.isFinite(+e.desde) ? +e.desde : sel ? sel.ini : 0, 0, 1e6);
+      let fin = Number.isFinite(+e.hasta) && +e.hasta > ini ? +e.hasta : sel && sel.fin > ini ? sel.fin : Math.max(total, ini + compas() * 8); fin = clamp(fin, ini + Math.ceil(10 / neg), ini + Math.floor(240 / neg));
+      const seg = (fin - ini) * neg, pSel = sel && [...A.P.pistas].find((x) => x.id === sel.pista);
+      const solo = (t) => { const P = JSON.parse(JSON.stringify(A.P)); for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = x.id === t.id; if (x.id === t.id) x.mute = false; } return P; };
+      let fuente = null, tarea = 'text2music', origen = null, P = JSON.parse(JSON.stringify(A.P));
+      if (modo === 'instrumento') { if (!e.instrumento) throw new Error('Falta «instrumento».'); tarea = 'lego'; }
+      else { origen = e.fuente ? iaPista(e.fuente) : modo === 'reinterpretar' ? pSel : null; if (modo === 'reinterpretar' && !origen) throw new Error('Indica en «fuente» la pista que hay que reinterpretar.'); if (origen) P = solo(origen); tarea = 'cover'; }
+      estado('IA: escuchando el contexto…');
+      const buf = total > ini ? await iaMezclar(P, ini, fin) : null; if (motorEsNativo()) A.motor.enviar();
+      const medida = buf ? iaMedir(buf, 0, Math.min(seg, buf.duration)) : { silencio: true };
+      if (!medida.silencio) fuente = aWav(buf, 16); else if (tarea === 'cover') { estado(''); throw new Error('Ese tramo está en silencio: no hay nada que convertir.'); } else tarea = 'text2music';
+      const descripcion = iaPrompt(modo, e, tarea, medida);
+      const fid = clamp(Number.isFinite(+e.fidelidad) ? +e.fidelidad : modo === 'reinterpretar' ? 0.85 : 0.7, 0.2, 1);
+      const r = await window.est.genOrden({ tarea, instrumento: e.instrumento, descripcion, tonalidad: e.tonalidad, bpm: A.P.bpm, compas: String(A.P.compas[0]), segundos: seg, fuente, fidelidad: fid }); estado('');
       if (!r.ok) throw new Error(r.error);
-      const nombre = String(e.nombre || e.instrumento).slice(0, 40), archivo = await window.est.escribirAudio(A.dir, 'IA ' + nombre + '.wav', r.datos), d = r.datos, buf = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
-      A.bufs.set(archivo, buf); const t = nuevaPista('audio', nombre); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t);
-      t.clips.push({ id: uid(), archivo, nombre, ini, off: 0, dur: Math.min(buf.duration, seg), gan: 0 }); A.selPista = t.id;
-      return `Pista «${t.nombre}» creada con ${Math.round(buf.duration)} s de audio (${fuente ? 'generada sobre la mezcla actual' : 'generada desde cero'}, ${r.segundos} s de cálculo). Prompt usado: ${String(e.descripcion).slice(0, 300)}`; }
+      const nombre = String(e.nombre || (modo === 'version' ? 'Versión IA' : modo === 'reinterpretar' ? origen.nombre : e.instrumento)).slice(0, 40), archivo = await window.est.escribirAudio(A.dir, 'IA ' + nombre + '.wav', r.datos), d = r.datos, nuevo = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
+      A.bufs.set(archivo, nuevo); const evento = { id: uid(), archivo, nombre, ini, off: 0, dur: Math.min(nuevo.duration, seg), gan: 0 };
+      // Dónde va: sustituye la región (reinterpretar sobre audio), cae en la pista seleccionada si es de audio y está libre, o abre una pista nueva
+      const libre = (t) => t.tipo === 'audio' && !t.clips.some((c) => c.ini < fin - 0.01 && c.ini + largoClip(t, c) > ini + 0.01);
+      let t, donde;
+      if (modo === 'reinterpretar' && origen.tipo === 'audio') { t = origen; for (const c of [...t.clips]) dividirClip(t, c, ini); for (const c of [...t.clips]) dividirClip(t, c, fin); t.clips = t.clips.filter((c) => !(c.ini >= ini - 0.001 && c.ini + largoClip(t, c) <= fin + 0.001)); donde = 'sustituye la región en «' + t.nombre + '»'; }
+      else if (pSel && modo !== 'reinterpretar' && libre(pSel)) { t = pSel; donde = 'en la pista seleccionada «' + t.nombre + '»'; }
+      else { t = nuevaPista('audio', nombre); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); donde = 'en la pista nueva «' + t.nombre + '»'; if (modo === 'reinterpretar') donde += ' (la original no es de audio y queda como estaba)'; }
+      t.clips.push(evento); A.selPista = t.id; A.selClips = new Set([evento.id]); IA.seleccion = null; A.magia = null;
+      return `Audio generado (${Math.round(nuevo.duration)} s, ${r.segundos} s de cálculo), ${donde}. Tarea del modelo: ${tarea}${tarea === 'cover' ? ', fidelidad ' + fid : ''}. Prompt enviado: ${descripcion}`; }
+    case 'generar_con_yue2': {
+      const y = await window.est.yueEstado(); if (!y.instalado) throw new Error('YuE2 no está instalado en este equipo. Se instala una vez en el PC con «Instalar YuE2 de Studio.bat». Pídeselo al usuario y no reintentes. Mientras tanto, generar_audio (ACE-Step) cubre instrumentos, versiones y reinterpretaciones.');
+      if (A.grab) throw new Error('No se puede generar durante una grabación.'); if (A.motor.sonando) stop();
+      const sel = iaSel(), ini = clamp(Number.isFinite(+e.desde) ? +e.desde : sel ? sel.ini : 0, 0, 1e6); let abc = null, info = '', fin = null;
+      if (e.pista_notas) {
+        const t = iaPista(e.pista_notas); if (t.tipo !== 'inst') throw new Error('pista_notas debe ser una pista de instrumento con notas.');
+        fin = Number.isFinite(+e.hasta) && +e.hasta > ini ? +e.hasta : sel && sel.fin > ini ? sel.fin : Math.max(...t.clips.map((c) => c.ini + c.len), ini + compas());
+        const notas = []; for (const c of t.clips) if (!c.mute) for (const n of c.notas || []) { const a = c.ini + n.t; if (a >= ini - 0.001 && a < fin && n.t < c.len) notas.push({ t: a - ini, d: Math.min(n.d, c.ini + c.len - a), n: n.n }); }
+        const r = notasAAbc(notas, { bpm: A.P.bpm, compas: A.P.compas, tono: abcTono(e.tonalidad), negras: fin - ini, acordes: Array.isArray(e.acordes) ? e.acordes : [] }); abc = r.abc; info = ` Partitura: ${r.notas} notas en ${r.compases} compases${r.conAcordes ? ', con acordes' : ', sin acordes (YuE2 decide la armonía)'}.`;
+      }
+      const estilo = String(e.estilo || '').replace(/\s+/g, ' ').trim() + (/\bBPM\b/i.test(e.estilo || '') ? '' : `, ${Math.round(A.P.bpm)} BPM`) + (e.instrumental && !/no vocals/i.test(e.estilo || '') ? ', instrumental, no vocals' : '');
+      const r = await window.est.yueOrden({ estilo, letra: e.instrumental ? '' : String(e.letra || ''), instrumental: !!e.instrumental, abc, cot: abc ? (/"/.test(abc.split('\n').slice(8).join('')) ? 'full' : 'melody') : 'full' }); estado('');
+      if (!r.ok) throw new Error(r.error);
+      const d = r.datos, buf = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)), nombre = String(e.nombre || (e.instrumental ? 'YuE2 instrumental' : 'YuE2 canción')).slice(0, 40), archivo = await window.est.escribirAudio(A.dir, 'IA ' + nombre + '.wav', aWav(buf, 24));
+      A.bufs.set(archivo, buf); const t = nuevaPista('audio', nombre), i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t);
+      const ev = { id: uid(), archivo, nombre, ini, off: 0, dur: buf.duration, gan: 0 }; t.clips.push(ev); A.selPista = t.id; A.selClips = new Set([ev.id]); IA.seleccion = null; A.magia = null;
+      const previsto = fin != null ? (fin - ini) * 60 / A.P.bpm : null;
+      return `YuE2 generó ${Math.round(buf.duration)} s de audio en la pista nueva «${t.nombre}» (${r.segundos} s de cálculo${r.truncado ? '; el modelo cortó por límite de longitud' : ''}).${info}${previsto ? ` La partitura dura ${Math.round(previsto)} s: YuE2 no garantiza la duración ni seguir cada nota, así que hay que escucharlo.` : ''} Estilo enviado: ${estilo}`; }
     case 'separar_pistas': case 'audio_a_midi': {
-      const t = iaPista(e.pista), c = t.tipo === 'audio' && (t.clips.find((x) => A.selClips.has(x.id)) || t.clips[0]); if (!c) throw new Error('Esa pista no tiene eventos de audio.');
-      if (!(await window.est.sepDisponible())) throw new Error('Separador no está instalado en este equipo. Hay que instalarlo para usar esta función.');
+      const t = iaPista(e.pista); if (!(await window.est.sepDisponible())) throw new Error('Separador no está instalado en este equipo. Hay que instalarlo para usar esta función.');
+      let c; const selT = iaSel() && iaSel().pista === t.id ? iaSel() : null, d0 = Number.isFinite(+e.desde) ? +e.desde : selT?.ini, d1 = Number.isFinite(+e.hasta) ? +e.hasta : selT?.fin;
+      if (nombre === 'audio_a_midi' && Number.isFinite(d0) && d1 > d0) {   // un tramo: se mezcla la pista sola a un archivo y se convierte ese archivo
+        if (A.motor.sonando) stop(); estado('IA: preparando el tramo…'); const P = JSON.parse(JSON.stringify(A.P)); for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = x.id === t.id; if (x.id === t.id) x.mute = false; }
+        const buf = await iaMezclar(P, d0, d1); if (motorEsNativo()) A.motor.enviar(); estado(''); if (iaMedir(buf, 0, buf.duration).silencio) throw new Error('Ese tramo de la pista está en silencio.');
+        c = { id: null, archivo: await window.est.escribirAudio(A.dir, 'Tramo ' + t.nombre + '.wav', aWav(buf, 16)), ini: d0, off: 0, nombre: t.nombre + ' (tramo)' }; IA.seleccion = null; A.magia = null;
+      } else { c = t.tipo === 'audio' && (t.clips.find((x) => A.selClips.has(x.id)) || t.clips[0]); if (!c) throw new Error('Esa pista no tiene eventos de audio. Para una pista de instrumento, indica el tramo con desde y hasta.'); }
       const sep = nombre === 'separar_pistas', r = await lanzarSeparador(c, t, sep ? 'separar' : 'midi', sep ? { coros: e.modo === 'voz' || e.modo === 'todo', bateria: e.modo === 'todo' } : {}); if (!r.ok) throw new Error(r.error || 'El Separador no arrancó.');
       return sep ? `Separador en marcha sobre «${c.nombre || t.nombre}». Tarda uno o dos minutos. Las pistas nuevas aparecerán solas en una carpeta, y la original quedará enmudecida.` : `Conversión a MIDI en marcha sobre «${c.nombre || t.nombre}». La pista de notas aparecerá sola.`; }
     case 'transporte': {
@@ -205,9 +265,43 @@ async function iaAnalizar(e) {
   } finally { estado(''); if (motorEsNativo()) A.motor.enviar(); }
   return salida;
 }
+// Compone el prompt del generador a partir de la ficha del asistente y de datos medidos por Studio
+function iaPrompt(modo, e, tarea, medida) {
+  const f = e.ficha || {}, v = (x) => String(x || '').replace(/\s+/g, ' ').trim().replace(/[.;,]+$/, ''), P = A.P, partes = [];
+  const voz = e.instrumento === 'vocals' || e.instrumento === 'backing_vocals';
+  if (v(f.genero_y_epoca)) partes.push(v(f.genero_y_epoca));
+  if (modo === 'instrumento') partes.push(`${tarea === 'lego' ? 'Isolated' : 'Solo'} ${v(f.instrumentos) || e.instrumento} part`);
+  else if (modo === 'version') partes.push(`Instrumental cover arrangement, keeping the original melody, harmony and song structure. Instrumentation: ${v(f.instrumentos)}`);
+  else partes.push(`New performance of the same part, same instrument and same timbre: ${v(f.instrumentos)}`);
+  if (v(f.interpretacion)) partes.push('Performance: ' + v(f.interpretacion));
+  if (v(f.papel_y_patron)) partes.push((modo === 'version' ? 'Arrangement: ' : 'Role and pattern: ') + v(f.papel_y_patron));
+  if (v(f.registro_y_dinamica)) partes.push('Register and dynamics: ' + v(f.registro_y_dinamica));
+  if (v(f.efectos)) partes.push('Effects: ' + v(f.efectos));
+  if (v(f.produccion)) partes.push('Production: ' + v(f.produccion));
+  if (v(f.referencia_sonora)) partes.push('In the style of ' + v(f.referencia_sonora));
+  partes.push(`${Math.round(P.bpm)} BPM, ${v(e.tonalidad)}, ${P.compas[0]}/${P.compas[1]} time`);
+  // Lo que Studio ha medido del contexto: orienta al modelo sobre el hueco que debe ocupar
+  if (modo === 'instrumento' && medida && !medida.silencio) { const b = medida.bandasDb, graves = Math.max(b['subgraves 20-60'], b['graves 60-120']), agudos = Math.max(b['brillo 4k-8k'], b['aire 8k-16k']); partes.push(`Fits an existing mix that is ${graves - medida.rmsDb > -6 ? 'already heavy in the low end' : 'light in the low end'} and ${agudos - medida.rmsDb > -18 ? 'bright' : 'dark'}; lock tightly to its groove and chords`); }
+  const evitar = [v(f.evitar), voz ? '' : 'no vocals, no singing', modo === 'instrumento' ? 'no other instruments' : ''].filter(Boolean).join(', '); if (evitar) partes.push('Avoid: ' + evitar);
+  return partes.join('. ').slice(0, 1500) + '.';
+}
+// Selección mágica: el usuario marcó un tramo de una pista. El asistente lo sitúa y pregunta qué quiere ahí.
+async function iaSeleccion(m) {
+  const t = pista(m.pista); if (!t) return; const cmp = compas(), c0 = Math.floor(m.ini / cmp) + 1, c1 = Math.max(c0, Math.ceil(m.fin / cmp)), seg = (m.fin - m.ini) * 60 / A.P.bpm;
+  const pisa = (x) => x.clips.some((c) => !c.mute && c.ini < m.fin - 0.01 && c.ini + largoClip(x, c) > m.ini + 0.01), ocupada = pisa(t), otras = A.P.pistas.filter((x) => x !== t && x.tipo !== 'carpeta' && !x.mute && pisa(x)).map((x) => x.nombre);
+  IA.seleccion = { pista: t.id, nombrePista: t.nombre, tipoPista: t.tipo, ini: m.ini, fin: m.fin, compases: `${c0}-${c1}`, segundos: +seg.toFixed(1), regionConSonido: ocupada, otrasPistasQueSuenanAhi: otras };
+  if (!paneles.asistente) await abrirAsistente();
+  const donde = `compases ${c0} a ${c1} de «${t.nombre}» (${Math.round(seg)} s)`;
+  const aviso10 = seg < 10 ? ' El generador necesita al menos 10 segundos: alargaré el tramo si hace falta.' : '';
+  if (ocupada) IA.vista.push({ de: 'bot', texto: `Has marcado los ${donde}. Ahí ya suena algo. ¿Quieres sustituir esa región por una nueva interpretación generada, con el mismo sonido pero tocada de otra manera? También puedo convertirla a MIDI o crear una versión en otro estilo.` + aviso10, opciones: ['Sí, reinterprétala con el mismo sonido', 'Conviértela a MIDI', 'Haz una versión en otro estilo: '] });
+  else IA.vista.push({ de: 'bot', texto: `Has marcado los ${donde}. Está vacío${otras.length ? '; ahí suenan ' + otras.slice(0, 5).join(', ') : ', y no suena nada más en ese tramo'}. ¿Qué quieres en ese espacio?` + aviso10, opciones: otras.length ? ['Un bajo que siga lo que suena', 'Una batería que encaje', 'Una versión del fragmento en estilo: '] : ['Una idea de batería', 'Un bajo', 'Un piano'] });
+  IA.pintar?.(IA.ocupado);
+}
 const IA_SISTEMA = () => `Eres el asistente de Studio, una estación de audio digital (DAW) parecida a Cubase. Hablas siempre en español, con respuestas muy cortas y directas.
 Ayudas con producción musical, mezcla y uso de Studio. Puedes actuar sobre el proyecto con las herramientas: úsalas cuando el usuario pida un cambio, sin pedir permiso para cambios simples. Para consultas, responde sin herramientas.
-Antes de aconsejar sobre la mezcla (EQ, compresión, niveles, choques entre instrumentos), mide con analizar_sonido: no opines a ciegas. Compara pistas que comparten zona (bombo y bajo, voz y guitarras) y la mezcla completa. Explica lo que ves con números y aplica los cambios si el usuario los pidió.\nReferencia: si el usuario quiere acercar la mezcla a una canción, carga la referencia (o usa la pista que la contiene), compara, mide las pistas, ajusta niveles, EQ, compresión y panorama, y vuelve a comparar. Es una premezcla: di qué diferencias quedan. No igualarás un máster comercial solo con la mezcla; dilo si la diferencia es de volumen o de cresta.\nInstrumentos con IA (generar_instrumento): tú escribes el prompt del modelo, y de él depende todo. Convierte la petición del usuario en una descripción en inglés, concreta y técnica: instrumento exacto y modelo o tipo (por ejemplo «Fender Telecaster through a Vox AC30»), técnica de ejecución, papel en el arreglo, patrón rítmico, registro, dinámica, efectos (reverb, delay, chorus, saturación), carácter de la grabación y de la mezcla, época y género. Si el usuario nombra un artista o una canción como referencia, NO pongas solo el nombre: describe con detalle la sonoridad de ese artista para ese instrumento (timbres, efectos característicos, forma de tocar, producción) y añade el nombre como apoyo. Incluye tempo, tonalidad y compás del proyecto. Describe un solo instrumento, sin voz salvo que se pida. Después de generar, di al usuario en una frase qué descripción usaste y ofrece otra variante.
+Antes de aconsejar sobre la mezcla (EQ, compresión, niveles, choques entre instrumentos), mide con analizar_sonido: no opines a ciegas. Compara pistas que comparten zona (bombo y bajo, voz y guitarras) y la mezcla completa. Explica lo que ves con números y aplica los cambios si el usuario los pidió.\nReferencia: si el usuario quiere acercar la mezcla a una canción, carga la referencia (o usa la pista que la contiene), compara, mide las pistas, ajusta niveles, EQ, compresión y panorama, y vuelve a comparar. Es una premezcla: di qué diferencias quedan. No igualarás un máster comercial solo con la mezcla; dilo si la diferencia es de volumen o de cresta.\nGeneración de audio (generar_audio): el resultado depende de la ficha. Rellena cada campo en inglés con datos concretos: instrumento exacto con modelo y cadena de señal, técnica, patrón, registro, efectos con su ajuste, producción y época. Si el usuario nombra un artista, banda o canción, tradúcelo tú a su sonoridad real en los campos (timbres, efectos característicos, forma de tocar, producción) y pon el nombre solo en referencia_sonora. Antes de rellenar, mira qué pistas suenan en el tramo y, si dudas del carácter de la mezcla, mide con analizar_sonido. Si la petición es vaga (por ejemplo «un bajo»), decide tú un bajo coherente con el género del proyecto y dilo. Después de generar, di en una frase qué pediste al modelo y ofrece una variante.
+Dos generadores: generar_audio (ACE-Step) escucha la mezcla y es el camino normal para instrumentos, versiones y reinterpretaciones. generar_con_yue2 (YuE2, solo PC) es para tocar una melodía ya escrita en una pista de instrumento con un sonido realista, o para una canción completa con letra. Si el usuario pide con YuE2 «un instrumento que encaje», explícale en una frase que YuE2 no escucha la mezcla y propón escribir antes la melodía en notas o usar generar_audio.
+Selección mágica: si «seleccionMagica» aparece en el estado, el usuario marcó ese tramo de esa pista con la herramienta mágica y Studio ya le preguntó qué quiere ahí; su mensaje es la respuesta. Usa ese tramo y esa pista sin volver a preguntarlos. Si pide un instrumento: modo instrumento. Si pide otra versión o un cover del fragmento: modo version. Si pide rehacer lo que suena en la región: modo reinterpretar. Si pide pasarlo a MIDI: audio_a_midi con ese tramo.
 Borra pistas solo con una petición clara. Para importar y exportar, el usuario elige el archivo en un diálogo de Studio. No puedes ajustar los parámetros internos de un plugin VST: abre su ventana.
 Tiempo en negras: la negra 0 es el inicio. Un compás tiene «negrasPorCompas» negras. Volumen en dB. Panorama de -1 a 1.
 Al terminar, resume en una o dos frases qué cambiaste. El usuario deshace cada turno con Ctrl+Z.
@@ -247,14 +341,14 @@ async function abrirAsistente() {
   const enviar = el('button', { class: 'prim', text: 'Enviar' }), pie = el('div', { class: 'iaPie' }, entrada, enviar), cuerpo = el('div', { class: 'ia' }, lista, pie);
   const pintar = (pensando) => {
     lista.innerHTML = '';
-    if (!IA.vista.length) lista.append(el('div', { class: 'iaVacio', text: 'Soy tu asistente. Veo el proyecto y puedo cambiar pistas, mezcla, efectos, EQ, notas y tempo. También grabo, importo, exporto, cargo plugins VST, lanzo el Separador, mido el espectro, comparo la mezcla con una canción de referencia y creo pistas de instrumentos con IA local. Cada cambio se deshace con Ctrl+Z.' }));
-    for (const m of IA.vista) lista.append(el('div', { class: 'iaMsg ' + m.de, text: m.texto }));
+    if (!IA.vista.length) lista.append(el('div', { class: 'iaVacio', text: 'Soy tu asistente. Veo el proyecto y puedo cambiar pistas, mezcla, efectos, EQ, notas y tempo. También grabo, importo, exporto, cargo plugins VST, lanzo el Separador, mido el espectro, comparo la mezcla con una canción de referencia y genero audio con IA local. Con la herramienta mágica (9) marcas un tramo y me dices qué quieres ahí. Cada cambio se deshace con Ctrl+Z.' }));
+    IA.vista.forEach((m, i) => { lista.append(el('div', { class: 'iaMsg ' + m.de, text: m.texto })); if (m.opciones && i === IA.vista.length - 1 && !pensando) lista.append(el('div', { class: 'iaOpciones' }, m.opciones.map((o) => el('button', { text: o.replace(/: $/, '…'), onclick: () => { if (o.endsWith(': ')) { entrada.value = o; entrada.focus(); } else { entrada.value = o; mandar(); } } })))); });
     if (pensando) lista.append(el('div', { class: 'iaMsg bot pensando', text: 'Pensando…' }));
     lista.scrollTop = lista.scrollHeight; enviar.disabled = !!pensando;
   };
   const mandar = () => { const t = entrada.value; if (!t.trim() || IA.ocupado) return; entrada.value = ''; iaEnviar(t, pintar); };
   enviar.onclick = mandar; entrada.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); mandar(); } }; entrada.onkeyup = (e) => e.stopPropagation();
-  const p = panel('asistente', 'Asistente', cuerpo);
+  IA.pintar = pintar; const p = panel('asistente', 'Asistente', cuerpo);
   p.querySelector('header').insertBefore(el('button', { text: '⚙', title: 'Clave de API y modelo', onclick: () => iaAjustes(pintar) }), p.querySelector('header button'));
   p.querySelector('header').insertBefore(el('button', { text: '⟲', title: 'Empezar una conversación nueva', onclick: () => { if (IA.ocupado) return; IA.mensajes = []; IA.vista = []; pintar(false); } }), p.querySelector('header button'));
   if (!panel.pos?.asistente && !p.classList.contains('suelto')) { const vw = p.ownerDocument.defaultView || window; p.style.left = Math.max(20, vw.innerWidth - p.offsetWidth - 18) + 'px'; p.style.top = '64px'; }
