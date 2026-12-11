@@ -1,14 +1,14 @@
 {
- "version": "0.2.0",
- "notas": "El motor nativo es ahora el motor de Studio, sin interruptor. Trae los efectos propios (compresor, reverb, delay, saturación, filtro, ganancia) y los instrumentos propios (sintes y batería). El panel del compresor muestra la reducción real.",
+ "version": "0.2.1",
+ "notas": "Motor nativo 0.3.0 para Mac (Apple Silicon): Studio lo descarga solo. Cada plataforma lleva su propia versión del motor.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "23cebf1cde6951af0e8f78baf050e883c2322fe8d14aa7f739ae4edf430dcb3a",
-  "main.js": "73cc5a4c2ab233a5f7dec170e8d5cfe4b2ffdb5b9c284b74f9bdbae9a8b7c486",
+  "main.js": "451b292ae2365c0c137587e71f9991c775a291497ea5fc791515ddac05c1f598",
   "preload.js": "075a8756bfce12d30dd3106dc85a2d99a590317f3cbe6a7611aa9e01f8e7b9e5",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "5c47279e9befbe232629119b9b0973e8839a481bb948ed4e7cba24b9e92487c4",
+  "package.json": "7a96d0cc5ad4b0b33b73b246f0a508592c486a22b7d480699eb74f16b027ea83",
   "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/app.js": "089ffcbfda647484df3ccfb3741061f0f6407367c0bf1032c83e70823a0fcd8d",
