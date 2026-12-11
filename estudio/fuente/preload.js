@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('est', {
   leerAudio: inv('audio:leer'), escribirAudio: inv('audio:escribir'), rutaAudio: inv('audio:ruta'),
   exportar: inv('exportar'), confirmar: inv('confirmar'), carpeta: inv('carpeta'),
   buscarAct: inv('buscarAct'), actualizar: inv('actualizar'),
-  motorOrden: inv('motor:orden'), exportarRuta: inv('exportar:ruta'), mostrarArchivo: inv('exportar:mostrar'), sepDisponible: inv('sep:disponible'), sepOrden: inv('sep:orden'),
+  iaClave: inv('ia:clave'), iaMensaje: inv('ia:mensaje'), motorOrden: inv('motor:orden'), exportarRuta: inv('exportar:ruta'), mostrarArchivo: inv('exportar:mostrar'), sepDisponible: inv('sep:disponible'), sepOrden: inv('sep:orden'),
   rutaDe: (f) => webUtils.getPathForFile(f),
   cerrarYa: () => ipcRenderer.send('cerrarYa'),
   al: (canal, fn) => ipcRenderer.on(canal, (_e, d) => fn(d)),
