@@ -66,7 +66,7 @@ function dialogo(tit, campos, botonOk = 'Aceptar') {
       let i;
       if (c.tipo === 'sel') { i = el('select'); for (const o of c.opciones) i.append(el('option', { value: o.v ?? o, text: o.t ?? o })); i.value = c.valor; }
       else if (c.tipo === 'nota') { f.append(el('p', { class: 'nota', text: c.etiqueta })); continue; }
-      else i = el('input', { type: c.tipo === 'num' ? 'number' : 'text', value: c.valor ?? '', step: c.paso || 'any', min: c.min, max: c.max });
+      else i = el('input', { type: c.tipo === 'num' ? 'number' : c.tipo === 'clave' ? 'password' : 'text', value: c.valor ?? '', step: c.paso || 'any', min: c.min, max: c.max });
       entradas[c.id] = i; f.append(el('label', {}, el('span', { text: c.etiqueta }), i));
     }
     const fondo = el('div', { class: 'velo' }, f), cerrar = (v) => { fondo.remove(); res(v); };
@@ -497,7 +497,7 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
-    plugins: () => abrirPlugins(), rack: () => abrirRack(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
     cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();
@@ -516,7 +516,7 @@ const ATAJOS = [
   ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
   ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
   ['Audio', 'editorAudio', 'Abrir editor de muestras', []], ['Audio', 'hitpoints', 'Hitpoints', []], ['Audio', 'variaudio', 'VariAudio', []], ['Audio', 'detectarTempo', 'Detectar tempo', []], ['Audio', 'separar', 'Separar en pistas (IA)', []], ['Audio', 'aMidi', 'Audio a MIDI (IA)', []], ['Audio', 'editorTeclas', 'Abrir editor de teclas', []],
-  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
+  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'asistente', 'Asistente IA', ['Ctrl+Alt+A']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
 ];
 // Órdenes que no pasan por el menú
 const ACC = {

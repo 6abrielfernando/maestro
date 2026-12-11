@@ -12,6 +12,7 @@ function pintarHerramientas() {
 $('bRejilla').onclick = () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); };
 $('selRejilla').onchange = (e) => { A.rejilla.div = e.target.value === 'c' ? compas() : +e.target.value; e.target.blur(); pintar(); };
 $('bMasPista').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('audio'), 'Audio…'], () => anadirPista('audio')], [[icono('inst'), 'Instrumento…'], () => anadirPista('inst')], [[icono('fx'), 'Canal FX…'], () => anadirPista('fx')], [[icono('grupo'), 'Canal de grupo…'], () => anadirPista('grupo')], ['-'], [[icono('carpeta'), 'Carpeta'], () => anadirPista('carpeta')]]);
+$('bAsis').onclick = () => abrirAsistente();
 $('bIA').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('grupo'), 'Separar en pistas (voz, batería, bajo…)'], () => ordenIA('separar')], [[icono('inst'), 'Convertir audio a MIDI'], () => ordenIA('midi')], ['-'], [[icono('audio'), 'Detectar tempo del evento'], detectarTempoSel]]);
 
 /** Filas del visor: una por pista y, debajo, sus carriles de automatización visibles. */
