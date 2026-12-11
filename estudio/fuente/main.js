@@ -148,7 +148,7 @@ ipcMain.handle('motor:orden', async (_e, o) => {
   let version = null; try { version = fs.readFileSync(path.join(path.dirname(MAC ? path.resolve(r, '../../..') : r), 'version.txt'), 'utf8').trim(); } catch {}
   return { ok: true, version };
 });
-app.on('window-all-closed', () => { motorSep?.kill(); motorN?.kill(); app.quit(); });
+app.on('window-all-closed', () => { motorSep?.kill(); motorN?.kill(); genProc?.kill(); app.quit(); });
 
 // ---------- asistente IA: habla con la API de Claude con la clave del usuario ----------
 // La clave se guarda cifrada con el almacén del sistema y no sale de este proceso.
@@ -179,6 +179,61 @@ ipcMain.handle('ia:mensaje', async (_e, d) => {
     if (!r.ok) return { ok: false, error: r.status === 401 ? 'La clave de API no es válida. Cámbiala en ⚙.' : r.status === 429 ? 'Límite de uso alcanzado. Espera un momento.' : r.status === 400 && /credit/i.test(j?.error?.message || '') ? 'La cuenta de la API no tiene crédito.' : `Error ${r.status}: ${j?.error?.message || 'sin detalle'}` };
     return { ok: true, content: j.content || [], stop_reason: j.stop_reason };
   } catch (e) { return { ok: false, error: /timeout|aborted/i.test(e.message) ? 'Claude tarda demasiado. Prueba otra vez.' : 'Sin conexión con Claude: ' + e.message }; }
+});
+
+// ---------- generador de instrumentos: ACE-Step 1.5, un modelo local que se instala aparte ----------
+// Studio arranca su servidor (solo en este equipo, 127.0.0.1) al primer uso y le pide una pista por HTTP.
+const GEN_PUERTO = 47811, GEN_URL = process.env.ESTUDIO_GEN_URL || 'http://127.0.0.1:' + GEN_PUERTO;
+const dirGen = () => (process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || app.getPath('home'), 'StudioGenerador') : path.join(app.getPath('home'), 'StudioGenerador'));
+const pyGen = () => path.join(dirGen(), 'ACE-Step-1.5', '.venv', process.platform === 'win32' ? 'Scripts\\python.exe' : 'bin/python');
+const genInstalado = () => !!process.env.ESTUDIO_GEN_URL || (fs.existsSync(path.join(dirGen(), 'instalado.txt')) && fs.existsSync(pyGen()));
+let genProc = null, genCola = '';
+const genVivo = async () => { try { const r = await fetch(GEN_URL + '/health', { signal: AbortSignal.timeout(2500) }); return r.ok; } catch { return false; } };
+async function genArrancar() {
+  if (await genVivo()) return true;
+  if (process.env.ESTUDIO_GEN_URL) return false;
+  if (!genProc) {
+    const { spawn } = require('child_process');
+    genCola = ''; enviar('gen', { texto: 'Arrancando el generador (la primera vez carga el modelo)…' });
+    genProc = spawn(pyGen(), ['acestep/api_server.py'], { cwd: path.join(dirGen(), 'ACE-Step-1.5'), windowsHide: true,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', ACESTEP_API_HOST: '127.0.0.1', ACESTEP_API_PORT: String(GEN_PUERTO), ACESTEP_CONFIG_PATH: 'acestep-v15-base', ACESTEP_INIT_LLM: 'false', TOKENIZERS_PARALLELISM: 'false', ...(process.platform === 'darwin' ? { ACESTEP_LM_BACKEND: 'mlx' } : {}) } });
+    const guardar = (d) => { genCola = (genCola + d.toString('utf8')).slice(-4000); };
+    genProc.stdout.on('data', guardar); genProc.stderr.on('data', guardar);
+    genProc.on('exit', () => { genProc = null; }); genProc.on('error', () => { genProc = null; });
+  }
+  for (let i = 0; i < 240 && genProc; i++) { if (await genVivo()) return true; await new Promise((r) => setTimeout(r, 2500)); }   // hasta 10 minutos
+  return false;
+}
+ipcMain.handle('gen:estado', async () => ({ instalado: genInstalado(), corriendo: await genVivo(), carpeta: dirGen() }));
+ipcMain.handle('gen:orden', async (_e, o) => {
+  if (!genInstalado()) return { ok: false, error: 'El generador no está instalado en este equipo.' };
+  try {
+    if (!(await genArrancar())) return { ok: false, error: 'El generador no arrancó. Últimas líneas: ' + genCola.split(/\r?\n/).filter(Boolean).slice(-4).join(' | ').slice(-500) };
+    const f = new FormData(), txt = (v, n) => String(v ?? '').slice(0, n);
+    const campos = { task_type: o.fuente ? 'lego' : 'text2music', prompt: txt(o.descripcion, 2000), lyrics: '[Instrumental]', audio_format: 'wav', batch_size: 1, inference_steps: 50, guidance_scale: 7, thinking: false, use_cot_caption: false, use_cot_language: false, use_format: false,
+      bpm: Math.round(+o.bpm || 120), key_scale: txt(o.tonalidad, 40), time_signature: txt(o.compas || '4', 4), audio_duration: Math.max(10, Math.min(600, +o.segundos || 30)), vocal_language: 'en' };
+    if (o.fuente) { campos.instruction = `Generate the ${txt(o.instrumento, 30)} track based on the audio context:`; campos.repainting_start = 0; campos.repainting_end = -1; f.append('src_audio', new Blob([Buffer.from(o.fuente)], { type: 'audio/wav' }), 'contexto.wav'); }
+    for (const [k, v] of Object.entries(campos)) f.append(k, String(v));
+    enviar('gen', { texto: 'Generando la pista…' });
+    const r = await fetch(GEN_URL + '/release_task', { method: 'POST', body: f, signal: AbortSignal.timeout(120000) }), j = await r.json().catch(() => ({}));
+    const id = j?.data?.task_id; if (!r.ok || !id) return { ok: false, error: 'El generador rechazó la petición: ' + (j?.error || r.status) };
+    const t0 = Date.now();
+    while (Date.now() - t0 < 30 * 60000) {
+      await new Promise((q) => setTimeout(q, 2500));
+      const c = await (await fetch(GEN_URL + '/query_result', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task_id_list: [id] }), signal: AbortSignal.timeout(30000) })).json().catch(() => null);
+      const d = c?.data?.[0]; if (!d) continue;
+      if (d.status === 2) return { ok: false, error: 'La generación falló: ' + txt(d.result || d.error || genCola.split(/\r?\n/).filter(Boolean).slice(-2).join(' | '), 400) };
+      if (d.status === 1) {
+        let res = d.result; try { if (typeof res === 'string') res = JSON.parse(res); } catch {}
+        const archivo = (Array.isArray(res) ? res : [res]).map((x) => x?.file).find(Boolean); if (!archivo) return { ok: false, error: 'El generador no devolvió audio.' };
+        const a = await fetch(/^https?:/.test(archivo) ? archivo : GEN_URL + archivo, { signal: AbortSignal.timeout(120000) }); if (!a.ok) return { ok: false, error: 'No se pudo recoger el audio generado.' };
+        return { ok: true, datos: Buffer.from(await a.arrayBuffer()), segundos: Math.round((Date.now() - t0) / 1000) };
+      }
+      enviar('gen', { texto: `Generando la pista… ${Math.round((Date.now() - t0) / 1000)} s` });
+    }
+    return { ok: false, error: 'El generador tardó demasiado.' };
+  } catch (e) { return { ok: false, error: 'Fallo del generador: ' + e.message }; }
+  finally { enviar('gen', { texto: '' }); }
 });
 
 // ---------- proyectos ----------
