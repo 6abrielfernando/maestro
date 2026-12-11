@@ -371,7 +371,20 @@ if (tokenCasa) guardarToken(tokenCasa);
 const CASA = location.origin;
 const leerJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 let equipos = leerJSON('consola:equipos', []); // [{ base, nombre, token? }]
-const guardarEquipos = () => { try { localStorage.setItem('consola:equipos', JSON.stringify(equipos)); } catch {} };
+// La lista se guarda también en el ordenador de casa: si el iPad borra sus datos, se recupera de ahí
+let tSubir = 0;
+const subirEquipos = () => { clearTimeout(tSubir); tSubir = setTimeout(() => { if (!tokenCasa) return; fetch(CASA + '/api/equipos', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': tokenCasa }, body: JSON.stringify({ equipos: equipos.filter((e) => e.base !== CASA) }) }).catch(() => {}); }, 400); };
+const guardarEquipos = () => { try { localStorage.setItem('consola:equipos', JSON.stringify(equipos)); } catch {} subirEquipos(); };
+let recuperado = false;
+async function recuperarEquipos() {
+  if (recuperado || !tokenCasa) return; 
+  try { const r = await fetch(CASA + '/api/equipos', { headers: { 'X-Token': tokenCasa } }); if (!r.ok) return; const d = await r.json(); recuperado = true; let cambio = false, falta = false;
+    for (const g of d.guardados || []) { if (!g.base || g.base === CASA) continue; const e = equipos.find((x) => x.base === g.base); if (!e) { equipos.push({ ...g }); cambio = true; } else if (!e.token && g.token) { e.token = g.token; cambio = true; } }
+    for (const e of equipos) if (e.base !== CASA && !(d.guardados || []).some((g) => g.base === e.base && (g.token || '') === (e.token || ''))) falta = true;
+    if (cambio) { try { localStorage.setItem('consola:equipos', JSON.stringify(equipos)); } catch {} }
+    if (falta) subirEquipos();
+  } catch {}
+}
 const tokenDe = (b) => b === CASA ? tokenCasa : (equipos.find((e) => e.base === b)?.token || '');
 function recordarEquipo(b, datos) {
   let e = equipos.find((x) => x.base === b);
@@ -925,7 +938,9 @@ async function emparejarCon(b, codigo, nombre) {
   recordarEquipo(b, { token: d.token, nombre: d.equipo || nombre });
   cambiarA(b);
 }
+setTimeout(recuperarEquipos, 1500);
 async function pintarSelector() {
+  await recuperarEquipos();
   let vistos = [];
   try { const r = await fetch(BASE + '/api/equipos', { headers: { 'X-Token': token } }); if (r.ok) {
     const d = await r.json();
@@ -950,7 +965,7 @@ async function pintarSelector() {
     fila.querySelector('small').textContent = e.base === BASE ? 'En uso' : emparejado ? 'Emparejado' : (problemaCon(e.base) ? 'No se puede usar desde aquí' : 'Sin emparejar');
     if (e.base !== BASE && e.base !== CASA) { // quitar de la lista
       const x = document.createElement('button'); x.className = 'btn'; x.textContent = '✕'; x.title = 'Quitar de la lista';
-      x.onclick = () => { equipos = equipos.filter((q) => q.base !== e.base); try { localStorage.setItem('consola:equipos', JSON.stringify(equipos)); } catch {} pintarSelector(); };
+      x.onclick = () => { equipos = equipos.filter((q) => q.base !== e.base); guardarEquipos(); pintarSelector(); };
       fila.append(x);
     }
     if (e.base === BASE) {}

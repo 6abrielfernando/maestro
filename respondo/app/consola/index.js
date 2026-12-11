@@ -205,6 +205,9 @@ function iniciar(d) {
   const srv = servidor.crear({
     puerto: cfg.consolaPuerto,
     tokens: () => cfg.aparatos.map((a) => a.t),
+    // La lista va por nombre de aparato («iPad»): así la comparten Safari y la app de la pantalla de inicio, y sobrevive a volver a emparejar
+    equiposDe: (t) => { const a = cfg.aparatos.find((x) => x.t === t); return (a && cfg.consolaEquipos?.[a.nombre]) || []; },
+    guardarEquipos: (t, lista) => { const a = cfg.aparatos.find((x) => x.t === t); if (!a) return; cfg.consolaEquipos = { ...(cfg.consolaEquipos || {}), [a.nombre]: lista }; d.guardarConfig(); },
     nuevoToken: (t, nombre) => { cfg.aparatos.push({ t, nombre, desde: new Date().toISOString() }); d.guardarConfig(); d.mostrarIndicador(`Consola emparejada: ${nombre}`, 'ok', 3000); },
     accion,
     alConectar: () => srv.enviar('app', { alFrente }),
