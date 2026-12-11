@@ -114,9 +114,10 @@ function asegurarMotor() {
       const resp = await net.fetch(CANAL_MOTOR + 'motor.json', { cache: 'no-store', signal: AbortSignal.timeout(6000) }); if (!resp.ok) return { ok: !!local, local };
       const info = await resp.json(), pl = info[WIN ? 'win' : MAC ? 'mac-' + process.arch : 'linux'];
       if (!pl || !/^[A-Za-z0-9._-]+$/.test(pl.archivo || '')) return { ok: !!local, local, sinBinario: true };
-      if (local && !verMayor(info.version, local)) return { ok: true, local };
+      const vNueva = pl.version || info.version;   // cada plataforma lleva su versión: no se compilan todas a la vez
+      if (local && !verMayor(vNueva, local)) return { ok: true, local };
       if (motorN) return { ok: true, local };   // en uso: se actualiza en el próximo arranque
-      enviar('motor', { ev: 'aviso', texto: 'Descargando el motor nativo ' + info.version + '…' });
+      enviar('motor', { ev: 'aviso', texto: 'Descargando el motor nativo ' + vNueva + '…' });
       const r2 = await net.fetch(CANAL_MOTOR + pl.archivo, { cache: 'no-store' }); if (!r2.ok) throw new Error('descarga ' + r2.status);
       const datos = Buffer.from(await r2.arrayBuffer()); if (crypto.createHash('sha256').update(datos).digest('hex') !== pl.sha256) throw new Error('el archivo descargado no coincide con el publicado');
       fs.mkdirSync(dir, { recursive: true });
@@ -125,8 +126,8 @@ function asegurarMotor() {
         fs.writeFileSync(zip, datos); fs.rmSync(appN, { recursive: true, force: true }); execFileSync('/usr/bin/ditto', ['-x', '-k', zip, dir]); fs.rmSync(zip, { force: true });
         try { execFileSync('/usr/bin/xattr', ['-cr', appN]); execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', appN]); } catch {}
       } else { const tmp = r + '.nuevo'; fs.writeFileSync(tmp, datos, { mode: 0o755 }); fs.renameSync(tmp, r); }
-      fs.writeFileSync(fv, String(info.version)); enviar('motor', { ev: 'aviso', texto: 'Motor nativo ' + info.version + ' instalado.' });
-      return { ok: true, local: info.version, instalado: true };
+      fs.writeFileSync(fv, String(vNueva)); enviar('motor', { ev: 'aviso', texto: 'Motor nativo ' + vNueva + ' instalado.' });
+      return { ok: true, local: vNueva, instalado: true };
     } catch (e) { return { ok: !!local, local, error: e.message }; }
   })().finally(() => { bajandoMotor = null; });
   return bajandoMotor;
