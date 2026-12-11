@@ -210,9 +210,11 @@ ipcMain.handle('gen:orden', async (_e, o) => {
   try {
     if (!(await genArrancar())) return { ok: false, error: 'El generador no arrancó. Últimas líneas: ' + genCola.split(/\r?\n/).filter(Boolean).slice(-4).join(' | ').slice(-500) };
     const f = new FormData(), txt = (v, n) => String(v ?? '').slice(0, n);
-    const campos = { task_type: o.fuente ? 'lego' : 'text2music', prompt: txt(o.descripcion, 2000), lyrics: '[Instrumental]', audio_format: 'wav', batch_size: 1, inference_steps: 50, guidance_scale: 7, thinking: false, use_cot_caption: false, use_cot_language: false, use_format: false,
+    const campos = { task_type: !o.fuente ? 'text2music' : o.tarea === 'cover' ? 'cover' : 'lego', prompt: txt(o.descripcion, 2000), lyrics: '[Instrumental]', audio_format: 'wav', batch_size: 1, inference_steps: 50, guidance_scale: 7, thinking: false, use_cot_caption: false, use_cot_language: false, use_format: false,
       bpm: Math.round(+o.bpm || 120), key_scale: txt(o.tonalidad, 40), time_signature: txt(o.compas || '4', 4), audio_duration: Math.max(10, Math.min(600, +o.segundos || 30)), vocal_language: 'en' };
-    if (o.fuente) { campos.instruction = `Generate the ${txt(o.instrumento, 30)} track based on the audio context:`; campos.repainting_start = 0; campos.repainting_end = -1; f.append('src_audio', new Blob([Buffer.from(o.fuente)], { type: 'audio/wav' }), 'contexto.wav'); }
+    if (o.fuente && o.tarea === 'cover') campos.audio_cover_strength = Math.max(0.2, Math.min(1, +o.fidelidad || 0.7));
+    if (o.fuente && o.tarea !== 'cover') { campos.instruction = `Generate the ${txt(o.instrumento, 30)} track based on the audio context:`; campos.repainting_start = 0; campos.repainting_end = -1; }
+    if (o.fuente) { f.append('src_audio', new Blob([Buffer.from(o.fuente)], { type: 'audio/wav' }), 'contexto.wav'); }
     for (const [k, v] of Object.entries(campos)) f.append(k, String(v));
     enviar('gen', { texto: 'Generando la pista…' });
     const r = await fetch(GEN_URL + '/release_task', { method: 'POST', body: f, signal: AbortSignal.timeout(120000) }), j = await r.json().catch(() => ({}));
