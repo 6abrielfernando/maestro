@@ -1,13 +1,15 @@
 // Ventana de proyecto: lista de pistas (cabeceras), regla y visor de eventos con sus herramientas.
 const REGLA = 26, ALTO_AUTO = 54;
 const lienzo = $('lienzo'), g2 = lienzo.getContext('2d');
-const HERR = [['sel', '➤', 'Seleccionar (1)'], ['div', '✂', 'Dividir (3)'], ['bor', '⌫', 'Borrar (5)'], ['dib', '✎', 'Dibujar (8)'], ['mut', '✕', 'Enmudecer (7)']];
+const HERR = [['sel', '➤', 'Seleccionar (1)'], ['div', '✂', 'Dividir (3)'], ['bor', '⌫', 'Borrar (5)'], ['dib', '✎', 'Dibujar (8)'], ['mut', '✕', 'Enmudecer (7)'], ['magia', '', 'Selección mágica (9): marca un tramo de una pista y pide al asistente qué quieres ahí']];
+const SVG_MAGIA = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><defs><linearGradient id="gMagia" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset=".35" stop-color="#fbbf24"/><stop offset=".65" stop-color="#34d399"/><stop offset="1" stop-color="#60a5fa"/></linearGradient></defs><rect x="4.2" y="2" width="2.6" height="16" rx="1.3" fill="url(#gMagia)"/><path d="M13 3.2l1.1 2.9 2.9 1.1-2.9 1.1L13 11.2l-1.1-2.9L9 7.2l2.9-1.1z" fill="url(#gMagia)"/><path d="M15.2 12.2l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="url(#gMagia)"/></svg>';
 
 function pintarHerramientas() {
   const h = $('herr'); h.innerHTML = '';
-  for (const [id, ic, tit] of HERR) h.append(el('button', { class: A.herramienta === id ? 'on' : '', title: tit, text: ic, onclick: () => { A.herramienta = id; pintarHerramientas(); } }));
+  for (const [id, ic, tit] of HERR) { const b = el('button', { class: (A.herramienta === id ? 'on' : '') + (id === 'magia' ? ' magia' : ''), title: tit, text: ic, onclick: () => { A.herramienta = id; pintarHerramientas(); } }); if (id === 'magia') b.innerHTML = SVG_MAGIA; h.append(b); }
+  if (A.herramienta !== 'magia') A.magia = null;
   $('bRejilla').classList.toggle('on', A.rejilla.on);
-  lienzo.style.cursor = { sel: 'default', div: 'col-resize', bor: 'not-allowed', dib: 'crosshair', mut: 'pointer' }[A.herramienta];
+  lienzo.style.cursor = { sel: 'default', div: 'col-resize', bor: 'not-allowed', dib: 'crosshair', mut: 'pointer', magia: 'text' }[A.herramienta];
 }
 $('bRejilla').onclick = () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); };
 $('selRejilla').onchange = (e) => { A.rejilla.div = e.target.value === 'c' ? compas() : +e.target.value; e.target.blur(); pintar(); };
@@ -182,6 +184,7 @@ function dibujarArreglo() {
       g.globalAlpha = 1;
     }
   }
+  if (A.magia) { const fm = F.find((f) => f.tipo === 'pista' && f.t.id === A.magia.pista); if (fm) { const x0 = xDe(A.magia.ini), x1 = xDe(A.magia.fin), y0 = REGLA + fm.y - A.scrollY, gr = g.createLinearGradient(x0, 0, Math.max(x1, x0 + 1), 0); [['#f472b6', 0], ['#fbbf24', 0.25], ['#34d399', 0.5], ['#60a5fa', 0.75], ['#a78bfa', 1]].forEach(([c, p]) => gr.addColorStop(p, c)); g.save(); g.globalAlpha = 0.2; g.fillStyle = gr; g.fillRect(x0, y0, x1 - x0, fm.h); g.globalAlpha = 1; g.strokeStyle = gr; g.lineWidth = 2; g.strokeRect(x0 + 1, y0 + 1, Math.max(0, x1 - x0 - 2), fm.h - 2); g.restore(); } }
   if (arr.caja) { const c = arr.caja; g.strokeStyle = '#8b5cf6'; g.fillStyle = 'rgba(139,92,246,.12)'; g.fillRect(c.x0, c.y0, c.x1 - c.x0, c.y1 - c.y0); g.strokeRect(c.x0 + 0.5, c.y0 + 0.5, c.x1 - c.x0, c.y1 - c.y0); }
   g.restore();
   // Regla: compases, localizadores y cursor
@@ -212,6 +215,7 @@ lienzo.addEventListener('pointerdown', (e) => {
     if (e.altKey) { A.loc.r = ajustar(b); if (A.loc.l > A.loc.r) A.loc.l = A.loc.r; pintarTransporte(); pintar(); return; }
     arr.arrastre = { tipo: 'cursor' }; irA(ajustar(b)); return;
   }
+  if (A.herramienta === 'magia') { const fm = filaEn(y); if (!fm || fm.tipo !== 'pista' || fm.t.tipo === 'carpeta') { A.magia = null; pintar(); return; } const b0 = Math.max(0, ajustar(b)); A.selClips.clear(); A.selPista = fm.t.id; A.magia = { pista: fm.t.id, ini: b0, fin: b0 }; arr.arrastre = { tipo: 'magia', b0 }; pintarCabeceras(); pintar(); return; }
   const h = clipEn(x, y), f = h.f; if (!f) { A.selClips.clear(); irA(ajustar(b)); return; }
   if (f.tipo === 'auto') {
     const a = (f.t.auto[f.param] ||= { leer: true, escribir: false, puntos: [] }), y0 = REGLA + f.y - A.scrollY; let p = puntoEn(f, x, y);
@@ -240,6 +244,7 @@ lienzo.addEventListener('pointermove', (e) => {
     if (A.herramienta !== 'sel') return; const h = y > REGLA ? clipEn(x, y) : {}; lienzo.style.cursor = h.borde ? 'ew-resize' : h.f?.tipo === 'auto' ? 'crosshair' : 'default'; return;
   }
   if (d.tipo === 'cursor') { irA(ajustar(Math.max(0, b))); return; }
+  if (d.tipo === 'magia') { const b1 = Math.max(0, ajustar(b)); A.magia.ini = Math.min(d.b0, b1); A.magia.fin = Math.max(d.b0, b1); pintar(); return; }
   if (d.tipo === 'punto') { const y0 = REGLA + d.f.y - A.scrollY, i = d.a.puntos.indexOf(d.p), min = i > 0 ? d.a.puntos[i - 1].t : 0, max = i < d.a.puntos.length - 1 ? d.a.puntos[i + 1].t : Infinity; d.p.t = clamp(ajustar(b), min, max); d.p.v = valAuto(d.f.param, (y0 + d.f.h - 5 - y) / (d.f.h - 10)); estado(`${autoInfo(d.f.param).nombre}: ${d.f.param === 'pan' ? (d.p.v * 100).toFixed(0) : fmtDb(d.p.v) + ' dB'}`); pintar(); return; }
   if (d.tipo === 'crear') { d.c.len = Math.max(A.rejilla.div, ajustar(b, true) - d.c.ini); pintar(); return; }
   if (d.tipo === 'caja') { arr.caja = { x0: Math.min(d.x0, x), y0: Math.min(d.y0, y), x1: Math.max(d.x0, x), y1: Math.max(d.y0, y) }; A.selClips.clear(); for (const f of filas()) if (f.tipo === 'pista') for (const c of f.t.clips) { const r = rectClip(f.t, c, f); if (r.x < arr.caja.x1 && r.x + r.w > arr.caja.x0 && r.y < arr.caja.y1 && r.y + r.h > arr.caja.y0) A.selClips.add(c.id); } pintar(); return; }
@@ -260,6 +265,7 @@ lienzo.addEventListener('pointermove', (e) => {
 });
 lienzo.addEventListener('pointerup', (e) => {
   const d = arr.arrastre; arr.arrastre = null; arr.caja = null; arr.punto = null; if (!d) return;
+  if (d.tipo === 'magia') { if (!A.magia || A.magia.fin - A.magia.ini < 0.24) { A.magia = null; pintar(); return; } pintar(); iaSeleccion(A.magia); return; }
   if (d.tipo === 'punto') { estado(''); reiniciarSiSuena(); }
   if (d.tipo === 'caja' && !A.selClips.size && Math.abs(pos(e).x - d.x0) < 3) irA(ajustar(d.b));
   if ((d.tipo === 'mover' || d.tipo === 'borde') && d.movido) reiniciarSiSuena();

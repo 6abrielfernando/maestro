@@ -148,7 +148,7 @@ ipcMain.handle('motor:orden', async (_e, o) => {
   let version = null; try { version = fs.readFileSync(path.join(path.dirname(MAC ? path.resolve(r, '../../..') : r), 'version.txt'), 'utf8').trim(); } catch {}
   return { ok: true, version };
 });
-app.on('window-all-closed', () => { motorSep?.kill(); motorN?.kill(); genProc?.kill(); app.quit(); });
+app.on('window-all-closed', () => { motorSep?.kill(); motorN?.kill(); genProc?.kill(); yueProc?.kill(); app.quit(); });
 
 // ---------- asistente IA: habla con la API de Claude con la clave del usuario ----------
 // La clave se guarda cifrada con el almacén del sistema y no sale de este proceso.
@@ -210,9 +210,11 @@ ipcMain.handle('gen:orden', async (_e, o) => {
   try {
     if (!(await genArrancar())) return { ok: false, error: 'El generador no arrancó. Últimas líneas: ' + genCola.split(/\r?\n/).filter(Boolean).slice(-4).join(' | ').slice(-500) };
     const f = new FormData(), txt = (v, n) => String(v ?? '').slice(0, n);
-    const campos = { task_type: o.fuente ? 'lego' : 'text2music', prompt: txt(o.descripcion, 2000), lyrics: '[Instrumental]', audio_format: 'wav', batch_size: 1, inference_steps: 50, guidance_scale: 7, thinking: false, use_cot_caption: false, use_cot_language: false, use_format: false,
+    const campos = { task_type: !o.fuente ? 'text2music' : o.tarea === 'cover' ? 'cover' : 'lego', prompt: txt(o.descripcion, 2000), lyrics: '[Instrumental]', audio_format: 'wav', batch_size: 1, inference_steps: 50, guidance_scale: 7, thinking: false, use_cot_caption: false, use_cot_language: false, use_format: false,
       bpm: Math.round(+o.bpm || 120), key_scale: txt(o.tonalidad, 40), time_signature: txt(o.compas || '4', 4), audio_duration: Math.max(10, Math.min(600, +o.segundos || 30)), vocal_language: 'en' };
-    if (o.fuente) { campos.instruction = `Generate the ${txt(o.instrumento, 30)} track based on the audio context:`; campos.repainting_start = 0; campos.repainting_end = -1; f.append('src_audio', new Blob([Buffer.from(o.fuente)], { type: 'audio/wav' }), 'contexto.wav'); }
+    if (o.fuente && o.tarea === 'cover') campos.audio_cover_strength = Math.max(0.2, Math.min(1, +o.fidelidad || 0.7));
+    if (o.fuente && o.tarea !== 'cover') { campos.instruction = `Generate the ${txt(o.instrumento, 30)} track based on the audio context:`; campos.repainting_start = 0; campos.repainting_end = -1; }
+    if (o.fuente) { f.append('src_audio', new Blob([Buffer.from(o.fuente)], { type: 'audio/wav' }), 'contexto.wav'); }
     for (const [k, v] of Object.entries(campos)) f.append(k, String(v));
     enviar('gen', { texto: 'Generando la pista…' });
     const r = await fetch(GEN_URL + '/release_task', { method: 'POST', body: f, signal: AbortSignal.timeout(120000) }), j = await r.json().catch(() => ({}));
@@ -234,6 +236,42 @@ ipcMain.handle('gen:orden', async (_e, o) => {
     return { ok: false, error: 'El generador tardó demasiado.' };
   } catch (e) { return { ok: false, error: 'Fallo del generador: ' + e.message }; }
   finally { enviar('gen', { texto: '' }); }
+});
+
+// ---------- YuE2: segundo generador local (canción completa, o pieza instrumental a partir de una partitura). Solo PC con NVIDIA. ----------
+// Cada petición arranca Python, carga el modelo, genera y termina: así no ocupa la gráfica entre usos.
+const dirYue = () => path.join(process.env.LOCALAPPDATA || app.getPath('home'), 'StudioYuE2');
+const pyYue = () => process.env.ESTUDIO_YUE_PY || path.join(dirYue(), 'YuE', '.venv', process.platform === 'win32' ? 'Scripts\\python.exe' : 'bin/python');
+const yueInstalado = () => !!process.env.ESTUDIO_YUE_PY || (fs.existsSync(path.join(dirYue(), 'instalado.txt')) && fs.existsSync(pyYue()));
+const YUE_GUION = "# Lo escribe Studio. Genera con YuE2 lo que pide peticion.json y deja audio.flac en la carpeta de trabajo.\nimport json, sys, traceback\nfrom pathlib import Path\n\ndef decir(**k):\n    print(json.dumps(k, ensure_ascii=False), flush=True)\n\ndef main():\n    trabajo = Path(sys.argv[1]); p = json.loads((trabajo / \"peticion.json\").read_text(encoding=\"utf-8\"))\n    repo = Path(__file__).resolve().parent / \"YuE\"\n    from yue2 import YuE2Pipeline\n    base = dict(style=p[\"style\"], lyrics=p.get(\"lyrics\", \"\"), seed=int(p.get(\"seed\", 831001)), id=\"studio\")\n    decir(paso=\"Cargando YuE2\")\n    with YuE2Pipeline.from_pretrained(\"m-a-p/YuE2-3B\", device=\"auto\", memory_budget_gib=float(p.get(\"vram\", 16)), low_vram=True, progress=False) as pipe:\n        abc = p.get(\"abc\")\n        if p.get(\"instrumental\") and not abc:\n            # Flujo oficial de m\u00fasica sin voz: YuE2 escribe la partitura y la melod\u00eda de la voz pasa al instrumento\n            decir(paso=\"Escribiendo la partitura\")\n            plan = pipe.plan(cot=\"full\", **base)\n            if not plan.abc:\n                raise RuntimeError(\"YuE2 no devolvi\u00f3 partitura\")\n            sys.path.insert(0, str(repo / \"skills\" / \"yue2-music\" / \"instrumental\" / \"scripts\"))\n            from instrumentalize import convert_score\n            abc, _ = convert_score(plan.abc, overlap=\"vocal\", keep_chords=True)\n            (trabajo / \"partitura-original.abc\").write_text(plan.abc, encoding=\"utf-8\")\n        if abc:\n            (trabajo / \"partitura.abc\").write_text(abc, encoding=\"utf-8\")\n        decir(paso=\"Generando el audio\")\n        cot = p.get(\"cot\") or (\"full\" if abc else \"full\")\n        song = pipe(cot=cot, **({\"abc\": abc} if abc else {}), **base)\n        song.save(trabajo / \"audio.flac\")\n        decir(hecho=True, segundos=round(len(song.audio) / 48000, 1) if hasattr(song, \"audio\") else None, truncado=bool(getattr(song, \"truncated\", False)))\n\ntry:\n    main()\nexcept BaseException as e:\n    decir(error=f\"{type(e).__name__}: {e}\", traza=traceback.format_exc()[-1500:])\n    sys.exit(1)\n";
+let yueProc = null;
+ipcMain.handle('yue:estado', () => ({ instalado: yueInstalado(), ocupado: !!yueProc, carpeta: dirYue() }));
+ipcMain.handle('yue:orden', async (_e, o) => {
+  if (!yueInstalado()) return { ok: false, error: 'YuE2 no está instalado en este equipo.' };
+  if (yueProc) return { ok: false, error: 'YuE2 ya está generando otra cosa.' };
+  if (genProc) { genProc.kill(); genProc = null; }   // libera la gráfica: los dos modelos no caben a la vez
+  const { spawn } = require('child_process'), os = require('os');
+  const trabajo = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-yue2-')), guion = process.env.ESTUDIO_YUE_GUION || path.join(fs.existsSync(dirYue()) ? dirYue() : trabajo, 'studio_yue2.py');
+  try {
+    if (!process.env.ESTUDIO_YUE_GUION) fs.writeFileSync(guion, YUE_GUION);
+    const txt = (v, n) => String(v ?? '').slice(0, n);
+    fs.writeFileSync(path.join(trabajo, 'peticion.json'), JSON.stringify({ style: txt(o.estilo, 1200), lyrics: txt(o.letra, 6000), instrumental: !!o.instrumental, abc: o.abc ? txt(o.abc, 60000) : undefined, cot: ['full', 'melody', 'off'].includes(o.cot) ? o.cot : undefined, seed: Number.isInteger(o.semilla) && o.semilla >= 0 ? o.semilla : Math.floor(Math.random() * 2 ** 31), vram: 16 }));
+    const t0 = Date.now(); let cola = '', resto = '', fin = null;
+    enviar('gen', { texto: 'YuE2: arrancando…' });
+    const r = await new Promise((res) => {
+      yueProc = spawn(pyYue(), [guion, trabajo], { cwd: fs.existsSync(dirYue()) ? dirYue() : trabajo, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', TOKENIZERS_PARALLELISM: 'false' } });
+      const tope = setTimeout(() => yueProc?.kill(), 45 * 60000);
+      yueProc.stdout.on('data', (d) => { resto += d.toString('utf8'); let i; while ((i = resto.indexOf('\n')) >= 0) { const l = resto.slice(0, i).trim(); resto = resto.slice(i + 1); if (!l) continue; try { const j = JSON.parse(l); if (j.paso) enviar('gen', { texto: 'YuE2: ' + j.paso + '…' }); if (j.hecho || j.error) fin = j; } catch { cola = (cola + l + ' | ').slice(-1500); } } });
+      yueProc.stderr.on('data', (d) => { cola = (cola + d.toString('utf8')).slice(-1500); });
+      yueProc.on('error', (e) => { clearTimeout(tope); yueProc = null; res({ codigo: -1, error: e.message }); });
+      yueProc.on('exit', (c) => { clearTimeout(tope); yueProc = null; res({ codigo: c }); });
+    });
+    const audio = path.join(trabajo, 'audio.flac');
+    if (r.codigo !== 0 || !fs.existsSync(audio)) return { ok: false, error: 'YuE2 falló: ' + txt(fin?.error || r.error || cola.split(/\r?\n/).filter(Boolean).slice(-3).join(' | ') || 'sin detalle', 600) };
+    let partitura = null; try { partitura = fs.readFileSync(path.join(trabajo, 'partitura.abc'), 'utf8'); } catch {}
+    return { ok: true, datos: fs.readFileSync(audio), segundos: Math.round((Date.now() - t0) / 1000), truncado: !!fin?.truncado, partitura };
+  } catch (e) { return { ok: false, error: 'Fallo de YuE2: ' + e.message }; }
+  finally { enviar('gen', { texto: '' }); try { fs.rmSync(trabajo, { recursive: true, force: true }); } catch {} }
 });
 
 // ---------- proyectos ----------

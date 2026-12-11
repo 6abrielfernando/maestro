@@ -384,10 +384,10 @@ async function ordenIA(orden) {
 async function lanzarSeparador(c, t, orden, extra = {}) {
   if (trabajoIA) return { ok: false, error: 'Ya hay un proceso de IA en marcha.' };
   const r = await window.est.sepOrden({ orden, dir: A.dir, archivo: c.archivo, ...extra }); if (!r.ok) return r;
-  trabajoIA = { orden, clip: c.id, pista: t.id }; estado(orden === 'separar' ? 'IA: separando en pistas…' : 'IA: convirtiendo a MIDI…'); return { ok: true };
+  trabajoIA = { orden, clip: c.id, pista: t.id, virtual: c.id ? null : c }; estado(orden === 'separar' ? 'IA: separando en pistas…' : 'IA: convirtiendo a MIDI…'); return { ok: true };
 }
 window.est.al('sep', async (e) => {
-  if (!trabajoIA) return; const c = clip(trabajoIA.clip);
+  if (!trabajoIA) return; const c = trabajoIA.virtual || clip(trabajoIA.clip);   // virtual: un tramo mezclado a un archivo, sin evento propio
   if (e.evento === 'progreso') estado('IA: ' + e.texto + '…');
   else if (e.evento === 'porcentaje') estado($('estado').textContent.replace(/ \d+ %$/, '') + ` ${e.valor} %`);
   else if (e.evento === 'hecho' && c) {
@@ -517,7 +517,7 @@ const ATAJOS = [
   ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []],
   ['Edición', 'deshacer', 'Deshacer', ['Ctrl+Z']], ['Edición', 'rehacer', 'Rehacer', ['Ctrl+Shift+Z', 'Ctrl+Y']], ['Edición', 'cortar', 'Cortar', ['Ctrl+X']], ['Edición', 'copiar', 'Copiar', ['Ctrl+C']], ['Edición', 'pegar', 'Pegar', ['Ctrl+V']], ['Edición', 'duplicar', 'Duplicar', ['Ctrl+D']], ['Edición', 'suprimir', 'Suprimir', ['Delete', 'Backspace']],
   ['Edición', 'dividir', 'Dividir en el cursor', ['Alt+X']], ['Edición', 'silenciarEv', 'Enmudecer eventos', ['Shift+M']], ['Edición', 'todo', 'Seleccionar todo', ['Ctrl+A']], ['Edición', 'nada', 'Deseleccionar', ['Ctrl+Shift+A']], ['Edición', 'cuantizar', 'Cuantizar', ['Q']], ['Edición', 'transponer', 'Transponer…', []], ['Edición', 'edGrupo', 'Edición en grupo', ['K']],
-  ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Ajuste a la rejilla', ['J']],
+  ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMagia', 'Selección mágica (IA)', ['9']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Ajuste a la rejilla', ['J']],
   ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
   ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
   ['Audio', 'editorAudio', 'Abrir editor de muestras', []], ['Audio', 'hitpoints', 'Hitpoints', []], ['Audio', 'variaudio', 'VariAudio', []], ['Audio', 'detectarTempo', 'Detectar tempo', []], ['Audio', 'separar', 'Separar en pistas (IA)', []], ['Audio', 'aMidi', 'Audio a MIDI (IA)', []], ['Audio', 'editorTeclas', 'Abrir editor de teclas', []],
@@ -525,6 +525,7 @@ const ATAJOS = [
 ];
 // Órdenes que no pasan por el menú
 const ACC = {
+  herrMagia: () => { A.herramienta = 'magia'; pintarHerramientas(); },
   herrSel: () => { A.herramienta = 'sel'; pintarHerramientas(); }, herrDiv: () => { A.herramienta = 'div'; pintarHerramientas(); }, herrBor: () => { A.herramienta = 'bor'; pintarHerramientas(); }, herrDib: () => { A.herramienta = 'dib'; pintarHerramientas(); }, herrMut: () => { A.herramienta = 'mut'; pintarHerramientas(); },
   rejillaAlt: () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); },
   zoomMas: () => zoomTeclado(1.3), zoomMenos: () => zoomTeclado(1 / 1.3),
