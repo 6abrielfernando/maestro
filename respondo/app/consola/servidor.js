@@ -107,10 +107,17 @@ function crear(o) {
         o.alConectar?.();
         return;
       }
+      // Ordenadores emparejados por este aparato: se guardan aquí, en el ordenador, para que no se pierdan si el iPad borra sus datos
+      if (p === '/api/equipos' && req.method === 'POST') {
+        const d = await leer(req), tk = req.headers['x-token'] || url.searchParams.get('t') || '';
+        const txt = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+        const lista = (Array.isArray(d.equipos) ? d.equipos : []).slice(0, 16).map((e) => ({ base: txt(e?.base, 200), nombre: txt(e?.nombre, 80), token: txt(e?.token, 200), remota: txt(e?.remota, 200) })).filter((e) => /^https?:\/\/[^\s]+$/.test(e.base));
+        o.guardarEquipos?.(tk, lista); return json(res, 200, { ok: true });
+      }
       if (p === '/api/equipos') {
         const ahora = Date.now();
         for (const [k, v] of otros) if (ahora - v.visto > 20000) otros.delete(k);
-        return json(res, 200, { yo: { nombre: NOMBRE, base: baseFija(), remota: remotaBase }, otros: [...otros.values()].map(({ nombre, base, remota }) => ({ nombre, base, remota })) });
+        return json(res, 200, { yo: { nombre: NOMBRE, base: baseFija(), remota: remotaBase }, otros: [...otros.values()].map(({ nombre, base, remota }) => ({ nombre, base, remota })), guardados: o.equiposDe?.(req.headers['x-token'] || url.searchParams.get('t') || '') || [] });
       }
       if (p === '/api/accion' && req.method === 'POST') {
         const d = await leer(req);
