@@ -248,7 +248,9 @@ function abrirCompresor(t, i) {
   let cuenta = 0;
   const paso = () => {
     raf = requestAnimationFrame(paso); const fx = A.motor?.tiras.get(t.id)?.fx[i];
-    if (fx?.comp) { const e = pico(fx.anE), s = pico(fx.anS); nivE = Math.max(e, nivE - 1.2); nivS = Math.max(s, nivS - 1.2); red = fx.comp.reduction || 0; } else { nivE = nivS = MIN; red = 0; }
+    const dn = A.motor?.nativo ? A.motor.datosFx(t, i) : null;
+    if (dn) { const e = Math.max(MIN, ganADb(dn[1] || 1e-6)), s = Math.max(MIN, ganADb(dn[2] || 1e-6)); nivE = Math.max(e, nivE - 1.2); nivS = Math.max(s, nivS - 1.2); red = dn[0] || 0; }
+    else if (fx?.comp) { const e = pico(fx.anE), s = pico(fx.anS); nivE = Math.max(e, nivE - 1.2); nivS = Math.max(s, nivS - 1.2); red = fx.comp.reduction || 0; } else { nivE = nivS = MIN; red = 0; }
     if (++cuenta % 2 === 0) { hE.copyWithin(0, 1); hG.copyWithin(0, 1); hE[HIST - 1] = nivE; hG[HIST - 1] = red; }
     gr.textContent = red.toFixed(1) + ' dB'; gr.classList.toggle('on', red < -0.5); dibCurva(); dibHist(); dibMed();
   };
