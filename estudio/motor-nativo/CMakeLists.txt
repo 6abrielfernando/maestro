@@ -13,18 +13,25 @@ FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.
 FetchContent_MakeAvailable(JUCE)
 
 # ASIO (solo Windows): tarjetas de sonido con latencia baja. El SDK de Steinberg se descarga al preparar la compilación.
-# Si la descarga falla, el motor se compila igual, sin ASIO.
+# Se usa la versión 2.3.3: la 2.3.5 cambió los tipos (int32_t) y JUCE 8.0.4 no compila con ella.
+# Si la descarga falla o el archivo no es el esperado, el motor se compila igual, sin ASIO.
 set(STUDIO_ASIO 0)
 if(WIN32)
-  set(ASIO_DIR "${CMAKE_BINARY_DIR}/asiosdk")
+  set(ASIO_DIR "${CMAKE_BINARY_DIR}/asiosdk233")
+  set(ASIO_ZIP "${CMAKE_BINARY_DIR}/asiosdk233.zip")
   file(GLOB_RECURSE ASIO_H "${ASIO_DIR}/iasiodrv.h")
   if(NOT ASIO_H)
-    file(DOWNLOAD "https://www.steinberg.net/asiosdk" "${CMAKE_BINARY_DIR}/asiosdk.zip" STATUS ASIO_ST TLS_VERIFY ON TIMEOUT 120)
+    file(DOWNLOAD "https://download.steinberg.net/sdk_downloads/asiosdk_2.3.3_2019-06-14.zip" "${ASIO_ZIP}" STATUS ASIO_ST TLS_VERIFY ON TIMEOUT 120)
     list(GET ASIO_ST 0 ASIO_COD)
     if(ASIO_COD EQUAL 0)
-      file(MAKE_DIRECTORY "${ASIO_DIR}")
-      execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${CMAKE_BINARY_DIR}/asiosdk.zip" WORKING_DIRECTORY "${ASIO_DIR}" RESULT_VARIABLE ASIO_ZIP OUTPUT_QUIET ERROR_QUIET)
-      file(GLOB_RECURSE ASIO_H "${ASIO_DIR}/iasiodrv.h")
+      file(SHA256 "${ASIO_ZIP}" ASIO_SHA)
+      if(ASIO_SHA STREQUAL "bc425d9b98701af74b43639798566c48bc005af7328a2251cff722c1885076b2")
+        file(MAKE_DIRECTORY "${ASIO_DIR}")
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${ASIO_ZIP}" WORKING_DIRECTORY "${ASIO_DIR}" RESULT_VARIABLE ASIO_RES OUTPUT_QUIET ERROR_QUIET)
+        file(GLOB_RECURSE ASIO_H "${ASIO_DIR}/iasiodrv.h")
+      else()
+        message(WARNING "ASIO: el archivo descargado no es el esperado.")
+      endif()
     endif()
   endif()
   if(ASIO_H)
