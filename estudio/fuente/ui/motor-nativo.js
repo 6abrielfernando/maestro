@@ -20,7 +20,7 @@ class MotorNativo {
       if (t.tipo === 'audio') for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
       else if (t.tipo === 'inst') clips = t.clips.map((c) => ({ ini: c.ini, len: c.len, notas: c.notas, mute: c.mute }));
       const enRack = t.tipo === 'inst' && t.rack && (this.P.rack || []).some((r) => r.id === t.rack);
-      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, inserts: t.inserts, vsti: enRack ? undefined : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
+      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, inserts: t.inserts, vsti: enRack ? undefined : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, monitor: t.tipo === 'audio' && !!t.monitor, entrada: t.entrada, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
     }
     // Instrumentos del rack (F11): cada uno es un canal de mezcla que recibe las notas de las pistas asignadas
     for (const r of this.P.rack || []) pistas.push({ id: r.id, tipo: 'rack', vol: r.vol, pan: r.pan, mute: r.mute, solo: r.solo, out: r.out, envios: r.envios, inserts: r.inserts, vsti: r.on === false ? undefined : r.vsti, eq: r.eq, auto: r.auto, clips: [] });

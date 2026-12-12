@@ -1,6 +1,6 @@
 # Motor nativo de Studio: carga plugins VST3 (y AU en Mac) y saca el audio por la tarjeta.
 cmake_minimum_required(VERSION 3.22)
-project(StudioMotor VERSION 0.3.0 LANGUAGES C CXX)
+project(StudioMotor VERSION 0.3.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")

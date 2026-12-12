@@ -208,6 +208,16 @@ function iniciar(d) {
     // La lista va por nombre de aparato («iPad»): así la comparten Safari y la app de la pantalla de inicio, y sobrevive a volver a emparejar
     equiposDe: (t) => { const a = cfg.aparatos.find((x) => x.t === t); return (a && cfg.consolaEquipos?.[a.nombre]) || []; },
     guardarEquipos: (t, lista) => { const a = cfg.aparatos.find((x) => x.t === t); if (!a) return; cfg.consolaEquipos = { ...(cfg.consolaEquipos || {}), [a.nombre]: lista }; d.guardarConfig(); },
+    // Puente con Studio: Studio deja puerto y clave en un archivo de la misma cuenta, y solo escucha en este ordenador
+    studio: async (tipo, datos) => {
+      const ruta = require('path').join(require('electron').app.getPath('appData'), 'Studio', 'puente.json');
+      let pj; try { pj = JSON.parse(require('fs').readFileSync(ruta, 'utf8')); } catch { return { abierto: false }; }
+      if (!Number.isInteger(pj.puerto) || typeof pj.clave !== 'string') return { abierto: false };
+      try {
+        const r = await fetch('http://127.0.0.1:' + pj.puerto, { method: 'POST', headers: { 'x-puente': pj.clave, 'content-type': 'application/json' }, body: JSON.stringify({ tipo, datos }), signal: AbortSignal.timeout(6000) });
+        const j = await r.json().catch(() => ({})); return r.ok ? j : { abierto: tipo !== 'estado', error: j.error || 'Studio no responde.' };
+      } catch { return { abierto: false }; }
+    },
     nuevoToken: (t, nombre) => { cfg.aparatos.push({ t, nombre, desde: new Date().toISOString() }); d.guardarConfig(); d.mostrarIndicador(`Consola emparejada: ${nombre}`, 'ok', 3000); },
     accion,
     alConectar: () => srv.enviar('app', { alFrente }),
