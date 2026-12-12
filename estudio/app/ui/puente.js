@@ -1,6 +1,6 @@
 // Puente con Respondo: la Consola (iPad o iPhone) maneja Studio a través de un servidor local que abre el proceso principal.
 // Aquí llegan sus órdenes. Solo se aceptan las de esta lista: el puente no ejecuta código ni lee archivos.
-const PUENTE = { canal: null, cmds: null };
+const PUENTE = { canal: null, pads: null, cmds: null };
 const puentePista = (id) => { const t = [...A.P.pistas, ...(A.P.rack || []), A.P.master].find((x) => x.id === id); if (!t) throw new Error('Esa pista ya no existe.'); return t; };
 let puenteRepinta = 0; const puentePintar = () => { clearTimeout(puenteRepinta); puenteRepinta = setTimeout(() => { pintarCabeceras(); pintarInspector(); pintarMezclador(); }, 120); };
 // Mezcla a una pista de audio nueva lo que suena en la pista seleccionada (entre localizadores si hay ciclo, o todo), y enmudece la original
@@ -31,7 +31,7 @@ const PUENTE_ORDENES = {
     const cmp = compas(), b = A.motor.sonando ? A.motor.posBeat() : A.cursor, niv = (id) => { const v = A.motor.nivel?.(id); return Array.isArray(v) ? Math.max(v[0] || 0, v[1] || 0) : +v || 0; };
     const una = (t) => ({ id: t.id, nombre: t.nombre, tipo: t.tipo, color: t.color, vol: +(+t.vol).toFixed(1), pan: +(+t.pan).toFixed(2), mute: !!t.mute, solo: !!t.solo, arm: !!t.arm, monitor: !!t.monitor, nivel: +niv(t.id).toFixed(3) });
     return { abierto: true, proyecto: P.nombre, sonando: !!A.motor.sonando, grabando: !!A.grab, bpm: P.bpm, compas: P.compas.join('/'), posicion: `${Math.floor(b / cmp) + 1}.${Math.floor(b % cmp) + 1}`, ciclo: !!A.loc.ciclo, metronomo: !!P.metronomo,
-      herramienta: A.herramienta, sel: A.selPista, canal: PUENTE.canal, asistente: !!paneles.asistente, nativo: motorEsNativo(),
+      herramienta: A.herramienta, sel: A.selPista, canal: PUENTE.canal, pads: PUENTE.pads && esPads(pista(PUENTE.pads)) ? PUENTE.pads : null, hayPads: P.pistas.filter(esPads).map((t) => ({ id: t.id, nombre: t.nombre })), asistente: !!paneles.asistente, nativo: motorEsNativo(),
       pistas: [...P.pistas.filter((t) => t.tipo !== 'carpeta').map(una), ...(P.rack || []).map(una), { ...una(P.master), nombre: 'Salida', tipo: 'master' }] };
   },
   async cmd({ id }) {
@@ -66,6 +66,10 @@ const PUENTE_ORDENES = {
     A.sucio = true; puentePintar(); return { ok: true };
   },
   canalCerrar() { PUENTE.canal = null; return { ok: true }; },
+  // Pads en la consola: lista de los 16 y toque en directo
+  pads({ id }) { const t = pista(id || PUENTE.pads); if (!esPads(t)) throw new Error('Esa pista no es un instrumento Pads.'); return { id: t.id, nombre: t.nombre, pads: padsDe(t).map((p, i) => ({ i, nombre: p ? p.nombre : '', lleno: !!p, color: PAD_COLORES[i % 8] })) }; },
+  pad({ id, i, on, v }) { const t = pista(id); if (!esPads(t) || !(i >= 0 && i < 16) || !t.pads[i | 0]) return { ok: false }; tocarPad(t, i | 0, !!on, clamp(Math.round(+v || 110), 1, 127)); return { ok: true }; },
+  padsCerrar() { PUENTE.pads = null; return { ok: true }; },
 };
 window.est.al('puente', async ({ id, tipo, datos }) => { let r; try { const f = PUENTE_ORDENES[tipo]; if (!f) throw new Error('Petición desconocida.'); r = await f(datos || {}); } catch (e) { r = { error: e.message }; } window.est.puenteResp({ id, r }); });
 // Botón del editor de canal: lo abre también en la consola de Respondo

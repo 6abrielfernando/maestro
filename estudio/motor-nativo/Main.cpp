@@ -47,7 +47,7 @@ struct Ranura { std::unique_ptr<AudioPluginInstance> plug; std::unique_ptr<inter
 struct EnvioN { int a = -1; float gan = 0; bool pre = false; int num = 0; };
 struct PistaN {
   String id, tipo; std::vector<ClipAudio> clips; std::vector<NotaEv> notas; size_t sigNota = 0;
-  std::unique_ptr<AudioPluginInstance> inst; std::unique_ptr<interno::Sinte> sinte; String idInst; std::vector<Ranura> ins; std::vector<EnvioN> envios;
+  std::unique_ptr<AudioPluginInstance> inst; std::unique_ptr<interno::Sinte> sinte; std::unique_ptr<interno::Pads> pads; String idInst; std::vector<Ranura> ins; std::vector<EnvioN> envios;
   std::atomic<float> gan { 1 }, pan { 0 }, nivL { 0 }, nivR { 0 }; std::atomic<bool> mute { false }, solo { false }, audible { true };
   int destino = -1; AudioBuffer<float> buf; Bicuad eq[6]; float kAnt[4] = { -9, 0, 0, 0 }; bool mono = false; std::atomic<int> monitor { 0 };   // monitor: 0 no, 1 entrada izquierda, 2 derecha, 3 estéreo
   CriticalSection cerrojoMidi; MidiBuffer pendiente;
@@ -113,7 +113,7 @@ public:
           const float* o = c.datos->getReadPointer(jmin(ch, c.datos->getNumChannels() - 1)) + origen; float* d = b.getWritePointer(ch) + destino;
           for (int i = 0; i < cuantas; ++i) { const double r = rel0 + i / sr; const double f = jmin(1.0, r / c.fin, (c.dur - r) / c.fout); d[i] += o[i] * c.gan * (float) jmax(0.0, f); } }
       }
-      if (p.inst || p.sinte) {
+      if (p.inst || p.sinte || p.pads) {
         MidiBuffer midi; if (silenciar) for (int ch = 1; ch <= 16; ++ch) { midi.addEvent(MidiMessage::allNotesOff(ch), 0); midi.addEvent(MidiMessage::allSoundOff(ch), 0); }
         { const ScopedTryLock tm(p.cerrojoMidi); if (tm.isLocked() && ! p.pendiente.isEmpty()) { midi.addEvents(p.pendiente, 0, -1, 0); p.pendiente.clear(); } }
         if (toca) for (auto& f : p.fuentes) { auto cc = [&] (const Curva& c, int& ult, int num) { if (! c.hay()) return; const int v = jlimit(0, 127, roundToInt(c.en(t0))); if (v != ult) { ult = v; midi.addEvent(MidiMessage::controllerEvent(f.canal, num, v), 0); } };
@@ -122,7 +122,7 @@ public:
         if (toca) while (p.sigNota < p.notas.size() && p.notas[p.sigNota].seg < t1) { auto& e = p.notas[p.sigNota++];
           if (e.on && e.fuente >= 0 && e.fuente < (int) pistas.size()) { auto& origen = *pistas[(size_t) e.fuente]; if (origen.mute.load() || ! origen.audible.load()) continue; }   // pista MIDI enmudecida
           const int pos = jlimit(0, n - 1, (int) ((e.seg - t0) * sr)); midi.addEvent(e.on ? MidiMessage::noteOn(e.canal, e.n, (uint8) jlimit(1, 127, e.v)) : MidiMessage::noteOff(e.canal, e.n), pos); }
-        if (p.inst) procesarPlugin(*p.inst, b, n, midi); else p.sinte->procesar(b.getWritePointer(0), b.getWritePointer(1), n, midi);
+        if (p.inst) procesarPlugin(*p.inst, b, n, midi); else if (p.pads) p.pads->procesar(b.getWritePointer(0), b.getWritePointer(1), n, midi); else p.sinte->procesar(b.getWritePointer(0), b.getWritePointer(1), n, midi);
       }
       for (auto& r : p.ins) { if (! r.on) continue; if (r.plug) { MidiBuffer vacio; procesarPlugin(*r.plug, b, n, vacio); } else if (r.fx) r.fx->procesar(b.getWritePointer(0), b.getWritePointer(1), n); }
       for (auto& f : p.eq) if (f.activo) { f.procesar(b.getWritePointer(0), n, 0); f.procesar(b.getWritePointer(1), n, 1); }
@@ -153,7 +153,7 @@ public:
     if (tocaba) if (auto* w = escritor.load()) if (numEntradas > 0 && entrada[0]) { const float* izq = entrada[0]; const float* der = numEntradas > 1 && entrada[1] ? entrada[1] : entrada[0]; const float* dos[2] = { canalesGrab == 2 ? der : izq, canalesGrab == 0 ? der : nullptr }; w->write(dos, n); }
     for (int ch = 0; ch < canales; ++ch) if (salida[ch]) { if (ch < 2) FloatVectorOperations::copy(salida[ch], mezcla.getReadPointer(ch), n); else FloatVectorOperations::clear(salida[ch], n); }
   }
-  void audioDeviceAboutToStart(AudioIODevice* d) override { const ScopedLock l(cerrojo); preparar(d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples()); for (auto& p : pistas) { if (p->inst) p->inst->prepareToPlay(sr, bloqueMax); if (p->sinte) p->sinte->preparar(sr); for (auto& r : p->ins) { if (r.plug) r.plug->prepareToPlay(sr, bloqueMax); if (r.fx) r.fx->preparar(sr, bloqueMax); } } }
+  void audioDeviceAboutToStart(AudioIODevice* d) override { const ScopedLock l(cerrojo); preparar(d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples()); for (auto& p : pistas) { if (p->inst) p->inst->prepareToPlay(sr, bloqueMax); if (p->sinte) p->sinte->preparar(sr); if (p->pads) p->pads->preparar(sr); for (auto& r : p->ins) { if (r.plug) r.plug->prepareToPlay(sr, bloqueMax); if (r.fx) r.fx->preparar(sr, bloqueMax); } } }
   void audioDeviceStopped() override {}
 };
 
@@ -318,6 +318,14 @@ private:
         const bool enDb = k == "vol" || k.startsWith("env"); for (auto& q : *pts) c->p.push_back({ (double) q["t"] * seg, enDb ? (double) dbAGan((double) q["v"]) : (double) q["v"] }); std::sort(c->p.begin(), c->p.end()); }
       n->canalMidi = jlimit(1, 16, (int) t.getProperty("canal", 1));
       if ((tipo == "inst" || tipo == "rack") && t["vsti"].isObject()) { n->idInst = t["vsti"]["id"].toString(); n->inst = crearPlugin(n->id + "|-1", n->idInst, t["vsti"]["estado"].toString(), sr, bloque, fallos); }
+      else if (tipo == "inst" && t["rack"].toString().isEmpty() && t["pads"].isArray()) {
+        // Instrumento Pads: cada pad trae su muestra ya procesada por Studio
+        n->pads = std::make_unique<interno::Pads>(); n->pads->preparar(sr);
+        for (auto& q : *t["pads"].getArray()) { const int i = (int) q.getProperty("i", -1); const String archivo = q["archivo"].toString(); if (i < 0 || i > 15 || archivo.isEmpty()) continue;
+          const File f = File::isAbsolutePath(archivo) ? File(archivo) : dirAudio.getChildFile(archivo); const String clave = f.getFullPathName() + "|" + String(f.getLastModificationTime().toMilliseconds()) + "|" + String(sr);
+          if (cacheAudio.find(clave) == cacheAudio.end()) { auto b = std::make_shared<AudioBuffer<float>>(); if (! leerAudio(f, sr, *b)) { fallos.add("No se pudo leer " + archivo); continue; } cacheAudio[clave] = b; }
+          auto& pd = n->pads->pad[i]; pd.buf = cacheAudio[clave]; pd.gan = dbAGan((double) q.getProperty("gan", 0.0)); pd.pan = (float) jlimit(-1.0, 1.0, (double) q.getProperty("pan", 0.0)); pd.paso = std::pow(2.0, jlimit(-24.0, 24.0, (double) q.getProperty("tono", 0.0)) / 12.0); pd.grupo = (int) q.getProperty("grupo", 0); pd.mantener = (bool) q.getProperty("mantener", false); }
+      }
       else if (tipo == "inst" && t["rack"].toString().isEmpty()) { n->sinte = std::make_unique<interno::Sinte>(); n->sinte->p = interno::presetDe(t["inst"].toString()); n->sinte->preparar(sr); }
       if (n->sinte) { n->mono = true; if (auto* insM = t["inserts"].getArray()) for (auto& i : *insM) if (i.isObject() && (bool) i.getProperty("on", true) && (i["tipo"].toString() == "reverb" || i["tipo"].toString() == "comp" || i["tipo"].toString() == "vst")) n->mono = false; }   // el sinte interno es mono, como en el motor interno
       if (auto* ins = t["inserts"].getArray()) for (auto& i : *ins) { Ranura r; const int numR = (int) n->ins.size(); if (i.isObject() && i["tipo"].toString() == "vst") { r.idPlugin = i["id"].toString(); r.on = (bool) i.getProperty("on", true); r.plug = crearPlugin(n->id + "|" + String(numR), r.idPlugin, i["estado"].toString(), sr, bloque, fallos); }

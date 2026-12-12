@@ -48,6 +48,7 @@ const SINTES = {
   'Órgano': { osc: [['sine', 0, 0.7], ['sine', 12, 0.5], ['sine', 19, 0.3]], a: 0.008, d: 0.05, s: 1, r: 0.08, corte: 6000, envF: 0 },
   'Cuerdas': { osc: [['sawtooth', 0, 0.45, -9], ['sawtooth', 0, 0.45, 9], ['sawtooth', 12, 0.15]], a: 0.18, d: 0.6, s: 0.85, r: 0.5, corte: 3000, envF: 800 },
   'Batería': { bateria: true },
+  'Pads': { bateria: true, pads: true },   // 16 muestras propias: ver pads.js
 };
 let ruidoBuf = null;
 class Sinte {
@@ -133,7 +134,7 @@ class Motor {
       n.connect(s.pre); s.pre.connect(s.fader); s.fader.connect(s.pan); s.pan.connect(s.mute); s.mute.connect(s.post);
       s.fader.gain.value = dbAGan(t.vol); s.pan.pan.value = t.pan;
       if (!this.offline) { const sp = c.createChannelSplitter(2); s.anL = c.createAnalyser(); s.anR = c.createAnalyser(); s.anL.fftSize = s.anR.fftSize = 512; s.post.connect(sp); sp.connect(s.anL, 0); sp.connect(s.anR, 1); s.nodos.push(sp, s.anL, s.anR); }
-      if (t.tipo === 'inst') s.sinte = new Sinte(c, s.in, t.inst);
+      if (t.tipo === 'inst') s.sinte = esPads(t) ? new PadsWeb(c, s.in, t) : new Sinte(c, s.in, t.inst);
       this.tiras.set(t.id, s);
     }
     for (const s of this.tiras.values()) {
