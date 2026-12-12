@@ -169,6 +169,7 @@ window.est.al('motor', (e) => {
   else if (e.ev === 'bounce') { MotorNativo.alBounce?.(e); return; }
   else if (e.ev === 'grabado') { MotorNativo.alGrabado?.(e); return; }
   else if (e.ev === 'grabando') return;
+  else if (e.ev === 'dispositivos') { MotorNativo.alDispositivos?.(e); return; }
   else if (e.ev === 'proyecto') { if (e.fallos) aviso('Motor nativo: ' + e.fallos, 9000); return; }
   PLUG.pintar?.();
 });

@@ -3,6 +3,8 @@
 //   {"cmd":"escanear"}                    busca los plugins instalados (VST3 y, en Mac, Audio Units)
 //   {"cmd":"lista"}                       devuelve los plugins ya conocidos
 //   {"cmd":"dispositivos"}                tarjetas de sonido disponibles y la que está en uso
+//   {"cmd":"audio","tipo":"ASIO","salida":"…","entrada":"…","frecuencia":48000,"bloque":256}   elige la tarjeta (campo vacío: la predeterminada)
+//   {"cmd":"panelAudio"}                  abre el panel de control del controlador (ASIO)
 //   {"cmd":"cargar","id":"…"}             carga un plugin, lo conecta a la tarjeta y abre su ventana
 //   {"cmd":"nota","n":60,"vel":100,"ms":600}   toca una nota en el plugin cargado
 //   {"cmd":"render","segundos":1}         procesa sin tarjeta y devuelve el nivel (para pruebas)
@@ -191,6 +193,8 @@ private:
     if (cmd == "escanear") { conocidos.clear(); formatoEnCurso = -1; encontrados = 0; siguienteFormato(); }
     else if (cmd == "lista") lista();
     else if (cmd == "dispositivos") { abrirAudio(); informarAudio(); }
+    else if (cmd == "audio") ponerAudio(v);
+    else if (cmd == "panelAudio") { abrirAudio(); if (auto* dev = dispositivos.getCurrentAudioDevice()) if (dev->hasControlPanel() && dev->showControlPanel()) { dispositivos.closeAudioDevice(); dispositivos.restartLastAudioDevice(); } informarAudio(); }
     else if (cmd == "cargar") cargar(v["id"].toString(), (bool) v.getProperty("sinAudio", false));
     else if (cmd == "nota") nota((int) v.getProperty("n", 60), (int) v.getProperty("vel", 100), (int) v.getProperty("ms", 600));
     else if (cmd == "render") render((double) v.getProperty("segundos", 1.0));
@@ -401,7 +405,12 @@ private:
   bool abrirEntradas() {
     conectarMezclador(); auto* dev = dispositivos.getCurrentAudioDevice(); if (! dev) return false; if (dev->getActiveInputChannels().countNumberOfSetBits() > 0) return true;
     auto cfg = dispositivos.getAudioDeviceSetup(); cfg.useDefaultInputChannels = true;
-    if (cfg.inputDeviceName.isEmpty()) if (auto* tipo = dispositivos.getCurrentDeviceTypeObject()) { auto nombres = tipo->getDeviceNames(true); if (nombres.isEmpty()) return false; cfg.inputDeviceName = nombres[jlimit(0, nombres.size() - 1, tipo->getDefaultDeviceIndex(true))]; }
+    if (auto* tipo = dispositivos.getCurrentDeviceTypeObject()) {
+      auto nombres = tipo->getDeviceNames(true); if (nombres.isEmpty()) return false;
+      if (! tipo->hasSeparateInputsAndOutputs()) cfg.inputDeviceName = cfg.outputDeviceName;   // ASIO: un solo aparato para entrar y salir
+      else if (entradaElegida.isNotEmpty() && nombres.contains(entradaElegida)) cfg.inputDeviceName = entradaElegida;
+      else if (cfg.inputDeviceName.isEmpty()) cfg.inputDeviceName = nombres[jlimit(0, nombres.size() - 1, tipo->getDefaultDeviceIndex(true))];
+    }
     const auto error = dispositivos.setAudioDeviceSetup(cfg, true); dev = dispositivos.getCurrentAudioDevice();
     return error.isEmpty() && dev && dev->getActiveInputChannels().countNumberOfSetBits() > 0;
   }
@@ -425,12 +434,42 @@ private:
     auto error = dispositivos.initialiseWithDefaultDevices(0, 2);
     if (error.isNotEmpty()) emitir(obj({ { "ev", "aviso" }, { "texto", "Tarjeta de sonido: " + error } }));
   }
-  void informarAudio() {
+  // Elige controlador, salida, entrada, frecuencia y búfer. Lo que no viene (o viene vacío) se queda como está o toma el valor predeterminado.
+  // La entrada solo se recuerda: se abre al grabar o al monitorizar. Después de un cambio, Studio vuelve a mandar el proyecto.
+  String entradaElegida;
+  void ponerAudio(const var& v) {
+    abrirAudio(); mez.sonando = false; mez.callar = true;
+    const String tipo = v["tipo"].toString();
+    if (tipo.isNotEmpty() && tipo != dispositivos.getCurrentAudioDeviceType()) dispositivos.setCurrentAudioDeviceType(tipo, true);
+    auto cfg = dispositivos.getAudioDeviceSetup(); auto* t = dispositivos.getCurrentDeviceTypeObject();
+    if (v.hasProperty("salida")) {
+      auto sal = v["salida"].toString();
+      if (t) { auto n = t->getDeviceNames(false); if (sal.isEmpty() || ! n.contains(sal)) sal = n.size() > 0 ? n[jlimit(0, n.size() - 1, t->getDefaultDeviceIndex(false))] : String(); }
+      if (sal.isNotEmpty()) cfg.outputDeviceName = sal;
+    }
+    if (v.hasProperty("entrada")) entradaElegida = v["entrada"].toString();
+    auto* dev = dispositivos.getCurrentAudioDevice(); const bool hayEntradas = dev && dev->getActiveInputChannels().countNumberOfSetBits() > 0;
+    if (t && ! t->hasSeparateInputsAndOutputs()) { if (hayEntradas || cfg.inputDeviceName.isNotEmpty()) cfg.inputDeviceName = cfg.outputDeviceName; }
+    else if (hayEntradas && entradaElegida.isNotEmpty() && t && t->getDeviceNames(true).contains(entradaElegida)) cfg.inputDeviceName = entradaElegida;
+    const double f = (double) v.getProperty("frecuencia", 0.0); const int b = (int) v.getProperty("bloque", 0);
+    if (f > 0) cfg.sampleRate = f; if (b > 0) cfg.bufferSize = b; cfg.useDefaultOutputChannels = true;
+    auto error = dispositivos.setAudioDeviceSetup(cfg, true);
+    if (error.isNotEmpty()) emitir(obj({ { "ev", "aviso" }, { "texto", "Tarjeta de sonido: " + error } }));
+    if (dispositivos.getCurrentAudioDevice() == nullptr) { error = dispositivos.initialiseWithDefaultDevices(0, 2); if (error.isNotEmpty()) emitir(obj({ { "ev", "aviso" }, { "texto", "Tarjeta de sonido: " + error } })); }
+    informarAudio(true);
+  }
+  void informarAudio(bool cambio = false) {
     Array<var> tipos;
-    for (auto* t : dispositivos.getAvailableDeviceTypes()) { t->scanForDevices(); Array<var> salidas; for (auto& n : t->getDeviceNames(false)) salidas.add(n); tipos.add(obj({ { "tipo", t->getTypeName() }, { "salidas", salidas } })); }
-    auto* dev = dispositivos.getCurrentAudioDevice();
-    emitir(obj({ { "ev", "dispositivos" }, { "tipos", tipos }, { "enUso", dev ? dev->getName() : String() }, { "frecuencia", dev ? dev->getCurrentSampleRate() : 0.0 }, { "bloque", dev ? dev->getCurrentBufferSizeSamples() : 0 },
-                 { "latenciaMs", dev ? (dev->getOutputLatencyInSamples() + dev->getCurrentBufferSizeSamples()) * 1000.0 / dev->getCurrentSampleRate() : 0.0 } }));
+    for (auto* t : dispositivos.getAvailableDeviceTypes()) {
+      t->scanForDevices(); Array<var> salidas, entradas; for (auto& n : t->getDeviceNames(false)) salidas.add(n); for (auto& n : t->getDeviceNames(true)) entradas.add(n);
+      tipos.add(obj({ { "tipo", t->getTypeName() }, { "salidas", salidas }, { "entradas", entradas }, { "separadas", t->hasSeparateInputsAndOutputs() } }));
+    }
+    auto* dev = dispositivos.getCurrentAudioDevice(); const auto cfg = dispositivos.getAudioDeviceSetup(); Array<var> frecuencias, bloques;
+    if (dev) { for (auto f : dev->getAvailableSampleRates()) frecuencias.add(f); for (auto b : dev->getAvailableBufferSizes()) bloques.add(b); }
+    const double sr = dev ? dev->getCurrentSampleRate() : 0.0;
+    emitir(obj({ { "ev", "dispositivos" }, { "tipos", tipos }, { "tipoEnUso", dispositivos.getCurrentAudioDeviceType() }, { "enUso", dev ? dev->getName() : String() }, { "salida", cfg.outputDeviceName }, { "entrada", entradaElegida },
+                 { "frecuencia", sr }, { "bloque", dev ? dev->getCurrentBufferSizeSamples() : 0 }, { "frecuencias", frecuencias }, { "bloques", bloques }, { "panel", dev != nullptr && dev->hasControlPanel() }, { "cambio", cambio },
+                 { "latenciaMs", dev && sr > 0 ? (dev->getOutputLatencyInSamples() + dev->getCurrentBufferSizeSamples()) * 1000.0 / sr : 0.0 }, { "latenciaEntradaMs", dev && sr > 0 ? dev->getInputLatencyInSamples() * 1000.0 / sr : 0.0 } }));
   }
 };
 START_JUCE_APPLICATION(Motor)

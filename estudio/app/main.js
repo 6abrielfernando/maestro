@@ -138,6 +138,8 @@ ipcMain.handle('motor:orden', async (_e, o) => {
   if (!motorN) {
     try { motorN = spawn(r, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch (e) { motorN = null; return { ok: false, error: e.message }; }
     bufN = '';
+    // La tarjeta de sonido elegida en «Configuración de estudio» se aplica antes que cualquier otra orden
+    try { const au = leerAjustes().audioNativo; if (au && typeof au === 'object') motorN.stdin.write(JSON.stringify({ cmd: 'audio', tipo: String(au.tipo || ''), salida: String(au.salida || ''), entrada: String(au.entrada || ''), frecuencia: +au.frecuencia || 0, bloque: +au.bloque || 0 }) + '\n'); } catch {}
     motorN.stdout.on('data', (d) => { bufN += d.toString('utf8'); let i; while ((i = bufN.indexOf('\n')) >= 0) { const l = bufN.slice(0, i).trim(); bufN = bufN.slice(i + 1); if (l) { try { enviar('motor', JSON.parse(l)); } catch {} } } });
     motorN.on('exit', () => { motorN = null; enviar('motor', { ev: 'cerrado' }); }); motorN.on('error', (e) => { motorN = null; enviar('motor', { ev: 'error', texto: e.message }); });
   }
