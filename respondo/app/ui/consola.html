@@ -31,19 +31,19 @@
   .frente{background:var(--panel);border:1px solid var(--borde);border-radius:999px;padding:5px 12px;font-weight:600;color:var(--texto);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw}
 
   main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;min-height:0}
-  .botones{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1.5fr 1fr 1fr auto;gap:12px;min-height:0}
+  .botones{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:minmax(150px,1.5fr) minmax(108px,1fr) minmax(108px,1fr);gap:12px;min-height:0;overflow-y:auto;scrollbar-width:none}
   .b{position:relative;border:1px solid var(--borde);border-radius:var(--r);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.015));
     color:var(--texto);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:18px;text-align:left;
     -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:pointer;overflow:hidden;
     box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 10px 30px rgba(0,0,0,.35);transition:transform .08s,background .15s,border-color .15s;font:inherit}
   .b:active,.b.activo{transform:scale(.985)}
   .b .ic{position:absolute;top:16px;left:18px;width:34px;height:34px;opacity:.95}
+  /* en las baldosas pequeñas el icono va en la misma columna que el texto: así nunca se pisan */
+  .botones .b:not(.dictar){padding:14px 16px}.botones .b:not(.dictar) .ic{position:static;flex:none;width:28px;height:28px;margin-bottom:auto}
+  .b .s{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .b .t{font-size:22px;font-weight:800;letter-spacing:-.01em}
   .b .s{font-size:13px;color:var(--apagado);margin-top:2px}
   .b .k{position:absolute;top:18px;right:18px;font:600 11px ui-monospace,Menlo,monospace;color:var(--apagado);background:rgba(0,0,0,.35);border:1px solid var(--borde);border-radius:6px;padding:2px 6px}
-  .trackT{grid-column:1/3;min-height:64px;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px}
-  .trackT .ic{position:static;flex:none}
-  .trackT .t{font-size:18px}.trackT .s{margin:0 0 0 6px}
   .dictar{grid-column:1/3;background:linear-gradient(160deg,rgba(239,68,68,.22),rgba(239,68,68,.04) 60%),linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.01))}
   .dictar .t{font-size:34px}
   .dictar.activo{background:linear-gradient(160deg,rgba(239,68,68,.6),rgba(239,68,68,.25));border-color:rgba(239,68,68,.8)}
@@ -63,6 +63,16 @@
   .lado{display:flex;flex-direction:column;gap:12px;min-height:0}
   .respondo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   .respondo .b{min-height:120px}
+  /* tablero: adónde ir y qué ordenadores hay */
+  .dash{background:var(--panel);border:1px solid var(--borde);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:8px;flex:none;max-height:62%;overflow-y:auto;scrollbar-width:none}
+  .dash h3{margin:2px 2px 0;font-size:11px;font-weight:700;line-height:1.2;letter-spacing:.09em;text-transform:uppercase;color:var(--apagado);display:flex;align-items:center}
+  .dash h3 button{margin-left:auto;border:0;background:none;color:var(--morado);font-size:13px;font-weight:600;font-family:inherit;text-transform:none;letter-spacing:0;padding:4px 0;cursor:pointer}
+  .dIr{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .dIr button{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:14px;padding:12px;font:inherit;cursor:pointer;min-width:0}
+  .dIr svg{width:26px;height:26px;flex:none}.dIr b{display:block;font-size:15px}.dIr small{display:block;color:var(--apagado);font-size:12px;line-height:1.25}.dIr span{min-width:0}
+  .dIr button.vivo{border-color:rgba(34,197,94,.6);background:rgba(34,197,94,.1)}.dIr button.vivo small{color:var(--verde)}.dIr button.no{opacity:.6}
+  .dash .eq{padding:8px 10px}.dash .eq .pt{width:9px;height:9px;border-radius:50%;background:#55555f;flex:none}.dash .eq.actual .pt{background:var(--ambar)}.dash .eq.actual.ok .pt{background:var(--verde);box-shadow:0 0 8px var(--verde)}
+  .dash .btn{padding:9px 12px}
   .feed{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px;-webkit-overflow-scrolling:touch}
   .vacio{color:var(--apagado);font-size:14px;text-align:center;margin:auto;max-width:28em;line-height:1.55}
   /* Sin conexión: se ve la Consola atenuada detrás y un cartel delante */
@@ -112,7 +122,7 @@
   .arch small{display:block;color:var(--apagado);font-size:11px}
   .pasos{font:12px ui-monospace,Menlo,monospace;color:var(--apagado);margin-top:6px}
 
-  footer{display:flex;gap:8px;align-items:center}
+  footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}footer #caja{flex:1 1 200px}
   .chips{display:flex;gap:6px}
   .chip{border:1px solid var(--borde);background:var(--panel);color:var(--apagado);border-radius:999px;padding:9px 12px;font:600 13px/1 inherit;cursor:pointer}
   .chip.on{color:#fff;border-color:var(--morado);background:rgba(139,92,246,.25)}
@@ -203,6 +213,7 @@
     main{grid-template-columns:minmax(0,1fr);display:flex;flex-direction:column}
     .botones{grid-template-rows:200px 150px 150px auto}
     .feed{min-height:180px;overflow:visible}
+    .dash{max-height:none}.botones{overflow:visible}
     .vacio{margin:16px auto}
     footer{position:sticky;bottom:0;flex-wrap:wrap;padding:10px 0 calc(6px + env(safe-area-inset-bottom));background:var(--fondo);border-top:1px solid var(--borde)}
     footer input{flex-basis:100%}
@@ -223,21 +234,36 @@
   .sSup{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sSup b{font-size:17px}.sSup .sInfo{color:var(--apagado);font-size:13px;font-variant-numeric:tabular-nums;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .sModo{display:flex;border:1px solid var(--borde);border-radius:12px;overflow:hidden}.sModo button{border:0;background:#18181d;color:var(--apagado);font:600 13px/1 inherit;padding:11px 12px}.sModo button.on{background:var(--morado);color:#fff}
   .sCuerpo{flex:1;min-height:0;display:flex;gap:10px}
-  .sBotones{scrollbar-width:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:8px;align-content:start;overflow-y:auto}
-  .studio.conPad .sBotones{flex:0 0 min(46%,430px);grid-template-columns:repeat(auto-fill,minmax(70px,1fr))}.studio:not(.conPad) .sBotones{flex:1}
+  .sBotones{scrollbar-width:none;overflow-y:auto;min-width:0;min-height:0}
+  .studio.conPad .sBotones{flex:0 0 min(48%,450px)}.studio:not(.conPad) .sBotones{flex:1}
+  .sCols{display:flex;flex-direction:column;gap:8px}
+  /* sin trackpad: las cajas se reparten en columnas, de arriba abajo, sin dejar huecos */
+  .studio:not(.conPad) .sCols{display:block;columns:330px;column-gap:8px}.studio:not(.conPad) .sGrupo{break-inside:avoid;margin-bottom:8px}
+  @media (max-width:640px){.studio.conPad .sCuerpo{flex-direction:column}.studio.conPad .sBotones{flex:1 1 0}.studio.conPad .superficie{flex:0 0 24%}}
+  /* cada conjunto de botones va en su caja, con su título; primero lo que más se usa */
+  .sGrupo{container-type:inline-size;display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px;background:var(--panel);border:1px solid var(--borde);border-radius:16px;padding:8px;align-content:start}
+  .sGrupo>h4{grid-column:1/-1;margin:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;font-weight:700;line-height:1.2;letter-spacing:.09em;text-transform:uppercase;color:var(--apagado)}
+  .sGrupo.trans{grid-template-columns:repeat(6,1fr)}
+  .sGrupo.trans .sb{grid-column:span 2;min-height:54px}
+  @container (min-width:400px){.sGrupo.trans>.sb:not(.rec):not(.play){grid-column:span 1;font-size:11px;padding:6px 1px}}
+  .sGrupo.trans .sb.rec,.sGrupo.trans .sb.play{grid-column:span 3;min-height:96px;font-size:17px;border-radius:18px;border-width:2px}
+  .sGrupo.trans .sb.rec i,.sGrupo.trans .sb.play i{font-size:38px}
+  .sGrupo.trans .sb.rec{border-color:rgba(239,68,68,.55);background:rgba(239,68,68,.12)}.sGrupo.trans .sb.play{border-color:rgba(34,197,94,.55);background:rgba(34,197,94,.1)}
+  .sGrupo.escr{grid-template-columns:repeat(5,1fr)}.sGrupo.escr .sb{min-height:72px;font-size:13px}#sEscribir:empty,#dEscribir:empty{display:none}#dEscribir{flex-basis:100%;order:-1}.sGrupo.escr .sb i{font-size:24px}
+  .sb.dic{border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.12)}.sb.dic.activo{background:rgba(239,68,68,.6);border-color:var(--rojo)}.sb small{font-size:10px;color:var(--apagado);font-weight:500}
   .studio .superficie{flex:1;min-width:0;font-size:12px}
-  .sb{border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:14px;min-height:62px;padding:6px 4px;font:600 13px/1.15 inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-  .studio:not(.conPad) .sb{min-height:78px;font-size:14px}.sb i{font-style:normal;font-size:21px;line-height:1}.sb:active{background:#26262e}
+  .sb{min-width:0;border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:14px;min-height:62px;padding:6px 4px;font:600 13px/1.15 inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+  .studio:not(.conPad) .sb{min-height:70px;font-size:14px}.sb i{font-style:normal;font-size:21px;line-height:1}.sb:active{background:#26262e}
   .sb.on{background:var(--morado);border-color:var(--morado)}.sb.rec i{color:var(--rojo)}.sb.rec.on{background:var(--rojo);border-color:var(--rojo)}.sb.rec.on i{color:#fff}.sb.play.on{background:var(--verde);border-color:var(--verde);color:#06240f}
   .sb.ia{background:linear-gradient(135deg,rgba(244,114,182,.22),rgba(251,191,36,.18),rgba(52,211,153,.18),rgba(96,165,250,.22))}
-  .sb.doble{grid-column:span 2;flex-direction:row;gap:0;padding:0;overflow:hidden}.sb.doble span{flex:1;font-size:12px;color:var(--apagado)}.sb.doble button{border:0;background:transparent;color:var(--texto);font:700 15px/1 inherit;height:100%;flex:1;min-width:0;padding:0 2px}.sb.doble.ancho{grid-column:span 3}.sb.doble button:active{background:#26262e}
-  .sHerr{grid-column:1/-1;display:flex;gap:6px}.sHerr button{flex:1;border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:12px;height:46px;font:600 12px/1 inherit}.sHerr button.on{background:var(--morado);border-color:var(--morado)}
+  .sb.doble{grid-column:span 2;flex-direction:row;gap:0;padding:0;overflow:hidden}.sb.doble span{flex:1;font-size:12px;color:var(--apagado)}.sb.doble button{border:0;background:transparent;color:var(--texto);font:700 15px/1 inherit;height:100%;flex:1;min-width:0;padding:0 2px}.sb.doble.ancho{grid-column:1/-1}.sb.doble button:active{background:#26262e}
+  .sHerr{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.sHerr button{flex:1;border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:12px;height:46px;font:600 12px/1 inherit}.sHerr button.on{background:var(--morado);border-color:var(--morado)}
   .sMezcla{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;flex:0 0 auto;-webkit-overflow-scrolling:touch}
   .sTira{flex:0 0 74px;background:var(--panel);border:1px solid var(--borde);border-radius:14px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:6px}
   .sTira.sel{border-color:var(--morado)}.sTira.master{flex-basis:80px;background:#1b1b22}
   .sTira .nom{font-size:11px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-top:3px solid var(--c,#888);padding-top:4px;width:100%;text-align:center}
   .sTira .fad{position:relative;width:100%;height:var(--alto-fader,120px);display:flex;justify-content:center;gap:6px;touch-action:none}
-  .studio:not(.conPad) .sTira .fad{--alto-fader:190px}
+  .studio:not(.conPad) .sTira .fad{--alto-fader:150px}
   .sTira .carril{position:relative;width:26px;height:100%;border-radius:8px;background:#0c0c10;border:1px solid var(--borde)}
   .sTira .tapa{position:absolute;left:-5px;right:-5px;height:16px;border-radius:5px;background:#d4d4dc;box-shadow:0 1px 3px rgba(0,0,0,.6);transform:translateY(50%)}
   .sTira .vu{width:6px;height:100%;border-radius:3px;background:#0c0c10;position:relative;overflow:hidden}.sTira .vu u{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(0deg,var(--verde),var(--ambar) 80%,var(--rojo));height:0}
@@ -292,17 +318,19 @@
         <span class="t">Responde así…</span><span class="s">Mantén y di qué contestar. Lo revisas aquí antes de pegar</span>
         <span class="ondas"><i></i><i></i><i></i><i></i></span>
       </button>
-      <button class="b" id="tileStudio" hidden>
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21V10M9 21V4M14 21v-8M19 21V7"/><circle cx="4" cy="8" r="1.6"/><circle cx="14" cy="11" r="1.6"/></svg>
-        <span class="t">Studio</span><span class="s">Studio está abierto: transporte, mesa, herramientas y asistente</span>
-      </button>
-      <button class="b trackT" id="tileTrack">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
-        <span class="t">Trackpad y teclado</span><span class="s">Maneja el ordenador desde aquí, con los gestos del Mac</span>
-      </button>
     </section>
 
     <section class="lado">
+      <div class="dash">
+        <h3>Ir a</h3>
+        <div class="dIr">
+          <button id="tileTrack"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span><b>Trackpad y teclado</b><small>Maneja el ordenador</small></span></button>
+          <button id="tileStudio" class="no"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 21V10M9 21V4M14 21v-8M19 21V7"/><circle cx="4" cy="8" r="1.6"/><circle cx="14" cy="11" r="1.6"/></svg><span><b>Studio</b><small id="dStudio">No está abierto</small></span></button>
+        </div>
+        <h3>Ordenadores <button id="dAdmin">Administrar</button></h3>
+        <div id="dEquipos" style="display:flex;flex-direction:column;gap:6px"></div>
+        <button class="btn" id="dConectar">📷 Conectar otro ordenador</button>
+      </div>
       <div class="feed" id="feed">
         <div class="vacio" id="vacio">Mantén pulsado un botón y habla.<br>Handy transcribe en el ordenador y Claude hace el resto.<br><br>Lo delicado (cerrar apps, enviar) siempre te pide confirmación aquí.</div>
       </div>
@@ -315,6 +343,8 @@
       <button class="chip" data-para="idea">Idea</button>
       <button class="chip" data-para="instruccion">Respuesta</button>
     </div>
+    <button class="chip" id="bTeclear" title="Teclear en el ordenador: lo que escribes aquí aparece allí, letra a letra">⌨ Teclear</button>
+    <div id="dEscribir"></div>
     <input id="caja" placeholder="O escríbelo (o dicta con el micro del teclado)" enterkeyhint="send" autocomplete="off">
   </footer>
 </div>
@@ -365,6 +395,7 @@
   <div class="sCuerpo" id="sCuerpo">
     <div class="sBotones" id="sBotones"></div>
   </div>
+  <div id="sEscribir"></div>
   <div class="sMezcla" id="sMezcla"></div>
 </div>
 <div class="sCanal" id="sPadsV" hidden>
@@ -618,7 +649,9 @@ function enviarDictado(t) {
   dictadoEnviado = t;
 }
 
-document.querySelectorAll('[data-modo]').forEach((b) => {
+// En modo Studio la consola normal queda tapada: allí el aviso sale como mensaje flotante
+const avisoVoz = (m) => { if (!$('studio').hidden) toast(m); else tarjeta(`<div class="r">${esc(m)}</div>`, 'error'); };
+function engancharVoz(b) {
   let activo = false, sesion = null;
   const bajar = async (e) => {
     e.preventDefault();
@@ -630,11 +663,11 @@ document.querySelectorAll('[data-modo]').forEach((b) => {
       dictadoEnviado = ''; if (b.dataset.modo === 'dictar') abrirWs();
       $('burbuja').textContent = 'Escuchando…'; $('burbuja').hidden = false;
       try { sesion = escucharAqui((t) => { $('burbuja').textContent = t || 'Escuchando…'; if (b.dataset.modo === 'dictar') enviarDictado(t); }); }
-      catch (err) { activo = false; b.classList.remove('activo'); $('burbuja').hidden = true; tarjeta(`<div class="r">No pude usar el micrófono: ${esc(err.message)}</div>`, 'error'); }
+      catch (err) { activo = false; b.classList.remove('activo'); $('burbuja').hidden = true; avisoVoz('No pude usar el micrófono: ' + err.message); }
       return;
     }
     try { await api(b.dataset.modo, { estado: 'abajo', para: b.dataset.para }); }
-    catch (err) { activo = false; b.classList.remove('activo'); tarjeta(`<div class="r">${esc(err.message)}</div>`, 'error'); }
+    catch (err) { activo = false; b.classList.remove('activo'); avisoVoz(err.message); }
   };
   const subir = async () => {
     if (!activo) return;
@@ -663,7 +696,8 @@ document.querySelectorAll('[data-modo]').forEach((b) => {
   b.addEventListener('pointercancel', subir);
   b.addEventListener('lostpointercapture', subir);
   b.addEventListener('contextmenu', (e) => e.preventDefault());
-});
+}
+document.querySelectorAll('[data-modo]').forEach(engancharVoz);
 // Si la app se va al fondo con el botón pulsado, soltar
 document.addEventListener('visibilitychange', () => { if (document.hidden) api('dictar', { estado: 'arriba' }).catch(() => {}); });
 
@@ -676,8 +710,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) api('
 }));
 
 // ---------- caja de texto ----------
-document.querySelectorAll('.chip').forEach((c) => c.onclick = () => {
-  document.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === c));
+document.querySelectorAll('#chips .chip').forEach((c) => c.onclick = () => {
+  document.querySelectorAll('#chips .chip').forEach((x) => x.classList.toggle('on', x === c));
   paraTexto = c.dataset.para;
   $('caja').placeholder = { orden: 'Orden: «abre Chrome y ponlo a la derecha»', idea: 'Idea para el segundo cerebro', instruccion: 'Qué contestar: «dile que sí, el jueves»' }[paraTexto];
 });
@@ -697,7 +731,7 @@ function abrirWs() {
   const u = new URL(BASE);
   ws = new WebSocket(`${u.protocol === 'https:' ? 'wss' : 'ws'}://${u.host}/api/ws?t=${encodeURIComponent(token)}`);
   ws.onopen = () => { wsAbierto = true; tx({ t: 'p', on: punteroOn }); };
-  ws.onclose = () => { wsAbierto = false; if (!$('track').hidden || padEnStudio()) setTimeout(abrirWs, 800); };
+  ws.onclose = () => { wsAbierto = false; if (!$('track').hidden || padEnStudio() || !$('escribir').hidden) setTimeout(abrirWs, 800); };
 }
 const tx = (m) => { if (wsAbierto) ws.send(JSON.stringify(m)); };
 // «Plegado»: se activa solo si el sistema dice que la pantalla está doblada (segmentos de pantalla o postura),
@@ -726,13 +760,13 @@ let sens = Number(localStorage.getItem('consola:sens') || 1.4);
 $('sens').value = sens;
 $('sens').oninput = (e) => { sens = Number(e.target.value); localStorage.setItem('consola:sens', sens); };
 // El trackpad es la vista principal: se abre al arrancar. «Panel» lleva a los botones grandes y avisos.
-function abrirTrackpad() { $('track').hidden = false; abrirWs(); }
+function abrirTrackpad() { teclado(null); $('track').hidden = false; abrirWs(); }
 $('abrirTrack').onclick = $('tileTrack').onclick = abrirTrackpad;
 // Dictar e Intro a la izquierda o a la derecha, a gusto de cada uno (se recuerda en este aparato)
 const ponerLado = (l) => { $('zona').classList.toggle('izq', l !== 'der'); try { localStorage.setItem('consola:lado', l); } catch {} };
 ponerLado((() => { try { return localStorage.getItem('consola:lado'); } catch { return null; } })() || 'izq');
 $('cambiarLado').onclick = () => ponerLado($('zona').classList.contains('izq') ? 'der' : 'izq');
-$('cerrarTrack').onclick = () => { while ($('tfeed').lastChild) $('feed').prepend($('tfeed').lastChild); $('track').hidden = true; $('entrada').blur(); soltarArrastre(); ws?.close(); };
+$('cerrarTrack').onclick = () => { while ($('tfeed').lastChild) $('feed').prepend($('tfeed').lastChild); $('track').hidden = true; teclado(null); soltarArrastre(); ws?.close(); };
 
 // Gestos
 const sup = $('superficie');
@@ -921,7 +955,15 @@ document.querySelectorAll('[data-txt]').forEach((b) => b.onclick = () => {
 const ent = $('entrada');
 let enviado = '';
 const olvidarTexto = () => { ent.value = ''; enviado = ''; };
-$('bTeclado').onclick = () => { const e = $('escribir'); e.hidden = !e.hidden; olvidarTexto(); if (!e.hidden) ent.focus(); else ent.blur(); };
+// La caja de teclear es una sola y se lleva a la vista que la pida: trackpad, Studio o panel principal
+function teclado(sitio) {
+  const e = $('escribir'), abrir = !!sitio && (e.hidden || e.parentElement !== sitio);
+  olvidarTexto(); e.hidden = !abrir;
+  if (abrir) { if (e.parentElement !== sitio) sitio.append(e); abrirWs(); ent.focus(); } else ent.blur();
+  $('bTeclear')?.classList.toggle('on', abrir && sitio.id === 'dEscribir'); document.querySelector('.sb.tecl')?.classList.toggle('on', abrir && sitio.id === 'sEscribir');
+}
+$('bTeclado').onclick = () => teclado($('track'));
+$('bTeclear').onclick = () => teclado($('dEscribir'));
 // Al cerrar el teclado del iPhone/iPad (o tocar fuera), lo escrito no se arrastra al siguiente campo
 ent.addEventListener('blur', olvidarTexto);
 let modoLista = (() => { try { return localStorage.getItem('consola:lista') === '1'; } catch { return false; } })();
@@ -1042,6 +1084,22 @@ async function pintarSelector() {
     $('listaEq').append(fila);
   }
 }
+// Tablero del panel principal: los ordenadores guardados, cuál está en uso y si responde
+function pintarDash() {
+  const L = $('dEquipos'); L.innerHTML = '';
+  const todos = new Map(); if (!equipos.some((e) => e.base === CASA)) todos.set(CASA, { base: CASA, nombre: 'Este ordenador' });
+  for (const e of equipos) todos.set(e.base, e);
+  for (const e of todos.values()) {
+    const actual = e.base === BASE, emp = !!tokenDe(e.base), f = document.createElement('div'); f.className = 'eq' + (actual ? ' actual' + ($('punto').classList.contains('ok') ? ' ok' : '') : '');
+    f.innerHTML = '<span class="pt"></span><div class="n"><b></b><small></small></div>';
+    f.querySelector('b').textContent = (actual && $('equipo').textContent.length > 1 ? $('equipo').textContent : e.nombre) || e.base;
+    f.querySelector('small').textContent = actual ? ($('punto').classList.contains('ok') ? 'En uso · conectado' : 'En uso · sin respuesta') : emp ? 'Emparejado' : 'Sin emparejar';
+    if (!actual) { const b = document.createElement('button'); b.className = 'btn' + (emp ? ' pri' : ''); b.textContent = emp ? 'Usar' : 'Emparejar'; b.onclick = () => (emp ? cambiarA(e.base) : $('equipo').onclick()); f.append(b); }
+    L.append(f);
+  }
+}
+$('dAdmin').onclick = () => $('equipo').onclick(); $('dConectar').onclick = () => { $('equipo').onclick(); };
+setInterval(pintarDash, 2500); setTimeout(pintarDash, 300);
 $('eqTrack').onclick = () => $('equipo').onclick();
 $('equipo').onclick = () => { $('errSel').textContent = ''; $('selector').hidden = false; pintarSelector(); };
 $('cerrarSel').onclick = () => { $('selector').hidden = true; };
@@ -1146,7 +1204,7 @@ else { conectar(); abrirTrackpad(); }
 // ---------- modo Studio: cuando el DAW está abierto en el ordenador, la consola pasa a ser su superficie de control ----------
 // Dos formas de uso: con trackpad (botones a un lado y la superficie táctil al otro) y sin él (botones grandes y la mesa más alta).
 const ST = { e: null, abierto: false, visto: false, canal: null, canalId: null, arrastrando: null, t: 0, descartado: false };
-const padEnStudio = () => !$('studio').hidden && $('studio').classList.contains('conPad');
+const padEnStudio = () => !$('studio').hidden;   // en modo Studio el canal de teclado sigue abierto: Dictar, Intro y Borrar lo usan
 async function studio(tipo, datos) {
   const r = await fetch(BASE + '/api/studio', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ tipo, datos }) });
   if (!r.ok) return { abierto: false }; return r.json().catch(() => ({ abierto: false }));
@@ -1157,27 +1215,52 @@ function toast(texto) { const b = $('sToast'); if (!b) return; b.textContent = t
 const S_ETQ = { umbral: 'Umbral', ratio: 'Ratio', ataque: 'Ataque', relajacion: 'Relajación', ganancia: 'Ganancia', mezcla: 'Mezcla', decaimiento: 'Decaimiento', predelay: 'Predelay', brillo: 'Brillo', tiempo: 'Tiempo', realim: 'Realimentación', tono: 'Tono', cantidad: 'Cantidad', salida: 'Salida', corte: 'Corte', reson: 'Resonancia', tipo: 'Tipo' };
 const S_HERR = [['sel', '➤', 'Flecha'], ['div', '✂', 'Dividir'], ['bor', '⌫', 'Borrar'], ['dib', '✎', 'Dibujar'], ['mut', '✕', 'Mute'], ['magia', '✦', 'Mágica']];
 // [id, icono, texto, orden] — orden: comando de Studio, o función
-const S_BOTONES = [
-  ['rec', '●', 'Rec', () => sCmd('grabar')], ['play', '▶', 'Play', () => sCmd('play')], ['inicio', '⏮', 'Inicio', () => sCmd('inicio')], ['atras', '⏪', 'Atrás', null], ['adelante', '⏩', 'Adelante', null],
-  ['ciclo', '🔁', 'Ciclo', () => sCmd('ciclo')], ['metro', '🕑', 'Claqueta', () => sCmd('metronomo')],
-  ['mon', '🔈', 'Monitor', () => { const t = sSel(); if (!t || t.tipo !== 'audio') return toast('Selecciona una pista de audio.'); sOrden('pista', { id: t.id, monitor: !t.monitor }); }],
-  ['ia', '✦', 'Asistente', () => sCmd('asistente')],
-  ['copiar', '⧉', 'Copiar', () => sCmd('copiar')], ['pegar', '📋', 'Pegar', () => sCmd('pegar')], ['deshacer', '↶', 'Deshacer', () => sCmd('deshacer')], ['rehacer', '↷', 'Rehacer', () => sCmd('rehacer')],
-  ['dividir', '✂', 'Dividir', () => sCmd('dividir')], ['duplicar', '⎘', 'Duplicar', () => sCmd('duplicar')], ['suprimir', '🗑', 'Suprimir', () => sCmd('suprimir')],
-  ['bounce', '⤓', 'Bounce', () => { toast('Bounce de la pista seleccionada…'); sCmd('bounce'); }],
-  ['importar', '📥', 'Importar audio', () => { toast('Elige el archivo en el ordenador.'); sCmd('importarAudio'); }], ['exportar', '📤', 'Exportar audio', () => { toast('Elige las opciones en el ordenador.'); sCmd('exportar'); }],
-  ['guardar', '💾', 'Guardar', () => sCmd('guardar')], ['mezcla', '🎚', 'MixConsole', () => sCmd('mezclador')], ['canal', '⚙', 'Canal', () => { const t = sSel(); if (t) sAbrirCanal(t.id); else toast('Selecciona una pista.'); }],
-  ['pads', '▦', 'Pads', () => { const l = ST.e?.hayPads || []; if (!l.length) return toast('No hay ninguna pista con el instrumento Pads.'); sAbrirPads(l.find((x) => x.id === ST.e.sel)?.id || l[0].id); }],
-  ['pAudio', '＋', 'Pista audio', () => sCmd('pistaAudio')], ['pInst', '＋', 'Pista instr.', () => sCmd('pistaInst')],
+const S_B = {
+  rec: ['●', 'Rec', () => sCmd('grabar')], play: ['▶', 'Play', () => sCmd('play')], inicio: ['⏮', 'Inicio', () => sCmd('inicio')], atras: ['⏪', 'Atrás', null], adelante: ['⏩', 'Adelante', null],
+  ciclo: ['🔁', 'Ciclo', () => sCmd('ciclo')], metro: ['🕑', 'Claqueta', () => sCmd('metronomo')],
+  mon: ['🔈', 'Monitor', () => { const t = sSel(); if (!t || t.tipo !== 'audio') return toast('Selecciona una pista de audio.'); sOrden('pista', { id: t.id, monitor: !t.monitor }); }],
+  ia: ['✦', 'Asistente', () => sCmd('asistente')],
+  copiar: ['⧉', 'Copiar', () => sCmd('copiar')], pegar: ['📋', 'Pegar', () => sCmd('pegar')], deshacer: ['↶', 'Deshacer', () => sCmd('deshacer')], rehacer: ['↷', 'Rehacer', () => sCmd('rehacer')],
+  dividir: ['✂', 'Dividir', () => sCmd('dividir')], duplicar: ['⎘', 'Duplicar', () => sCmd('duplicar')], suprimir: ['🗑', 'Suprimir', () => sCmd('suprimir')],
+  bounce: ['⤓', 'Bounce', () => { toast('Bounce de la pista seleccionada…'); sCmd('bounce'); }],
+  importar: ['📥', 'Importar audio', () => { toast('Elige el archivo en el ordenador.'); sCmd('importarAudio'); }], exportar: ['📤', 'Exportar audio', () => { toast('Elige las opciones en el ordenador.'); sCmd('exportar'); }],
+  guardar: ['💾', 'Guardar', () => sCmd('guardar')], mezcla: ['🎚', 'MixConsole', () => sCmd('mezclador')], canal: ['⚙', 'Canal', () => { const t = sSel(); if (t) sAbrirCanal(t.id); else toast('Selecciona una pista.'); }],
+  pads: ['▦', 'Pads', () => { const l = ST.e?.hayPads || []; if (!l.length) return toast('No hay ninguna pista con el instrumento Pads.'); sAbrirPads(l.find((x) => x.id === ST.e.sel)?.id || l[0].id); }],
+  pAudio: ['＋', 'Pista audio', () => sCmd('pistaAudio')], pInst: ['＋', 'Pista instr.', () => sCmd('pistaInst')],
+};
+// Conjuntos, por orden de uso. «trans» lleva Rec y Play grandes; «escr» lleva Dictar, Intro y Borrar, como la consola normal.
+const S_GRUPOS = [
+  ['trans', 'Transporte', ['rec', 'play', 'inicio', 'atras', 'adelante', 'ciclo', 'metro', 'mon']],
+  ['escr', 'Escribir', ['*dictar', '*intro', '*borrar', '*teclado', 'ia']],
+  ['herr', 'Herramienta', ['*herr']],
+  ['edi', 'Edición', ['copiar', 'pegar', 'deshacer', 'rehacer', 'dividir', 'duplicar', 'suprimir']],
+  ['pista', 'Pista', ['pAudio', 'pInst', 'canal', 'pads', 'bounce', '*tono']],
+  ['proy', 'Proyecto y vista', ['guardar', 'importar', 'exportar', 'mezcla', '*zoom']],
 ];
 const sSel = () => ST.e?.pistas?.find((p) => p.id === ST.e.sel);
 function sMontar() {
-  const B = $('sBotones'); B.innerHTML = '';
-  for (const [id, ic, txt, f] of S_BOTONES) { const b = document.createElement('button'); b.className = 'sb ' + id; b.dataset.id = id; b.innerHTML = `<i>${ic}</i>${txt}`; if (f) b.onclick = f; else sRecorrer(b, id === 'atras' ? -1 : 1); B.append(b); }
-  const doble = (titulo, lista) => { const d = document.createElement('div'); d.className = 'sb doble' + (lista.length > 2 ? ' ancho' : ''); const s = document.createElement('span'); s.textContent = titulo; lista.forEach(([t, f], i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; if (i === lista.length / 2) d.append(s); d.append(b); }); B.append(d); };
-  doble('Tono', [['−12', () => sOrden('transportar', { semis: -12 })], ['−1', () => sOrden('transportar', { semis: -1 })], ['+1', () => sOrden('transportar', { semis: 1 })], ['+12', () => sOrden('transportar', { semis: 12 })]]);
-  doble('Zoom', [['−', () => sCmd('zoomMenos')], ['+', () => sCmd('zoomMas')]]);
-  const h = document.createElement('div'); h.className = 'sHerr'; h.id = 'sHerr'; for (const [id, ic, txt] of S_HERR) { const b = document.createElement('button'); b.dataset.h = id; b.textContent = ic + ' ' + txt; b.onclick = () => sOrden('herramienta', { id }); h.append(b); } B.prepend(h);
+  const B = document.createElement('div'); B.className = 'sCols'; $('sBotones').replaceChildren(B);
+  const boton = (cls, ic, txt, pie) => { const b = document.createElement('button'); b.className = 'sb ' + cls; b.dataset.id = cls; b.innerHTML = `<i>${ic}</i>${txt}${pie ? `<small>${pie}</small>` : ''}`; return b; };
+  const doble = (titulo, lista) => { const d = document.createElement('div'); d.className = 'sb doble' + (lista.length > 2 ? ' ancho' : ''); const s = document.createElement('span'); s.textContent = titulo; lista.forEach(([t, f], i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; if (i === lista.length / 2) d.append(s); d.append(b); }); return d; };
+  const ESPECIAL = {
+    dictar: () => { const b = boton('dic', '🎙', 'Dictar', 'mantén'); b.dataset.modo = 'dictar'; b.style.touchAction = 'none'; engancharVoz(b); return b; },
+    intro: () => { const b = boton('intro', '⏎', 'Intro'); b.onclick = () => atajo('Return'); return b; },
+    borrar: () => { const b = boton('borra', '⌫', 'Borrar', 'mantén'); let ini = 0, rep = 0; const parar = () => { clearTimeout(ini); clearInterval(rep); b.classList.remove('on'); };
+      b.style.touchAction = 'none'; b.onpointerdown = (ev) => { ev.preventDefault(); parar(); b.classList.add('on'); tx({ t: 'd', n: 1 }); ini = setTimeout(() => { rep = setInterval(() => tx({ t: 'd', n: 1 }), 70); }, 420); };
+      b.onpointerup = b.onpointercancel = b.onpointerleave = parar; return b; },
+    teclado: () => { const b = boton('tecl', '⌨', 'Teclado'); b.onclick = () => teclado($('sEscribir')); return b; },
+    herr: () => { const h = document.createElement('div'); h.className = 'sHerr'; h.id = 'sHerr'; for (const [id, ic, txt] of S_HERR) { const b = document.createElement('button'); b.dataset.h = id; b.textContent = ic + ' ' + txt; b.onclick = () => sOrden('herramienta', { id }); h.append(b); } return h; },
+    tono: () => doble('Tono', [['−12', () => sOrden('transportar', { semis: -12 })], ['−1', () => sOrden('transportar', { semis: -1 })], ['+1', () => sOrden('transportar', { semis: 1 })], ['+12', () => sOrden('transportar', { semis: 12 })]]),
+    zoom: () => doble('Zoom', [['−', () => sCmd('zoomMenos')], ['+', () => sCmd('zoomMas')]]),
+  };
+  for (const [cls, titulo, lista] of S_GRUPOS) {
+    const g = document.createElement('div'); g.className = 'sGrupo ' + cls; const h = document.createElement('h4'); h.textContent = titulo; g.append(h);
+    for (const id of lista) {
+      if (id[0] === '*') { g.append(ESPECIAL[id.slice(1)]()); continue; }
+      const [ic, txt, f] = S_B[id], b = boton(id, ic, txt); if (f) b.onclick = f; else sRecorrer(b, id === 'atras' ? -1 : 1); g.append(b);
+    }
+    B.append(g);
+  }
 }
 // Atrás y Adelante. Un toque: un paso corto. Mantener: avanza a velocidad constante en pantalla, así que con el zoom alejado recorre más.
 // Dos toques seguidos: salta 4 compases.
@@ -1277,10 +1360,10 @@ $('sCanalCerrar').onclick = () => { $('sCanal').hidden = true; ST.canalId = null
 // Entrar y salir del modo Studio. La superficie táctil es la misma del trackpad normal: se lleva de un sitio a otro.
 function sModo(conPad) {
   $('studio').classList.toggle('conPad', conPad); $('sConPad').classList.toggle('on', conPad); $('sSinPad').classList.toggle('on', !conPad); try { localStorage.setItem('consola:studioPad', conPad ? '1' : '0'); } catch {}
-  const s = $('superficie'); if (conPad) { $('sCuerpo').append(s); abrirWs(); } else { $('zona').prepend(s); if ($('track').hidden) try { ws?.close(); } catch {} }
+  const s = $('superficie'); if (conPad) $('sCuerpo').append(s); else $('zona').prepend(s); abrirWs();
 }
-function sEntrar() { if (!$('studio').hidden) return; if (!$('sBotones').children.length) sMontar(); $('studio').hidden = false; let p = '1'; try { p = localStorage.getItem('consola:studioPad') ?? '1'; } catch {} sModo(p === '1'); sSondear(true); }
-function sSalir(descartar) { if (descartar) ST.descartado = true; $('sCanal').hidden = true; $('sPadsV').hidden = true; $('zona').prepend($('superficie')); $('studio').hidden = true; if ($('track').hidden) try { ws?.close(); } catch {} sSondear(true); }
+function sEntrar() { if (!$('studio').hidden) return; teclado(null); if (!$('sBotones').children.length) sMontar(); $('studio').hidden = false; let p = '1'; try { p = localStorage.getItem('consola:studioPad') ?? '1'; } catch {} sModo(p === '1'); sSondear(true); }
+function sSalir(descartar) { teclado(null); if (descartar) ST.descartado = true; $('sCanal').hidden = true; $('sPadsV').hidden = true; $('zona').prepend($('superficie')); $('studio').hidden = true; if ($('track').hidden) try { ws?.close(); } catch {} sSondear(true); }
 $('sConPad').onclick = () => sModo(true); $('sSinPad').onclick = () => sModo(false); $('sSalir').onclick = () => sSalir(true);
 // Sondeo: rápido con el modo abierto (para vúmetros y transporte), lento si no. Si Studio se abre, la consola cambia sola una vez.
 async function sSondear(ya) {
@@ -1291,10 +1374,10 @@ async function sSondear(ya) {
   if (ST.abierto && $('studio').hidden && !ST.descartado) sEntrar();
   if (!ST.abierto && !$('studio').hidden) { sSalir(false); toast('Studio se ha cerrado.'); }
   if (ST.abierto && !$('studio').hidden) sPintar();
-  $('tileStudio').hidden = !ST.abierto;
+  $('tileStudio').classList.toggle('vivo', ST.abierto); $('tileStudio').classList.toggle('no', !ST.abierto); $('dStudio').textContent = ST.abierto ? (ST.e?.proyecto ? 'Abierto · ' + ST.e.proyecto : 'Abierto') : 'No está abierto';
   ST.t = setTimeout(sSondear, !ST.abierto ? 3000 : $('studio').hidden ? 2500 : 180);
 }
-$('tileStudio').onclick = () => { ST.descartado = false; sEntrar(); };
+$('tileStudio').onclick = () => { if (!ST.abierto) return toast('Studio no está abierto en este ordenador.'); ST.descartado = false; sEntrar(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sSondear(true); });
 setTimeout(sSondear, 1200);
 </script>
