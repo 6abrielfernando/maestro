@@ -1,6 +1,6 @@
 {
- "version": "0.8.0",
- "notas": "Nuevo instrumento Pads: 16 pads de muestras. Arrastra audios desde una carpeta o desde el arreglo, tócalos y edita cada pad: inicio y final, fundidos con curva, punch, EQ y compresor. También se toca desde el iPad.",
+ "version": "0.8.1",
+ "notas": "La consola de Respondo mueve el cursor: atrás y adelante, con paso, recorrido continuo según el zoom y salto de 4 compases.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -8,7 +8,7 @@
   "main.js": "45cc13f06ae7bc4de07d8d1e38e665ae72990894dc50592ad3bb6a5899e15677",
   "preload.js": "634513fd30e5889dde020f4b72390aeff3ada3f152e46ebb0ae8ac2e56fa5de1",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "00e676c768887d34e579458ef7fe02645040912014bdf240d7fc3113f76dc4c7",
+  "package.json": "7177d2a5786858a660627d62e0430a6be4aef8c9ea7c47f943a69d1ada677356",
   "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
@@ -26,7 +26,7 @@
   "ui/motor-nativo.js": "bf7391823b0a4e410fa1ce58a88d050c76bc98d20e28abdf9da5349411b25c7d",
   "ui/pads.js": "a60450687eb7afa50f153e93ca5c0a860a6c0ac3b02e81d8b85164a65d68677f",
   "ui/proceso.js": "547a8d4ae1942a5d5ced881f32ed600e2ec31d8abca428d74ea641f5f916ab9c",
-  "ui/puente.js": "9cf1afae6fdd79c6e9774e166474b1e99fa617cd73cd744f4351789db0dffc2a",
+  "ui/puente.js": "b76dc27467d5cd4adb7943c4f2327d11dc20db542d870c043cf4f3e1344c7234",
   "ui/teclas.js": "d05ad9d56cc2af29a0050effb8e2e8c9e2e78770845b73adca941b3c38838e25",
   "ui/util.js": "484d9aab3bb4e9549190f467f2f3ba7c91739df77abc104e3eba8e22463fb5bb"
  }

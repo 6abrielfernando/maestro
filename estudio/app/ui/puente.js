@@ -49,6 +49,16 @@ const PUENTE_ORDENES = {
     if (sel && t.id !== 'master') { A.selPista = t.id; pintar(); }
     A.sucio = true; puentePintar(); return { ok: true };
   },
+  // Mover el cursor desde la consola. «px» son píxeles de pantalla: con el zoom alejado, el mismo gesto recorre más música.
+  mover({ dir, px, compases }) {
+    if (A.grab) return { ok: false, error: 'No se mueve el cursor durante una grabación.' };
+    const cmp = compas(), d = dir < 0 ? -1 : 1; let b = A.motor.sonando ? A.motor.posBeat() : A.cursor;
+    if (compases) b = d < 0 ? (Math.ceil(b / cmp - 1e-6) - compases) * cmp : (Math.floor(b / cmp + 1e-6) + compases) * cmp;
+    else b += d * clamp(+px || 40, 1, 2000) / A.zoom;
+    b = Math.max(0, b); irA(b);
+    const ancho = ($('lienzo')?.clientWidth || 800) / A.zoom; if (b < A.scrollX || b > A.scrollX + ancho * 0.95) { A.scrollX = Math.max(0, b - ancho * (d < 0 ? 0.8 : 0.2)); pintar(); }
+    return { ok: true, pos: +b.toFixed(3) };
+  },
   transportar({ semis }) { const n = transportar(+semis); return { ok: n > 0, notas: n, error: n ? undefined : 'Selecciona un evento MIDI o una pista de instrumento.' }; },
   herramienta({ id }) { if (!HERR.some((h) => h[0] === id)) throw new Error('Herramienta desconocida.'); A.herramienta = id; pintarHerramientas(); return { ok: true }; },
   // Editor de canal en la consola: EQ, inserciones propias y envíos
