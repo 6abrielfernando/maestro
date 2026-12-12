@@ -16,6 +16,8 @@
 //   {"cmd":"editor","pista":"…","ranura":-1}    abre la ventana de un plugin (-1: el instrumento)
 //   {"cmd":"estados"}                           devuelve el estado de cada plugin, para guardarlo con el proyecto
 //   {"cmd":"midi","pista":"…","on":true,"n":60,"v":100}   nota en directo al instrumento de una pista (teclado MIDI)
+//   {"cmd":"entradas"}                    abre las entradas de la tarjeta y dice qué canales tiene
+//   Canales de entrada de una pista: "st" (1+2), "l" (1), "r" (2), "m3" (mono, canal 3), "s3" (estéreo, canales 3+4)
 //   {"cmd":"grabar","archivo":"…wav","canales":"st"}   prepara la grabación de la entrada; empieza con el siguiente play y acaba con stop
 //   {"cmd":"bounce","desde":0,"hasta":16,"archivo":"…wav"}   mezcla a un archivo sin tarjeta
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -51,7 +53,7 @@ struct PistaN {
   String id, tipo; std::vector<ClipAudio> clips; std::vector<NotaEv> notas; size_t sigNota = 0;
   std::unique_ptr<AudioPluginInstance> inst; std::unique_ptr<interno::Sinte> sinte; std::unique_ptr<interno::Pads> pads; String idInst; std::vector<Ranura> ins; std::vector<EnvioN> envios;
   std::atomic<float> gan { 1 }, pan { 0 }, nivL { 0 }, nivR { 0 }; std::atomic<bool> mute { false }, solo { false }, audible { true };
-  int destino = -1; AudioBuffer<float> buf; Bicuad eq[6]; float kAnt[4] = { -9, 0, 0, 0 }; bool mono = false; std::atomic<int> monitor { 0 };   // monitor: 0 no, 1 entrada izquierda, 2 derecha, 3 estéreo
+  int destino = -1; AudioBuffer<float> buf; Bicuad eq[6]; float kAnt[4] = { -9, 0, 0, 0 }; bool mono = false; std::atomic<int> monA { -1 }, monB { -1 };   // monitor: canales de entrada de la tarjeta que se oyen por esta pista (monA < 0: no; monB < 0: mono)
   CriticalSection cerrojoMidi; MidiBuffer pendiente;
   Curva aVol, aPan, aEnv[4]; std::vector<FuenteMidi> fuentes; int rackDestino = -1, canalMidi = 1;
 };
@@ -63,7 +65,7 @@ public:
   double sr = 48000; int bloqueMax = 512; double bpm = 120; CriticalSection cerrojo;
   std::atomic<bool> sonando { false }; std::atomic<double> posSeg { 0 }; std::atomic<bool> callar { false };
   AudioBuffer<float> trabajo, mezcla;
-  std::atomic<AudioFormatWriter::ThreadedWriter*> escritor { nullptr }; int canalesGrab = 0;   // 0 estéreo, 1 izquierda, 2 derecha
+  std::atomic<AudioFormatWriter::ThreadedWriter*> escritor { nullptr }; int grabA = 0, grabB = 1;   // canales de entrada que se graban (grabB < 0: mono)
   std::atomic<bool> metronomo { false }; int compas = 4; double clicFase = 0, clicFrec = 1000; int clicQueda = 0;
 
   void preparar(double frecuencia, int bloque) { sr = frecuencia; bloqueMax = jmax(64, bloque); trabajo.setSize(64, bloqueMax * 2); mezcla.setSize(2, bloqueMax * 2); for (auto& p : pistas) p->buf.setSize(2, bloqueMax * 2); }
@@ -96,7 +98,8 @@ public:
     buf.copyFrom(0, 0, vista, 0, 0, n); buf.copyFrom(1, 0, vista, plug.getTotalNumOutputChannels() > 1 ? 1 : 0, 0, n);
   }
   // Mezcla n muestras en `mezcla` (estéreo). Lo usan la tarjeta y el bounce.
-  const float* entL = nullptr; const float* entR = nullptr;   // entrada de la tarjeta en este bloque (nulo en la mezcla sin tiempo real)
+  const float* const* ents = nullptr; int nEnts = 0;   // entradas de la tarjeta en este bloque (nulo en la mezcla sin tiempo real)
+  const float* ent(int i) const { return ents != nullptr && i >= 0 && i < nEnts ? ents[i] : nullptr; }
   void procesar(int n) {
     mezcla.clear(0, n);
     const bool toca = sonando.load(); const double t0 = posSeg.load(), t1 = t0 + n / sr; const bool silenciar = callar.exchange(false);
@@ -104,7 +107,7 @@ public:
     for (int idx : orden) {
       auto& p = *pistas[(size_t) idx]; auto& b = p.buf;
       // Monitor: la entrada de la tarjeta suena a través del canal, con sus efectos
-      if (const int mon = p.monitor.load()) if (entL) { const float* a = mon == 2 ? entR : entL; const float* c = mon == 1 ? entL : entR; b.addFrom(0, 0, a, n); b.addFrom(1, 0, c, n); }
+      if (const float* a = ent(p.monA.load())) { const float* c = ent(p.monB.load()); b.addFrom(0, 0, a, n); b.addFrom(1, 0, c ? c : a, n); }
       if (toca) for (auto& c : p.clips) {
         const double a = jmax(t0, c.ini), z = jmin(t1, c.ini + c.dur); if (z <= a) continue;
         const int destino = (int) std::llround((a - t0) * sr), num = jmin(n - destino, (int) std::llround((z - a) * sr)), origen = (int) std::llround((a - c.ini + c.off) * sr);
@@ -150,9 +153,10 @@ public:
   void audioDeviceIOCallbackWithContext(const float* const* entrada, int numEntradas, float* const* salida, int canales, int n, const AudioIODeviceCallbackContext&) override {
     ScopedNoDenormals sinDenormales; const ScopedTryLock tl(cerrojo);
     if (! tl.isLocked() || n > bloqueMax * 2) { for (int ch = 0; ch < canales; ++ch) if (salida[ch]) FloatVectorOperations::clear(salida[ch], n); return; }
-    entL = numEntradas > 0 ? entrada[0] : nullptr; entR = numEntradas > 1 && entrada[1] ? entrada[1] : entL;
-    const bool tocaba = sonando.load(); procesar(n); entL = entR = nullptr;
-    if (tocaba) if (auto* w = escritor.load()) if (numEntradas > 0 && entrada[0]) { const float* izq = entrada[0]; const float* der = numEntradas > 1 && entrada[1] ? entrada[1] : entrada[0]; const float* dos[2] = { canalesGrab == 2 ? der : izq, canalesGrab == 0 ? der : nullptr }; w->write(dos, n); }
+    ents = entrada; nEnts = numEntradas;
+    const bool tocaba = sonando.load(); procesar(n);
+    if (tocaba) if (auto* w = escritor.load()) if (const float* izq = ent(grabA)) { const float* der = ent(grabB); const float* dos[2] = { izq, grabB >= 0 ? (der ? der : izq) : nullptr }; w->write(dos, n); }
+    ents = nullptr; nEnts = 0;
     for (int ch = 0; ch < canales; ++ch) if (salida[ch]) { if (ch < 2) FloatVectorOperations::copy(salida[ch], mezcla.getReadPointer(ch), n); else FloatVectorOperations::clear(salida[ch], n); }
   }
   void audioDeviceAboutToStart(AudioIODevice* d) override { const ScopedLock l(cerrojo); preparar(d->getCurrentSampleRate(), d->getCurrentBufferSizeSamples()); for (auto& p : pistas) { if (p->inst) p->inst->prepareToPlay(sr, bloqueMax); if (p->sinte) p->sinte->preparar(sr); if (p->pads) p->pads->preparar(sr); for (auto& r : p->ins) { if (r.plug) r.plug->prepareToPlay(sr, bloqueMax); if (r.fx) r.fx->preparar(sr, bloqueMax); } } }
@@ -194,6 +198,7 @@ private:
     else if (cmd == "lista") lista();
     else if (cmd == "dispositivos") { abrirAudio(); informarAudio(); }
     else if (cmd == "audio") ponerAudio(v);
+    else if (cmd == "entradas") { abrirEntradas(); informarEntradas(); }
     else if (cmd == "panelAudio") { abrirAudio(); if (auto* dev = dispositivos.getCurrentAudioDevice()) if (dev->hasControlPanel() && dev->showControlPanel()) { dispositivos.closeAudioDevice(); dispositivos.restartLastAudioDevice(); } informarAudio(); }
     else if (cmd == "cargar") cargar(v["id"].toString(), (bool) v.getProperty("sinAudio", false));
     else if (cmd == "nota") nota((int) v.getProperty("n", 60), (int) v.getProperty("vel", 100), (int) v.getProperty("ms", 600));
@@ -314,7 +319,7 @@ private:
       }
       std::sort(n->notas.begin(), n->notas.end(), [] (const NotaEv& a, const NotaEv& b) { return a.seg < b.seg || (a.seg == b.seg && ! a.on && b.on); });
       n->mono = todoMono && ! n->clips.empty(); ponerEq(*n, t["eq"], sr);
-      if ((bool) t.getProperty("monitor", false) && tipo == "audio") { const String en = t["entrada"].toString(); n->monitor = en == "st" ? 3 : en == "r" ? 2 : 1; hayMonitor = true; }
+      if ((bool) t.getProperty("monitor", false) && tipo == "audio") { int a, b; canalesDe(t["entrada"].toString(), a, b); n->monB = b; n->monA = a; hayMonitor = true; }
       if (t["auto"].isObject()) if (auto* au = t["auto"].getDynamicObject()) for (auto& par : au->getProperties()) {
         if (! (bool) par.value.getProperty("leer", false)) continue; auto* pts = par.value["puntos"].getArray(); if (! pts || pts->isEmpty()) continue;
         if (n->fuentes.empty()) n->fuentes.push_back({});
@@ -366,7 +371,7 @@ private:
     if (v.hasProperty("mute")) p.mute = (bool) v["mute"]; if (v.hasProperty("solo")) { p.solo = (bool) v["solo"]; mez.recalcularAudible(); }
     if (v.hasProperty("eq")) { const ScopedLock l(mez.cerrojo); ponerEq(p, v["eq"], mez.sr); }
     if (v.hasProperty("metronomo")) mez.metronomo = (bool) v["metronomo"];
-    if (v.hasProperty("monitor")) { const bool on = (bool) v["monitor"]; const String en = v["entrada"].toString(); if (on && ! abrirEntradas()) { emitir(obj({ { "ev", "error" }, { "texto", "No se pudo abrir la entrada de audio de la tarjeta." } })); return; } p.monitor = ! on ? 0 : en == "st" ? 3 : en == "r" ? 2 : 1; return; }
+    if (v.hasProperty("monitor")) { const bool on = (bool) v["monitor"]; const String en = v["entrada"].toString(); if (on && ! abrirEntradas()) { emitir(obj({ { "ev", "error" }, { "texto", "No se pudo abrir la entrada de audio de la tarjeta." } })); return; } int a, b; canalesDe(en, a, b); p.monB = b; p.monA = on ? a : -1; return; }
     if (v.hasProperty("ranura") && v["fx"].isObject()) { const int r = (int) v["ranura"]; if (r >= 0 && r < (int) p.ins.size() && p.ins[(size_t) r].fx && p.ins[(size_t) r].fx->tipo == v["fx"]["tipo"].toString()) { const ScopedLock l(mez.cerrojo); p.ins[(size_t) r].fx->poner(v["fx"]["p"], mez.bpm); p.ins[(size_t) r].on = (bool) v["fx"].getProperty("on", true); } return; }
     if (v.hasProperty("ranura") && v.hasProperty("on")) { const int r = (int) v["ranura"]; if (r >= 0 && r < (int) p.ins.size()) p.ins[(size_t) r].on = (bool) v["on"]; }
   }
@@ -402,24 +407,39 @@ private:
   }
 
   // ---------- grabación de la entrada ----------
+  static void canalesDe(const String& en, int& a, int& b) {
+    if (en == "l") { a = 0; b = -1; } else if (en == "r") { a = 1; b = -1; }
+    else if (en.length() > 1 && (en[0] == 'm' || en[0] == 's')) { a = jmax(1, en.substring(1).getIntValue()) - 1; b = en[0] == 's' ? a + 1 : -1; }
+    else { a = 0; b = 1; }
+  }
+  // Abre todos los canales de entrada de la tarjeta. Cada pista elige después cuáles usa.
   bool abrirEntradas() {
     conectarMezclador(); auto* dev = dispositivos.getCurrentAudioDevice(); if (! dev) return false; if (dev->getActiveInputChannels().countNumberOfSetBits() > 0) return true;
-    auto cfg = dispositivos.getAudioDeviceSetup(); cfg.useDefaultInputChannels = true;
+    auto cfg = dispositivos.getAudioDeviceSetup();
     if (auto* tipo = dispositivos.getCurrentDeviceTypeObject()) {
       auto nombres = tipo->getDeviceNames(true); if (nombres.isEmpty()) return false;
       if (! tipo->hasSeparateInputsAndOutputs()) cfg.inputDeviceName = cfg.outputDeviceName;   // ASIO: un solo aparato para entrar y salir
       else if (entradaElegida.isNotEmpty() && nombres.contains(entradaElegida)) cfg.inputDeviceName = entradaElegida;
       else if (cfg.inputDeviceName.isEmpty()) cfg.inputDeviceName = nombres[jlimit(0, nombres.size() - 1, tipo->getDefaultDeviceIndex(true))];
     }
+    cfg.useDefaultInputChannels = false; cfg.inputChannels.clear(); cfg.inputChannels.setRange(0, 32, true);
     const auto error = dispositivos.setAudioDeviceSetup(cfg, true); dev = dispositivos.getCurrentAudioDevice();
-    return error.isEmpty() && dev && dev->getActiveInputChannels().countNumberOfSetBits() > 0;
+    const bool ok = error.isEmpty() && dev && dev->getActiveInputChannels().countNumberOfSetBits() > 0;
+    if (! ok && error.isNotEmpty()) emitir(obj({ { "ev", "aviso" }, { "texto", "Entrada de audio: " + error } }));
+    if (dispositivos.getCurrentAudioDevice() == nullptr) dispositivos.initialiseWithDefaultDevices(0, 2);
+    informarEntradas(); return ok;
+  }
+  void informarEntradas() {
+    Array<var> canales; auto* dev = dispositivos.getCurrentAudioDevice();
+    if (dev) { const auto nombres = dev->getInputChannelNames(); const auto activos = dev->getActiveInputChannels(); for (int i = 0; i < nombres.size(); ++i) if (activos[i]) canales.add(nombres[i]); }
+    emitir(obj({ { "ev", "entradas" }, { "canales", canales }, { "tarjeta", dev ? dispositivos.getAudioDeviceSetup().inputDeviceName : String() } }));
   }
   void prepararGrabacion(const String& archivo, const String& canales) {
     cerrarGrabacion();
     if (! abrirEntradas()) { emitir(obj({ { "ev", "error" }, { "texto", "No se pudo abrir la entrada de audio de la tarjeta." } })); return; }
     File f(archivo); f.deleteFile(); auto salida = std::unique_ptr<FileOutputStream>(f.createOutputStream()); if (! salida) { emitir(obj({ { "ev", "error" }, { "texto", "No se pudo crear el archivo de la grabación." } })); return; }
-    const int modo = canales == "l" ? 1 : canales == "r" ? 2 : 0; WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w(wav.createWriterFor(salida.get(), mez.sr, modo == 0 ? 2u : 1u, 24, {}, 0)); if (! w) return; salida.release();
-    hiloGrab.startThread(); escritorGrab = std::make_unique<AudioFormatWriter::ThreadedWriter>(w.release(), hiloGrab, 65536); archivoGrab = archivo; mez.canalesGrab = modo; mez.escritor = escritorGrab.get();
+    int ga, gb; canalesDe(canales, ga, gb); WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w(wav.createWriterFor(salida.get(), mez.sr, gb >= 0 ? 2u : 1u, 24, {}, 0)); if (! w) return; salida.release();
+    hiloGrab.startThread(); escritorGrab = std::make_unique<AudioFormatWriter::ThreadedWriter>(w.release(), hiloGrab, 65536); archivoGrab = archivo; mez.grabA = ga; mez.grabB = gb; mez.escritor = escritorGrab.get();
     emitir(obj({ { "ev", "grabando" }, { "archivo", archivo } }));
   }
   void cerrarGrabacion() {
@@ -451,6 +471,7 @@ private:
     auto* dev = dispositivos.getCurrentAudioDevice(); const bool hayEntradas = dev && dev->getActiveInputChannels().countNumberOfSetBits() > 0;
     if (t && ! t->hasSeparateInputsAndOutputs()) { if (hayEntradas || cfg.inputDeviceName.isNotEmpty()) cfg.inputDeviceName = cfg.outputDeviceName; }
     else if (hayEntradas && entradaElegida.isNotEmpty() && t && t->getDeviceNames(true).contains(entradaElegida)) cfg.inputDeviceName = entradaElegida;
+    if (hayEntradas) { cfg.useDefaultInputChannels = false; cfg.inputChannels.clear(); cfg.inputChannels.setRange(0, 32, true); }
     const double f = (double) v.getProperty("frecuencia", 0.0); const int b = (int) v.getProperty("bloque", 0);
     if (f > 0) cfg.sampleRate = f; if (b > 0) cfg.bufferSize = b; cfg.useDefaultOutputChannels = true;
     auto error = dispositivos.setAudioDeviceSetup(cfg, true);
