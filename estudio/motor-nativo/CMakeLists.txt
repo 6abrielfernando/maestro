@@ -1,6 +1,6 @@
 # Motor nativo de Studio: carga plugins VST3 (y AU en Mac) y saca el audio por la tarjeta.
 cmake_minimum_required(VERSION 3.22)
-project(StudioMotor VERSION 0.4.0 LANGUAGES C CXX)
+project(StudioMotor VERSION 0.5.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
@@ -12,11 +12,39 @@ include(FetchContent)
 FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.4 GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
+# ASIO (solo Windows): tarjetas de sonido con latencia baja. El SDK de Steinberg se descarga al preparar la compilación.
+# Si la descarga falla, el motor se compila igual, sin ASIO.
+set(STUDIO_ASIO 0)
+if(WIN32)
+  set(ASIO_DIR "${CMAKE_BINARY_DIR}/asiosdk")
+  file(GLOB_RECURSE ASIO_H "${ASIO_DIR}/iasiodrv.h")
+  if(NOT ASIO_H)
+    file(DOWNLOAD "https://www.steinberg.net/asiosdk" "${CMAKE_BINARY_DIR}/asiosdk.zip" STATUS ASIO_ST TLS_VERIFY ON TIMEOUT 120)
+    list(GET ASIO_ST 0 ASIO_COD)
+    if(ASIO_COD EQUAL 0)
+      file(MAKE_DIRECTORY "${ASIO_DIR}")
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xf "${CMAKE_BINARY_DIR}/asiosdk.zip" WORKING_DIRECTORY "${ASIO_DIR}" RESULT_VARIABLE ASIO_ZIP OUTPUT_QUIET ERROR_QUIET)
+      file(GLOB_RECURSE ASIO_H "${ASIO_DIR}/iasiodrv.h")
+    endif()
+  endif()
+  if(ASIO_H)
+    list(GET ASIO_H 0 ASIO_H0)
+    get_filename_component(ASIO_COMUN "${ASIO_H0}" DIRECTORY)
+    set(STUDIO_ASIO 1)
+    message(STATUS "ASIO: activado (${ASIO_COMUN})")
+  else()
+    message(WARNING "ASIO: no se pudo descargar el SDK. El motor se compila sin ASIO.")
+  endif()
+endif()
+
 juce_add_gui_app(StudioMotor PRODUCT_NAME "studio-motor" COMPANY_NAME "Studio" BUNDLE_ID "com.gabrielfernando.studio.motor" MICROPHONE_PERMISSION_ENABLED TRUE MICROPHONE_PERMISSION_TEXT "Studio graba audio de tu tarjeta de sonido.")
 target_sources(StudioMotor PRIVATE Main.cpp)
 target_compile_definitions(StudioMotor PRIVATE
-  JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ASIO=0
+  JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=1 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ASIO=${STUDIO_ASIO}
   JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_APPLICATION_NAME_STRING="studio-motor" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
+if(STUDIO_ASIO)
+  target_include_directories(StudioMotor PRIVATE "${ASIO_COMUN}")
+endif()
 target_link_libraries(StudioMotor PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_devices juce::juce_gui_basics
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 
