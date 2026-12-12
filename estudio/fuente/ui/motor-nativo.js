@@ -28,8 +28,9 @@ class MotorNativo {
   }
   posBeat() { return this.sonando ? this.ultimo.beat + (performance.now() - this.ultimo.t) / 1000 * this.P.bpm / 60 : this.b0; }
   play(b) { this.b0 = Math.max(0, b); this.sonando = true; this.ultimo = { beat: this.b0, t: performance.now() }; const turno = (this.turno = (this.turno || 0) + 1); this.enviarYa().then(() => { if (this.sonando && turno === this.turno) this.orden({ cmd: 'play', beat: this.b0 }); }); }
-  stop() { if (!this.sonando) return; this.b0 = this.posBeat(); this.sonando = false; this.orden({ cmd: 'stop' }); }
-  alPos(e) { this.niveles = e.niveles || {}; this.fxDatos = e.fx || {}; if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
+  stop() { if (!this.sonando) return; this.b0 = this.posBeat(); this.sonando = false; this.niveles = {}; this.fxDatos = {}; this.orden({ cmd: 'stop' }); }
+  // Parado, los niveles valen cero: el último aviso del motor trae los del último bloque que sonó y los vúmetros se quedaban congelados.
+  alPos(e) { const vivo = this.sonando && e.sonando; this.niveles = vivo ? (e.niveles || {}) : {}; this.fxDatos = vivo ? (e.fx || {}) : {}; if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
   nivel(id) { return this.niveles[id] || [0, 0]; }
   aplicarMute() { for (const t of [...this.P.pistas, ...(this.P.rack || [])]) if (t.tipo !== 'carpeta') this.orden({ cmd: 'mezcla', id: t.id, mute: !!t.mute, solo: !!t.solo }); }
   ponerVol(t) { this.orden({ cmd: 'mezcla', id: t.id, vol: t.vol }); }

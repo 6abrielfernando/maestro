@@ -95,7 +95,7 @@ function dibujarMedidor(cv, l, r, horizontal) {
 const MED = { cab: [], canal: null, niv: new Map() };
 function pintarMedidores() {
   if (!A.motor || !A.P) return;
-  const nivel = (id) => { const [l, r] = A.motor.nivel(id), n = MED.niv.get(id) || { l: 0, r: 0 }; n.l = Math.max(l, n.l * 0.86); n.r = Math.max(r, n.r * 0.86); MED.niv.set(id, n); return n; };
+  const nivel = (id) => { const [l, r] = A.motor.nivel(id), n = MED.niv.get(id) || { l: 0, r: 0 }; const k = A.motor.sonando ? 0.86 : 0.55; n.l = Math.max(l, n.l * k); n.r = Math.max(r, n.r * k); if (n.l < 0.0005) n.l = 0; if (n.r < 0.0005) n.r = 0; MED.niv.set(id, n); return n; };
   const hecho = new Map(), de = (id) => hecho.get(id) || (hecho.set(id, nivel(id)), hecho.get(id));
   const mezclaVisible = A.aparte.mezcla || !($('inferior').classList.contains('oculta') || A.zonaInf !== 'mezcla');
   for (const [id, u] of tirasUI) {
