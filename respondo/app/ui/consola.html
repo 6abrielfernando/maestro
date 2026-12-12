@@ -1158,7 +1158,7 @@ const S_ETQ = { umbral: 'Umbral', ratio: 'Ratio', ataque: 'Ataque', relajacion: 
 const S_HERR = [['sel', '➤', 'Flecha'], ['div', '✂', 'Dividir'], ['bor', '⌫', 'Borrar'], ['dib', '✎', 'Dibujar'], ['mut', '✕', 'Mute'], ['magia', '✦', 'Mágica']];
 // [id, icono, texto, orden] — orden: comando de Studio, o función
 const S_BOTONES = [
-  ['rec', '●', 'Rec', () => sCmd('grabar')], ['play', '▶', 'Play', () => sCmd('play')], ['inicio', '⏮', 'Inicio', () => sCmd('inicio')],
+  ['rec', '●', 'Rec', () => sCmd('grabar')], ['play', '▶', 'Play', () => sCmd('play')], ['inicio', '⏮', 'Inicio', () => sCmd('inicio')], ['atras', '⏪', 'Atrás', null], ['adelante', '⏩', 'Adelante', null],
   ['ciclo', '🔁', 'Ciclo', () => sCmd('ciclo')], ['metro', '🕑', 'Claqueta', () => sCmd('metronomo')],
   ['mon', '🔈', 'Monitor', () => { const t = sSel(); if (!t || t.tipo !== 'audio') return toast('Selecciona una pista de audio.'); sOrden('pista', { id: t.id, monitor: !t.monitor }); }],
   ['ia', '✦', 'Asistente', () => sCmd('asistente')],
@@ -1173,11 +1173,21 @@ const S_BOTONES = [
 const sSel = () => ST.e?.pistas?.find((p) => p.id === ST.e.sel);
 function sMontar() {
   const B = $('sBotones'); B.innerHTML = '';
-  for (const [id, ic, txt, f] of S_BOTONES) { const b = document.createElement('button'); b.className = 'sb ' + id; b.dataset.id = id; b.innerHTML = `<i>${ic}</i>${txt}`; b.onclick = f; B.append(b); }
+  for (const [id, ic, txt, f] of S_BOTONES) { const b = document.createElement('button'); b.className = 'sb ' + id; b.dataset.id = id; b.innerHTML = `<i>${ic}</i>${txt}`; if (f) b.onclick = f; else sRecorrer(b, id === 'atras' ? -1 : 1); B.append(b); }
   const doble = (titulo, lista) => { const d = document.createElement('div'); d.className = 'sb doble' + (lista.length > 2 ? ' ancho' : ''); const s = document.createElement('span'); s.textContent = titulo; lista.forEach(([t, f], i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; if (i === lista.length / 2) d.append(s); d.append(b); }); B.append(d); };
   doble('Tono', [['−12', () => sOrden('transportar', { semis: -12 })], ['−1', () => sOrden('transportar', { semis: -1 })], ['+1', () => sOrden('transportar', { semis: 1 })], ['+12', () => sOrden('transportar', { semis: 12 })]]);
   doble('Zoom', [['−', () => sCmd('zoomMenos')], ['+', () => sCmd('zoomMas')]]);
   const h = document.createElement('div'); h.className = 'sHerr'; h.id = 'sHerr'; for (const [id, ic, txt] of S_HERR) { const b = document.createElement('button'); b.dataset.h = id; b.textContent = ic + ' ' + txt; b.onclick = () => sOrden('herramienta', { id }); h.append(b); } B.prepend(h);
+}
+// Atrás y Adelante. Un toque: un paso corto. Mantener: avanza a velocidad constante en pantalla, así que con el zoom alejado recorre más.
+// Dos toques seguidos: salta 4 compases.
+function sRecorrer(b, dir) {
+  let tEspera = 0, activo = false, ultimoToque = 0, mantenido = false;
+  const bucle = async () => { while (activo) { await studio('mover', { dir, px: 45 }); await new Promise((r) => setTimeout(r, 55)); } };
+  b.style.touchAction = 'none';
+  b.onpointerdown = (ev) => { ev.preventDefault(); try { b.setPointerCapture(ev.pointerId); } catch {} mantenido = false; b.classList.add('on'); tEspera = setTimeout(() => { mantenido = true; activo = true; bucle(); }, 260); };
+  b.onpointerup = b.onpointercancel = () => { clearTimeout(tEspera); b.classList.remove('on'); if (activo) { activo = false; sSondear(true); return; } if (mantenido) return;
+    const ah = Date.now(); if (ah - ultimoToque < 380) { ultimoToque = 0; sOrden('mover', { dir, compases: 4 }); } else { ultimoToque = ah; sOrden('mover', { dir, px: 70 }); } };
 }
 // Mesa pequeña: un canal por pista, con fader táctil, vúmetro y botones M, S, R (grabar) y O (monitor)
 const dbAPos = (db) => Math.max(0, Math.min(1, db <= -60 ? 0 : db >= 0 ? 0.78 + (db / 6) * 0.22 : 0.78 * Math.pow((db + 60) / 60, 1.9)));
