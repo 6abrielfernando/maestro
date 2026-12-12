@@ -50,7 +50,7 @@ function menu() {
     { label: 'Proyecto', submenu: [
       { label: 'Añadir pista', submenu: [c('pistaAudio', 'Audio…'), c('pistaInst', 'Instrumento…'), c('pistaFx', 'Canal FX…'), c('pistaGrupo', 'Canal de grupo…'), { type: 'separator' }, c('pistaCarpeta', 'Carpeta')] },
       c('dupPista', 'Duplicar pistas'), c('borrarPista', 'Suprimir pistas seleccionadas'), { type: 'separator' },
-      c('autoMostrar', 'Mostrar automatización', 'Ctrl+Shift+T'), { type: 'separator' }, c('tempo', 'Tempo y compás del proyecto…'), c('detectarTempo', 'Detectar tempo del evento seleccionado')] },
+      c('autoMostrar', 'Mostrar automatización', 'Ctrl+Shift+T'), { type: 'separator' }, c('tempo', 'Tempo y compás del proyecto…'), c('detectarTempo', 'Detectar tempo del evento seleccionado'), c('bounce', 'Bouncear la pista seleccionada', 'Ctrl+B')] },
     { label: 'Audio', submenu: [
       c('editorAudio', 'Abrir editor de muestras'), c('hitpoints', 'Hitpoints: calcular'), c('trocear', 'Hitpoints: dividir eventos en hitpoints'), c('hitWarp', 'Hitpoints: crear marcadores de warp'),
       { type: 'separator' }, c('variaudio', 'VariAudio: analizar afinación'), c('warpQuitar', 'AudioWarp: quitar estirado'),
@@ -273,6 +273,29 @@ ipcMain.handle('yue:orden', async (_e, o) => {
   } catch (e) { return { ok: false, error: 'Fallo de YuE2: ' + e.message }; }
   finally { enviar('gen', { texto: '' }); try { fs.rmSync(trabajo, { recursive: true, force: true }); } catch {} }
 });
+
+// ---------- puente con Respondo: un servidor solo local (127.0.0.1) para que su consola maneje Studio ----------
+// Respondo lee el puerto y la clave en puente.json (misma cuenta de usuario). Cada petición va a la ventana, que decide qué órdenes acepta.
+const RUTA_PUENTE = path.join(app.getPath('appData'), 'Studio', 'puente.json');
+let puenteVisto = 0, puenteN = 0, puenteSrv = null; const puentePend = new Map();
+function puenteArrancar() {
+  const http = require('http'), clave = require('crypto').randomBytes(24).toString('hex');
+  puenteSrv = http.createServer((req, res) => {
+    const fin = (c, o) => { res.writeHead(c, { 'content-type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (req.method !== 'POST' || req.headers['x-puente'] !== clave) return fin(403, { error: 'no' });
+    let b = ''; req.on('data', (d) => { b += d; if (b.length > 200000) req.destroy(); });
+    req.on('end', () => { let o; try { o = JSON.parse(b || '{}'); } catch { return fin(400, { error: 'json' }); }
+      puenteVisto = Date.now(); if (!ventana || ventana.isDestroyed()) return fin(503, { error: 'sin ventana' });
+      const id = ++puenteN, t = setTimeout(() => { puentePend.delete(id); fin(504, { error: 'Studio no respondió.' }); }, 5000);
+      puentePend.set(id, (r) => { clearTimeout(t); fin(200, r ?? {}); }); enviar('puente', { id, tipo: String(o.tipo || ''), datos: o.datos }); });
+  });
+  puenteSrv.on('error', () => {});
+  puenteSrv.listen(0, '127.0.0.1', () => { try { fs.mkdirSync(path.dirname(RUTA_PUENTE), { recursive: true }); fs.writeFileSync(RUTA_PUENTE, JSON.stringify({ puerto: puenteSrv.address().port, clave, pid: process.pid }), { mode: 0o600 }); } catch {} });
+}
+ipcMain.on('puente:resp', (_e, d) => { const f = puentePend.get(d?.id); if (f) { puentePend.delete(d.id); f(d.r); } });
+ipcMain.handle('puente:respondo', () => Date.now() - puenteVisto < 8000);
+app.whenReady().then(puenteArrancar);
+app.on('will-quit', () => { try { fs.rmSync(RUTA_PUENTE, { force: true }); } catch {} });
 
 // ---------- proyectos ----------
 ipcMain.handle('version', () => VERSION);

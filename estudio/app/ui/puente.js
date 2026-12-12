@@ -1,0 +1,72 @@
+// Puente con Respondo: la Consola (iPad o iPhone) maneja Studio a través de un servidor local que abre el proceso principal.
+// Aquí llegan sus órdenes. Solo se aceptan las de esta lista: el puente no ejecuta código ni lee archivos.
+const PUENTE = { canal: null, cmds: null };
+const puentePista = (id) => { const t = [...A.P.pistas, ...(A.P.rack || []), A.P.master].find((x) => x.id === id); if (!t) throw new Error('Esa pista ya no existe.'); return t; };
+let puenteRepinta = 0; const puentePintar = () => { clearTimeout(puenteRepinta); puenteRepinta = setTimeout(() => { pintarCabeceras(); pintarInspector(); pintarMezclador(); }, 120); };
+// Mezcla a una pista de audio nueva lo que suena en la pista seleccionada (entre localizadores si hay ciclo, o todo), y enmudece la original
+async function bouncePista() {
+  const t = pista(A.selPista); if (!t || t.tipo === 'carpeta') return aviso('Selecciona la pista que quieres bouncear.');
+  if (A.grab) return; if (A.motor.sonando) stop();
+  const ini = A.loc.ciclo && A.loc.r > A.loc.l ? A.loc.l : 0, fin = A.loc.ciclo && A.loc.r > A.loc.l ? A.loc.r : finProyecto(A.P); if (fin <= ini) return aviso('No hay nada que bouncear.');
+  estado('Bounce de «' + t.nombre + '»…');
+  try {
+    const P = JSON.parse(JSON.stringify(A.P)); for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = x.id === t.id; if (x.id === t.id) x.mute = false; }
+    const buf = await iaMezclar(P, ini, fin); if (motorEsNativo()) A.motor.enviar();
+    if (iaMedir(buf, 0, buf.duration).silencio) return aviso('Esa pista está en silencio en ese tramo.');
+    antes(); const archivo = await window.est.escribirAudio(A.dir, 'Bounce ' + t.nombre + '.wav', aWav(buf, 24)); A.bufs.set(archivo, buf);
+    const n = nuevaPista('audio', t.nombre + ' (bounce)'), i = A.P.pistas.indexOf(t); A.P.pistas.splice(i < 0 ? A.P.pistas.length : i + 1, 0, n); if (t.carpeta) n.carpeta = t.carpeta;
+    n.clips.push({ id: uid(), archivo, nombre: n.nombre, ini, off: 0, dur: Math.min(buf.duration, (fin - ini) * 60 / A.P.bpm), gan: 0 }); t.mute = true; A.selPista = n.id; estructura(); aviso('Bounce hecho. La pista original queda enmudecida.', 5000);
+  } finally { estado(''); }
+}
+// Transporta las notas de los eventos MIDI seleccionados (o de la selección del editor de teclas)
+function transportar(semis) {
+  semis = Math.round(semis) || 0; if (!semis) return 0; let n = 0; const tocar = [];
+  for (const t of A.P.pistas) for (const c of t.clips) if (A.selClips.has(c.id) && c.notas) tocar.push(...c.notas);
+  if (!tocar.length) { const t = pista(A.selPista); if (t?.tipo === 'inst') for (const c of t.clips) tocar.push(...(c.notas || [])); }
+  if (!tocar.length) return 0; antes(); for (const x of tocar) { x.n = clamp(x.n + semis, 0, 127); n++; } estructura(); return n;
+}
+const PUENTE_ORDENES = {
+  estado() {
+    const P = A.P; if (!P) return { abierto: true, proyecto: null, pistas: [] };
+    const cmp = compas(), b = A.motor.sonando ? A.motor.posBeat() : A.cursor, niv = (id) => { const v = A.motor.nivel?.(id); return Array.isArray(v) ? Math.max(v[0] || 0, v[1] || 0) : +v || 0; };
+    const una = (t) => ({ id: t.id, nombre: t.nombre, tipo: t.tipo, color: t.color, vol: +(+t.vol).toFixed(1), pan: +(+t.pan).toFixed(2), mute: !!t.mute, solo: !!t.solo, arm: !!t.arm, monitor: !!t.monitor, nivel: +niv(t.id).toFixed(3) });
+    return { abierto: true, proyecto: P.nombre, sonando: !!A.motor.sonando, grabando: !!A.grab, bpm: P.bpm, compas: P.compas.join('/'), posicion: `${Math.floor(b / cmp) + 1}.${Math.floor(b % cmp) + 1}`, ciclo: !!A.loc.ciclo, metronomo: !!P.metronomo,
+      herramienta: A.herramienta, sel: A.selPista, canal: PUENTE.canal, asistente: !!paneles.asistente, nativo: motorEsNativo(),
+      pistas: [...P.pistas.filter((t) => t.tipo !== 'carpeta').map(una), ...(P.rack || []).map(una), { ...una(P.master), nombre: 'Salida', tipo: 'master' }] };
+  },
+  async cmd({ id }) {
+    PUENTE.cmds = PUENTE.cmds || new Set([...ATAJOS.map((x) => x[1]), 'bounce']); if (!PUENTE.cmds.has(id)) throw new Error('Orden desconocida: ' + id);
+    if (ACC[id]) ACC[id](); else comando(id);   // sin esperar: algunas abren diálogos en el ordenador
+    return { ok: true };
+  },
+  pista({ id, vol, pan, mute, solo, arm, monitor, sel }) {
+    const t = puentePista(id);
+    if (Number.isFinite(+vol) && vol !== null && vol !== undefined) { t.vol = clamp(+vol, -60, 6); A.motor.ponerVol(t); }
+    if (Number.isFinite(+pan) && pan !== null && pan !== undefined) { t.pan = clamp(+pan, -1, 1); A.motor.ponerPan(t); }
+    if (typeof mute === 'boolean') { t.mute = mute; A.motor.aplicarMute(); } if (typeof solo === 'boolean') { t.solo = solo; A.motor.aplicarMute(); }
+    if (typeof arm === 'boolean' && (t.tipo === 'audio' || t.tipo === 'inst')) { for (const x of A.P.pistas) if (x !== t && arm) x.arm = false; t.arm = arm; }
+    if (typeof monitor === 'boolean' && t.tipo === 'audio') { t.monitor = monitor; A.ctx.resume(); conectarMonitores(); }
+    if (sel && t.id !== 'master') { A.selPista = t.id; pintar(); }
+    A.sucio = true; puentePintar(); return { ok: true };
+  },
+  transportar({ semis }) { const n = transportar(+semis); return { ok: n > 0, notas: n, error: n ? undefined : 'Selecciona un evento MIDI o una pista de instrumento.' }; },
+  herramienta({ id }) { if (!HERR.some((h) => h[0] === id)) throw new Error('Herramienta desconocida.'); A.herramienta = id; pintarHerramientas(); return { ok: true }; },
+  // Editor de canal en la consola: EQ, inserciones propias y envíos
+  canal({ id }) {
+    const t = puentePista(id || PUENTE.canal || A.selPista), ds = [...A.P.pistas.filter((x) => x.tipo === 'fx' || x.tipo === 'grupo')];
+    return { id: t.id, nombre: t.nombre, tipo: t.tipo, vol: t.vol, pan: t.pan, eq: { on: t.eq?.on !== false, bandas: (t.eq?.bandas || []).map((b) => ({ tipo: b.tipo, f: Math.round(b.f), g: +(+b.g).toFixed(1), q: +(+b.q).toFixed(2), on: !!b.on })) },
+      inserts: (t.inserts || []).map((x, i) => (!x ? null : x.tipo === 'vst' ? { i, tipo: 'vst', nombre: x.nombre, on: x.on !== false } : { i, tipo: x.tipo, nombre: FX[x.tipo].nombre, on: x.on !== false, p: Object.entries(FX[x.tipo].p).map(([k, d]) => ({ k, unidad: d[3] || '', min: d[0], max: d[1], v: x.p[k] })) })).filter(Boolean),
+      envios: (t.envios || []).map((e, i) => (e ? { i, a: e.a, nombre: ds.find((d) => d.id === e.a)?.nombre || '—', nivel: e.nivel, on: e.on !== false } : null)).filter(Boolean) };
+  },
+  canalPoner({ id, eq, insert, envio }) {
+    const t = puentePista(id);
+    if (eq) { const b = t.eq?.bandas?.[eq.i | 0]; if (!b) throw new Error('Banda no válida.'); if (Number.isFinite(+eq.f)) b.f = clamp(+eq.f, 20, 20000); if (Number.isFinite(+eq.g)) b.g = clamp(+eq.g, -24, 24); if (Number.isFinite(+eq.q)) b.q = clamp(+eq.q, 0.1, 18); if (typeof eq.on === 'boolean') b.on = eq.on; A.motor.ponerEq(t); }
+    if (insert) { const x = t.inserts?.[insert.i | 0]; if (!x) throw new Error('Ranura vacía.'); if (typeof insert.on === 'boolean') { x.on = insert.on; estructura(); } if (insert.p && x.tipo !== 'vst') { for (const [k, v] of Object.entries(insert.p)) { const d = FX[x.tipo].p[k]; if (d && Number.isFinite(+v)) x.p[k] = clamp(+v, d[0], d[1]); } A.motor.ponerFx(t, insert.i | 0); } }
+    if (envio) { const e = t.envios?.[envio.i | 0]; if (!e) throw new Error('Envío vacío.'); if (Number.isFinite(+envio.nivel)) { e.nivel = clamp(+envio.nivel, -60, 6); A.motor.ponerEnvio?.(t, envio.i | 0); } if (typeof envio.on === 'boolean') { e.on = envio.on; estructura(); } }
+    A.sucio = true; puentePintar(); return { ok: true };
+  },
+  canalCerrar() { PUENTE.canal = null; return { ok: true }; },
+};
+window.est.al('puente', async ({ id, tipo, datos }) => { let r; try { const f = PUENTE_ORDENES[tipo]; if (!f) throw new Error('Petición desconocida.'); r = await f(datos || {}); } catch (e) { r = { error: e.message }; } window.est.puenteResp({ id, r }); });
+// Botón del editor de canal: lo abre también en la consola de Respondo
+async function canalAConsola(t) { if (!(await window.est.puenteRespondo())) return aviso('No veo la consola de Respondo. Ábrela en el iPad con Respondo en marcha en este ordenador.', 7000); PUENTE.canal = t.id; aviso('Canal «' + t.nombre + '» abierto en la consola de Respondo.', 4000); }

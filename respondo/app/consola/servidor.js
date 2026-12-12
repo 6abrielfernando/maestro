@@ -119,6 +119,11 @@ function crear(o) {
         for (const [k, v] of otros) if (ahora - v.visto > 20000) otros.delete(k);
         return json(res, 200, { yo: { nombre: NOMBRE, base: baseFija(), remota: remotaBase }, otros: [...otros.values()].map(({ nombre, base, remota }) => ({ nombre, base, remota })), guardados: o.equiposDe?.(req.headers['x-token'] || url.searchParams.get('t') || '') || [] });
       }
+      // Studio (el DAW): la consola pregunta su estado y le manda órdenes a través del puente local que Studio abre
+      if (p === '/api/studio' && req.method === 'POST') {
+        const d = await leer(req);
+        return json(res, 200, (await o.studio?.(String(d.tipo || 'estado'), d.datos)) || { abierto: false });
+      }
       if (p === '/api/accion' && req.method === 'POST') {
         const d = await leer(req);
         const r = await o.accion(String(d.accion || ''), d, req.headers['x-token']);

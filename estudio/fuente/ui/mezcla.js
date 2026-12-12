@@ -311,7 +311,9 @@ function abrirCanal(t) {
     el('div', { class: 'colC' }, el('h4', { text: 'Inserciones' }), ranurasInsert(t), el('h4', { text: 'Envíos' }), ranurasEnvio(t)),
     el('div', { class: 'colEq' }, el('div', { class: 'lin' }, eqOn, el('span', { class: 'nota', text: 'Arrastra los puntos · rueda: anchura (Q) · doble clic: activar o desactivar' }), el('button', { text: 'Restablecer', onclick: () => { antes(); t.eq = eqDefecto(); A.motor.ponerEq(t); pintarBandas(); pintarInspector(); } })), cv, filaBandas),
     el('div', { class: 'colF' }, el('h4', { text: t.nombre }), el('div', { class: 'faderM' }, desliz({ min: 0, max: 1, valor: dbAFader(t.vol), clase: 'fader', doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') }), (MED.canal = { id: t.id, cv: el('canvas', { class: 'med', width: 16, height: 240 }) }).cv), el('div', { class: 'val db', 'data-vol': t.id, text: fmtDb(t.vol) })));
-  panel('canal', `Configuraciones de canal — ${t.nombre}`, cuerpo, () => { cancelAnimationFrame(raf); if (an) try { s.post.disconnect(an); } catch {} });
+  const pCanal = panel('canal', `Configuraciones de canal — ${t.nombre}`, cuerpo, () => { cancelAnimationFrame(raf); if (an) try { s.post.disconnect(an); } catch {} if (PUENTE.canal === t.id) PUENTE.canal = null; });
+  // Icono pequeño: abrir este canal en la consola de Respondo (iPad). Solo aparece si Respondo está escuchando.
+  window.est.puenteRespondo().then((hay) => { const h = pCanal?.querySelector('header'); if (!hay || !h || h.querySelector('.aConsola')) return; h.insertBefore(el('button', { class: 'aConsola', text: '📱', title: 'Abrir este canal en la consola de Respondo', onclick: () => canalAConsola(t) }), h.querySelector('button')); });
   if (s) { an = A.ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0.8; s.post.connect(an); datos = new Float32Array(an.frequencyBinCount); }
   pintarBandas();
   const bucleEq = () => { if (!paneles.canal || !cv.isConnected) return; if (an) an.getFloatFrequencyData(datos); dibujarCurvaEq(cv, t, an ? { d: datos } : null, sel); raf = requestAnimationFrame(bucleEq); }; bucleEq();
