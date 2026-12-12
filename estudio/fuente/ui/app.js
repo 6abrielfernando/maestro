@@ -90,7 +90,7 @@ async function ponerProyecto(P, dir, archivo) {
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
   await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } A.motor = crearMotor(P); pintarMotor();
   todo();
-  const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') for (const c of t.clips) archivos.add(c.archivo);
+  const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') for (const c of t.clips) archivos.add(c.archivo); for (const t of P.pistas) if (t.inst === 'Pads') for (const p of t.pads || []) if (p) archivos.add(p.archivo);
   let k = 0;
   for (const f of archivos) { estado(`Cargando audio ${++k} de ${archivos.size}…`); try { const d = await window.est.leerAudio(dir, f); if (d) A.bufs.set(f, await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength))); else aviso('Falta el archivo de audio: ' + f); } catch (e) { aviso('No se pudo leer ' + f); } pintar(); }
   await reprocesarTodo(); estado(''); pintar();
@@ -99,6 +99,7 @@ async function ponerProyecto(P, dir, archivo) {
 const firmas = new WeakMap();   // AudioBuffer procesado → con qué marcadores y notas se generó
 const firmaProc = (c) => JSON.stringify([c.archivo, c.warp || [], (c.afin?.notas || []).map((n) => [n.a, n.b, n.des, n.recto])]);
 async function reprocesarTodo() {
+  await prepararPads();
   for (const t of A.P.pistas) if (t.tipo === 'audio') for (const c of t.clips) {
     if (tieneProceso(c) && A.bufs.has(c.archivo) && (!A.proc.has(c.id) || firmas.get(A.proc.get(c.id)) !== firmaProc(c))) { estado('Aplicando warp y afinación…'); await reprocesar(c, true); }
     if (!tieneProceso(c) && A.proc.has(c.id)) { A.proc.delete(c.id); A.picos.delete('p:' + c.id); }

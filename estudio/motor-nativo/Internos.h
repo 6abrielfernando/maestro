@@ -160,4 +160,37 @@ struct Sinte {
     if (n > hecho) tramo(L + hecho, R + hecho, n - hecho);
   }
 };
+// ====================== Pads: 16 muestras disparadas por las notas 36 a 51 ======================
+// Studio ya entrega cada muestra procesada (recorte, fundidos, punch, EQ y compresor). Aquí solo se dispara:
+// fuerza de la nota, volumen, panorama, tono, modo (golpe entero o mantener) y grupos de corte.
+struct Pads {
+  struct Pad { std::shared_ptr<juce::AudioBuffer<float>> buf; float gan = 1, pan = 0; double paso = 1; int grupo = 0; bool mantener = false; };
+  struct Voz { bool viva = false, suelta = false; int pad = -1; double pos = 0; float g = 0, cola = 1; };
+  Pad pad[16]; Voz voces[32]; double sr = 48000; float kCola = 0.999f;
+  void preparar(double s) { sr = s; kCola = (float) std::exp(-1.0 / (0.012 * sr)); }
+  void callar() { for (auto& v : voces) if (v.viva) v.suelta = true; }
+  void on(int n, int vel) {
+    const int i = n - 36; if (i < 0 || i > 15 || ! pad[i].buf || pad[i].buf->getNumSamples() < 2) return;
+    for (auto& v : voces) if (v.viva && (v.pad == i || (pad[i].grupo > 0 && pad[v.pad].grupo == pad[i].grupo))) v.suelta = true;   // redisparo y grupo de corte
+    Voz* libre = nullptr; for (auto& v : voces) if (! v.viva) { libre = &v; break; }
+    if (! libre) { libre = &voces[0]; for (auto& v : voces) if (v.pos > libre->pos) libre = &v; }
+    *libre = Voz(); libre->viva = true; libre->pad = i; libre->g = (float) std::pow(vel / 127.0, 1.5) * pad[i].gan;
+  }
+  void off(int n) { const int i = n - 36; if (i < 0 || i > 15 || ! pad[i].mantener) return; for (auto& v : voces) if (v.viva && v.pad == i) v.suelta = true; }
+  void mensaje(const juce::MidiMessage& m) { if (m.isNoteOn()) on(m.getNoteNumber(), m.getVelocity()); else if (m.isNoteOff()) off(m.getNoteNumber()); else if (m.isAllNotesOff() || m.isAllSoundOff()) callar(); }
+  void tramo(float* L, float* R, int n) {
+    for (auto& v : voces) { if (! v.viva) continue; const Pad& p = pad[v.pad]; const auto& b = *p.buf; const int largo = b.getNumSamples(); const bool estereo = b.getNumChannels() > 1;
+      const float* a = b.getReadPointer(0); const float* c = estereo ? b.getReadPointer(1) : a;
+      // Mismas leyes de panorama que Web Audio: mono a potencia constante, estéreo como balance
+      const double x = p.pan <= 0 ? p.pan + 1.0 : p.pan, gi = std::cos(x * juce::MathConstants<double>::halfPi), gd = std::sin(x * juce::MathConstants<double>::halfPi), th = (p.pan + 1.0) * juce::MathConstants<double>::pi / 4.0;
+      for (int i = 0; i < n; ++i) { const int k = (int) v.pos; if (k >= largo - 1) { v.viva = false; break; } const float f = (float) (v.pos - k), l = a[k] + (a[k + 1] - a[k]) * f, r = c[k] + (c[k + 1] - c[k]) * f, g = v.g * v.cola;
+        if (! estereo) { L[i] += l * g * (float) std::cos(th); R[i] += l * g * (float) std::sin(th); }
+        else if (p.pan <= 0) { L[i] += (l + r * (float) gi) * g; R[i] += r * (float) gd * g; } else { L[i] += l * (float) gi * g; R[i] += (l * (float) gd + r) * g; }
+        v.pos += p.paso; if (v.suelta) { v.cola *= kCola; if (v.cola < 0.001f) { v.viva = false; break; } } } }
+  }
+  void procesar(float* L, float* R, int n, const juce::MidiBuffer& midi) {
+    int hecho = 0; for (const auto meta : midi) { const int pos = juce::jlimit(0, n, meta.samplePosition); if (pos > hecho) { tramo(L + hecho, R + hecho, pos - hecho); hecho = pos; } mensaje(meta.getMessage()); }
+    if (n > hecho) tramo(L + hecho, R + hecho, n - hecho);
+  }
+};
 }   // namespace interno

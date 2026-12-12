@@ -358,6 +358,8 @@ ipcMain.handle('audio:leer', (_e, dir, nombre) => { const f = enDir(dir, nombre)
 ipcMain.handle('audio:escribir', (_e, dir, nombre, datos) => {
   const f = libre(enDir(dir, limpiar(nombre) || 'audio.wav')); fs.writeFileSync(f, Buffer.from(datos)); return path.basename(f);
 });
+// Archivo de nombre fijo que se reescribe (muestras procesadas de los pads)
+ipcMain.handle('audio:sobrescribir', (_e, dir, nombre, datos) => { const f = enDir(dir, limpiar(nombre) || 'pad.wav'); fs.writeFileSync(f, Buffer.from(datos)); return path.basename(f); });
 ipcMain.handle('audio:ruta', (_e, dir, nombre) => enDir(dir, nombre));
 ipcMain.handle('exportar', async (_e, datos, nombre) => {
   const r = await dialog.showSaveDialog(ventana, { title: 'Exportar mezcla de audio', defaultPath: path.join(app.getPath('music'), (limpiar(nombre) || 'Mezcla') + '.wav'), filters: [{ name: 'WAV', extensions: ['wav'] }] });

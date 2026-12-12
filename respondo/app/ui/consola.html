@@ -250,6 +250,10 @@
   .sFila{display:grid;grid-template-columns:92px 1fr 70px;align-items:center;gap:10px;padding:5px 0;font-size:13px}.sFila input[type=range]{width:100%;accent-color:var(--morado);height:28px}.sFila output{text-align:right;color:var(--apagado);font-variant-numeric:tabular-nums}
   .sBandas{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}.sBanda{border:1px solid var(--borde);border-radius:12px;padding:8px 10px}.sBanda.off{opacity:.5}
   .sOn{border:1px solid var(--borde);background:#18181d;color:var(--apagado);border-radius:8px;height:28px;padding:0 10px;font:700 11px/1 inherit}.sOn.on{background:var(--verde);border-color:var(--verde);color:#06240f}
+  .sPads{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);gap:10px}
+  .sPad{position:relative;border-radius:18px;border:1px solid var(--borde);background:#15151b;color:#6b6b78;font:700 15px/1.2 inherit;display:flex;align-items:flex-end;justify-content:flex-start;padding:12px;touch-action:none;-webkit-user-select:none;user-select:none;overflow:hidden;text-align:left}
+  .sPad small{position:absolute;top:10px;left:12px;font-size:13px}.sPad.lleno{color:#ececf1;background:linear-gradient(160deg,color-mix(in srgb,var(--c) 38%,#15151b),#15151b 85%);border-color:color-mix(in srgb,var(--c) 60%,transparent)}.sPad.lleno small{color:var(--c)}
+  .sPad.toca{background:var(--c);color:#111;border-color:var(--c)}.sPad.toca small{color:#111}
   .sAviso{border:1px solid var(--morado);background:rgba(139,92,246,.12);border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;font-size:14px;margin-bottom:10px}.sAviso b{margin-right:auto}
 </style>
 </head>
@@ -362,6 +366,10 @@
     <div class="sBotones" id="sBotones"></div>
   </div>
   <div class="sMezcla" id="sMezcla"></div>
+</div>
+<div class="sCanal" id="sPadsV" hidden>
+  <div class="sSup"><b id="sPadsTit">Pads</b><span class="sInfo">Toca los pads. Arriba suena más fuerte que abajo.</span><button class="tk x" id="sPadsRec" title="Grabar en Studio">● Rec</button><button class="tk x" id="sPadsPlay">▶</button><button class="tk x" id="sPadsCerrar">✕</button></div>
+  <div class="sPads" id="sPads"></div>
 </div>
 <div class="sCanal" id="sCanal" hidden>
   <div class="sSup"><b id="sCanalTit">Canal</b><span class="sInfo">EQ, efectos y envíos</span><button class="tk x" id="sCanalCerrar">✕</button></div>
@@ -1159,6 +1167,7 @@ const S_BOTONES = [
   ['bounce', '⤓', 'Bounce', () => { toast('Bounce de la pista seleccionada…'); sCmd('bounce'); }],
   ['importar', '📥', 'Importar audio', () => { toast('Elige el archivo en el ordenador.'); sCmd('importarAudio'); }], ['exportar', '📤', 'Exportar audio', () => { toast('Elige las opciones en el ordenador.'); sCmd('exportar'); }],
   ['guardar', '💾', 'Guardar', () => sCmd('guardar')], ['mezcla', '🎚', 'MixConsole', () => sCmd('mezclador')], ['canal', '⚙', 'Canal', () => { const t = sSel(); if (t) sAbrirCanal(t.id); else toast('Selecciona una pista.'); }],
+  ['pads', '▦', 'Pads', () => { const l = ST.e?.hayPads || []; if (!l.length) return toast('No hay ninguna pista con el instrumento Pads.'); sAbrirPads(l.find((x) => x.id === ST.e.sel)?.id || l[0].id); }],
   ['pAudio', '＋', 'Pista audio', () => sCmd('pistaAudio')], ['pInst', '＋', 'Pista instr.', () => sCmd('pistaInst')],
 ];
 const sSel = () => ST.e?.pistas?.find((p) => p.id === ST.e.sel);
@@ -1212,7 +1221,9 @@ function sPintar() {
   const pl = $('sBotones').querySelector('.sb.play'); if (pl) pl.innerHTML = e.sonando ? '<i>⏸</i>Pausa' : '<i>▶</i>Play';
   $('sHerr')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.h === e.herramienta));
   sMezcla();
-  if (e.canal && e.canal !== ST.canalId && $('sCanal').hidden) sAbrirCanal(e.canal);   // Studio pidió abrir ese canal aquí
+  if (e.canal && e.canal !== ST.canalId && $('sCanal').hidden) sAbrirCanal(e.canal);
+  if (e.pads && e.pads !== ST.padsId && $('sPadsV').hidden) sAbrirPads(e.pads);   // Studio pidió abrir esos pads aquí
+  if (!$('sPadsV').hidden) { $('sPadsRec').classList.toggle('on', !!e.grabando); $('sPadsPlay').textContent = e.sonando ? '⏸' : '▶'; }   // Studio pidió abrir ese canal aquí
 }
 // Editor de canal: EQ, efectos propios y envíos, con deslizadores
 async function sAbrirCanal(id) {
@@ -1239,6 +1250,19 @@ async function sAbrirCanal(id) {
   if (c.envios.length) { const d = caja('Envíos'); for (const s of c.envios) { const f = fila('→ ' + s.nombre, -60, 6, 0.1, s.nivel, db, (v) => studio('canalPoner', { id: c.id, envio: { i: s.i, nivel: v } })); d.append(f); } }
   $('sCanal').hidden = false;
 }
+// Pads en la consola: 16 botones grandes. Cada toque viaja a Studio y suena allí; si Studio está grabando, queda grabado.
+async function sAbrirPads(id) {
+  const d = await studio('pads', { id }); if (!d || d.error || !d.pads) return toast(d?.error || 'No pude abrir los pads.');
+  ST.padsId = d.id; $('sPadsTit').textContent = 'Pads · ' + d.nombre; const G = $('sPads'); G.innerHTML = '';
+  const enviar = (i, on, v) => fetch(BASE + '/api/studio', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ tipo: 'pad', datos: { id: d.id, i, on, v } }) }).catch(() => {});
+  for (let fila = 3; fila >= 0; fila--) for (let col = 0; col < 4; col++) { const p = d.pads[fila * 4 + col], b = document.createElement('button'); b.className = 'sPad' + (p.lleno ? ' lleno' : ''); b.style.setProperty('--c', p.color); b.innerHTML = `<small>${p.i + 1}</small>`; b.append(p.nombre || '');
+    if (p.lleno) { b.onpointerdown = (ev) => { ev.preventDefault(); try { b.setPointerCapture(ev.pointerId); } catch {} const r = b.getBoundingClientRect(); b.classList.add('toca'); enviar(p.i, true, Math.round(127 - 62 * Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)))); };
+      b.onpointerup = b.onpointercancel = () => { if (!b.classList.contains('toca')) return; b.classList.remove('toca'); enviar(p.i, false, 0); }; }
+    G.append(b); }
+  $('sPadsV').hidden = false;
+}
+$('sPadsCerrar').onclick = () => { $('sPadsV').hidden = true; ST.padsId = null; studio('padsCerrar'); };
+$('sPadsRec').onclick = () => sCmd('grabar'); $('sPadsPlay').onclick = () => sCmd('play');
 $('sCanalCerrar').onclick = () => { $('sCanal').hidden = true; ST.canalId = null; studio('canalCerrar'); };
 // Entrar y salir del modo Studio. La superficie táctil es la misma del trackpad normal: se lleva de un sitio a otro.
 function sModo(conPad) {
@@ -1246,7 +1270,7 @@ function sModo(conPad) {
   const s = $('superficie'); if (conPad) { $('sCuerpo').append(s); abrirWs(); } else { $('zona').prepend(s); if ($('track').hidden) try { ws?.close(); } catch {} }
 }
 function sEntrar() { if (!$('studio').hidden) return; if (!$('sBotones').children.length) sMontar(); $('studio').hidden = false; let p = '1'; try { p = localStorage.getItem('consola:studioPad') ?? '1'; } catch {} sModo(p === '1'); sSondear(true); }
-function sSalir(descartar) { if (descartar) ST.descartado = true; $('sCanal').hidden = true; $('zona').prepend($('superficie')); $('studio').hidden = true; if ($('track').hidden) try { ws?.close(); } catch {} sSondear(true); }
+function sSalir(descartar) { if (descartar) ST.descartado = true; $('sCanal').hidden = true; $('sPadsV').hidden = true; $('zona').prepend($('superficie')); $('studio').hidden = true; if ($('track').hidden) try { ws?.close(); } catch {} sSondear(true); }
 $('sConPad').onclick = () => sModo(true); $('sSinPad').onclick = () => sModo(false); $('sSalir').onclick = () => sSalir(true);
 // Sondeo: rápido con el modo abierto (para vúmetros y transporte), lento si no. Si Studio se abre, la consola cambia sola una vez.
 async function sSondear(ya) {
