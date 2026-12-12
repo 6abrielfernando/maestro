@@ -326,7 +326,7 @@ async function pararGrabacion() {
     const e = await new Promise((r) => { MotorNativo.alGrabado = (x) => { MotorNativo.alGrabado = null; r(x); }; setTimeout(() => { if (MotorNativo.alGrabado) { MotorNativo.alGrabado = null; r(null); } }, 4000); });
     A.grab = null; antes();
     try { const d = await window.est.leerAudio(A.dir, g.tomaNativa), buf = d && await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)), lat = Math.min(0.5, e?.latencia || 0);
-      if (buf && buf.duration - lat > 0.05) { A.bufs.set(g.tomaNativa, buf); for (const t of g.audio) t.clips.push({ id: uid(), archivo: g.tomaNativa, nombre: g.tomaNativa.replace(/\.wav$/, ''), ini: g.b0, off: lat, dur: buf.duration - lat, gan: 0 }); } else aviso('La grabación quedó vacía. Revisa la entrada de la tarjeta.', 7000);
+      if (buf && buf.duration - lat > 0.05) { A.bufs.set(g.tomaNativa, buf); for (const t of g.audio) t.clips.push({ id: uid(), archivo: g.tomaNativa, nombre: g.tomaNativa.replace(/\.wav$/, ''), ini: g.b0, off: lat, dur: buf.duration - lat, gan: 0 }); } else aviso('La grabación quedó vacía. Revisa la entrada en Estudio → Configuración de estudio.', 8000);
     } catch (x) { aviso('No se pudo leer la grabación: ' + x.message, 7000); }
   } else {
   if (g.audio.length) { await new Promise((r) => { g.fin = r; nodoGrab.port.postMessage('off'); setTimeout(r, 500); }); }
@@ -464,6 +464,16 @@ function seleccionarTodo() { if (A.editor?.todo?.()) return; A.selClips = new Se
 function locALaSeleccion() { if (!A.selClips.size) return; let a = Infinity, b = 0; for (const id of A.selClips) { const t = pistaDeClip(id), c = clip(id); a = Math.min(a, c.ini); b = Math.max(b, c.ini + largoClip(t, c)); } A.loc.l = a; A.loc.r = b; pintar(); pintarTransporte(); }
 
 // ---------- configuración de estudio y tempo ----------
+// Entradas que puede elegir una pista de audio. Con el motor nativo salen los canales reales de la tarjeta:
+// 'st' = estéreo 1+2, 'l' = mono 1, 'r' = mono 2, 's3' = estéreo 3+4, 'm3' = mono 3…
+function opcionesEntrada(actual) {
+  const n = motorEsNativo() ? (A.aj.entradasNat || []) : [], op = [];
+  if (n.length <= 2) op.push({ v: 'st', t: 'Estéreo (1+2)' }, { v: 'l', t: 'Mono: izquierda (1)' }, { v: 'r', t: 'Mono: derecha (2)' });
+  else { for (let i = 1; i < n.length; i += 2) op.push({ v: i === 1 ? 'st' : 's' + i, t: `Estéreo ${i}+${i + 1}` }); n.forEach((nom, k) => op.push({ v: k === 0 ? 'l' : k === 1 ? 'r' : 'm' + (k + 1), t: `Mono ${k + 1} · ${nom}` })); }
+  if (actual && !op.some((o) => o.v === actual)) op.push({ v: actual, t: (actual[0] === 's' ? 'Estéreo ' : 'Mono ') + actual.slice(1) + ' (no está en esta tarjeta)' });
+  return op;
+}
+const pedirEntradas = () => new Promise((res) => { const t = setTimeout(() => { MotorNativo.alEntradas = null; res(null); }, 8000); MotorNativo.alEntradas = (c) => { clearTimeout(t); MotorNativo.alEntradas = null; res(c); }; window.est.motorOrden({ cmd: 'entradas' }); });
 // Tarjeta de sonido del motor nativo: controlador (ASIO, WASAPI, CoreAudio…), salida, entrada, frecuencia y búfer.
 // Cada cambio se aplica al momento, se guarda y se vuelve a leer del motor, porque las opciones dependen de la tarjeta elegida.
 const pedirAudio = (orden) => new Promise((res) => { const t = setTimeout(() => { MotorNativo.alDispositivos = null; res(null); }, 12000); MotorNativo.alDispositivos = (e) => { clearTimeout(t); MotorNativo.alDispositivos = null; res(e); }; window.est.motorOrden(orden); });
@@ -471,12 +481,12 @@ async function configAudioNativo() {
   let d = await pedirAudio({ cmd: 'dispositivos' }); if (!d) return aviso('El motor de audio no responde.', 6000);
   if (!('tipoEnUso' in d)) return aviso('Este motor es antiguo y no deja elegir la tarjeta. Studio descarga el motor nuevo al abrir, con conexión a internet.', 9000);
   const cuerpo = el('div'), f = el('div', { class: 'dlg' }, el('h3', { text: 'Tarjeta de sonido' }), cuerpo);
-  const fondo = el('div', { class: 'velo' }, f), cerrar = () => fondo.remove(); let ocupado = false;
+  const fondo = el('div', { class: 'velo' }, f), cerrar = () => fondo.remove(); let ocupado = false, canales = null;
   const aplicar = async (orden) => {
     if (ocupado) return; ocupado = true; if (A.motor.sonando || A.grab) stop(); cuerpo.querySelectorAll('select,button').forEach((x) => { x.disabled = true; });
     const n = await pedirAudio(orden); ocupado = false;
-    if (n) { d = n; if (orden.cmd === 'audio') A.aj = await window.est.ajustes({ audioNativo: { tipo: d.tipoEnUso, salida: d.salida, entrada: d.entrada, frecuencia: d.frecuencia, bloque: d.bloque } }); A.motor.enviarYa?.(); } else aviso('El motor de audio no responde.', 6000);
-    pintarA();
+    if (n) { d = n; if (orden.cmd === 'audio') A.aj = await window.est.ajustes({ audioNativo: { tipo: d.tipoEnUso, salida: d.salida, entrada: d.entrada, frecuencia: d.frecuencia, bloque: d.bloque } }); canales = await pedirEntradas(); A.motor.enviarYa?.(); } else aviso('El motor de audio no responde.', 6000);
+    pintarA(); pintarInspector?.();
   };
   const fila = (etq, opciones, valor, alCambiar) => { const s = el('select'); for (const o of opciones) s.append(el('option', { value: o.v, text: o.t })); s.value = valor; s.onchange = () => alCambiar(s.value); return el('label', {}, el('span', { text: etq }), s); };
   const pintarA = () => {
@@ -488,6 +498,7 @@ async function configAudioNativo() {
     if (d.frecuencias.length) cuerpo.append(fila('Frecuencia', d.frecuencias.map((x) => ({ v: String(x), t: (x / 1000) + ' kHz' })), String(d.frecuencia), (v) => aplicar({ ...base, frecuencia: +v })));
     if (d.bloques.length) cuerpo.append(fila('Búfer', d.bloques.map((x) => ({ v: String(x), t: `${x} muestras · ${(x * 1000 / (d.frecuencia || 48000)).toFixed(1)} ms` })), String(d.bloque), (v) => aplicar({ ...base, bloque: +v })));
     cuerpo.append(el('p', { class: 'nota', text: d.enUso ? `En uso: ${d.enUso} · ${d.frecuencia / 1000} kHz · latencia de salida ${d.latenciaMs.toFixed(1)} ms` : 'No hay ninguna tarjeta abierta.' }));
+    cuerpo.append(el('p', { class: 'nota', text: canales == null ? 'Entradas: comprobando…' : canales.length ? `Entradas: ${canales.length} ${canales.length === 1 ? 'canal' : 'canales'} (${canales.slice(0, 8).join(', ')}${canales.length > 8 ? '…' : ''}). Cada pista de audio elige el suyo en el inspector, campo «Entrada».` : 'Entradas: esta tarjeta no tiene ninguna abierta. Elige otra entrada o revisa el permiso del micrófono.' }));
     if (!d.tipos.some((t) => t.tipo === 'ASIO') && /Windows|DirectSound/.test(d.tipos.map((t) => t.tipo).join(' '))) cuerpo.append(el('p', { class: 'nota', text: 'Este motor no trae ASIO. Con «Windows Audio (Exclusive Mode)» o «(Low Latency Mode)» la latencia baja.' }));
     const bots = el('div', { class: 'bots' });
     if (d.panel) bots.append(el('button', { type: 'button', text: 'Panel del controlador…', onclick: () => aplicar({ cmd: 'panelAudio' }) }));
@@ -495,6 +506,7 @@ async function configAudioNativo() {
   };
   fondo.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') cerrar(); }; fondo.onclick = (e) => { if (e.target === fondo) cerrar(); };
   pintarA(); docActivo().body.append(fondo); cuerpo.querySelector('select')?.focus();
+  pedirEntradas().then((c) => { canales = c || []; if (fondo.isConnected && !ocupado) pintarA(); pintarInspector?.(); });
 }
 async function configEstudio() {
   if (motorEsNativo()) return configAudioNativo();

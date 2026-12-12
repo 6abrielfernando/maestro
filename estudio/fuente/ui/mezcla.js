@@ -60,7 +60,7 @@ function pintarInspector() {
     t.tipo === 'inst' && !(t.rack && pista(t.rack)) ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), selec([...Object.keys(SINTES), { v: '__vst', t: t.vsti ? 'VST: ' + t.vsti.nombre : 'Plugin VST…' }], t.vsti ? '__vst' : t.inst, async (v) => { if (v === '__vst') { const p = await elegirPlugin(true); if (p) { antes(); t.vsti = { id: p.id, nombre: p.nombre }; } } else { antes(); delete t.vsti; t.inst = v; if (v === 'Pads') { padsDe(t); setTimeout(() => abrirPads(t), 50); } } estructura(); })) : null,
     esPads(t) ? el('button', { class: 'ancho', text: '▦ Abrir los pads', title: '16 pads de muestras: arrastra audios y tócalos', onclick: () => abrirPads(t) }) : null,
     t.tipo === 'inst' && t.vsti ? el('label', { class: 'lin' }, el('span', { text: '' }), el('button', { class: 'ancho', text: 'Abrir ' + t.vsti.nombre, onclick: () => abrirVst(t, -1) })) : null,
-    t.tipo === 'audio' ? el('label', { class: 'lin' }, el('span', { text: 'Entrada' }), selec([{ v: 'st', t: 'Estéreo' }, { v: 'l', t: 'Mono: izquierda (1)' }, { v: 'r', t: 'Mono: derecha (2)' }], t.entrada, (v) => { t.entrada = v; conectarMonitores(); })) : null));
+    t.tipo === 'audio' ? el('label', { class: 'lin' }, el('span', { text: 'Entrada' }), selec(opcionesEntrada(t.entrada), t.entrada, (v) => { t.entrada = v; conectarMonitores(); })) : null));
   c.append(sec('Inserciones', ranurasInsert(t)));
   c.append(sec('Ecualizadores', el('div', { class: 'lin' }, el('button', { class: 'pot' + (t.eq.on ? ' on' : ''), text: '⏻', onclick: () => { antes(); t.eq.on = !t.eq.on; A.motor.ponerEq(t); pintarInspector(); } }), el('button', { class: 'ancho', text: 'Editar EQ…', onclick: () => abrirCanal(t) })), miniEq(t)));
   c.append(sec('Envíos', ranurasEnvio(t)));
@@ -170,6 +170,7 @@ window.est.al('motor', (e) => {
   else if (e.ev === 'grabado') { MotorNativo.alGrabado?.(e); return; }
   else if (e.ev === 'grabando') return;
   else if (e.ev === 'dispositivos') { MotorNativo.alDispositivos?.(e); return; }
+  else if (e.ev === 'entradas') { const c = Array.isArray(e.canales) ? e.canales.map(String).slice(0, 64) : []; if (c.length && JSON.stringify(c) !== JSON.stringify(A.aj.entradasNat || [])) window.est.ajustes({ entradasNat: c }).then((a) => { A.aj = a; }); MotorNativo.alEntradas?.(c); return; }
   else if (e.ev === 'proyecto') { if (e.fallos) aviso('Motor nativo: ' + e.fallos, 9000); return; }
   PLUG.pintar?.();
 });
