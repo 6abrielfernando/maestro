@@ -178,7 +178,7 @@ ipcMain.handle('ia:mensaje', async (_e, d) => {
   try {
     const r = await net.fetch(process.env.ESTUDIO_IA_URL || 'https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(120000),
       headers: { 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: modeloIA(), max_tokens: 4096, system: String(d?.system || '').slice(0, 200000), messages: Array.isArray(d?.messages) ? d.messages : [], tools: Array.isArray(d?.tools) ? d.tools : [] }) });
+      body: JSON.stringify({ model: modeloIA(), max_tokens: 16000, system: String(d?.system || '').slice(0, 200000), messages: Array.isArray(d?.messages) ? d.messages : [], tools: Array.isArray(d?.tools) ? d.tools : [] }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return { ok: false, error: r.status === 401 ? 'La clave de API no es válida. Cámbiala en ⚙.' : r.status === 429 ? 'Límite de uso alcanzado. Espera un momento.' : r.status === 400 && /credit/i.test(j?.error?.message || '') ? 'La cuenta de la API no tiene crédito.' : `Error ${r.status}: ${j?.error?.message || 'sin detalle'}` };
     return { ok: true, content: j.content || [], stop_reason: j.stop_reason };
