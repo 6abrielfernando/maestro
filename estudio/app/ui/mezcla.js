@@ -155,16 +155,16 @@ function abrirFx(t, i) {
 
 // ---------- plugins VST (motor nativo) ----------
 // Primer paso del motor nativo: encuentra los plugins instalados, los carga y abre su ventana para probarlos.
-const PLUG = { lista: [], estado: '', cargado: null, pintar: null };
+const PLUG = { lista: [], estado: '', cargado: null, pintar: null, fallidos: [], carpetas: '' };
 window.est.al('motor', (e) => {
   if (e.ev === 'listo') PLUG.estado = `Motor ${e.version} · formatos: ${e.formatos}`;
-  else if (e.ev === 'escaneo') PLUG.estado = `Buscando plugins ${e.formato}…`;
+  else if (e.ev === 'escaneo') { PLUG.estado = `Buscando plugins ${e.formato}…`; PLUG.carpetas = e.carpetas || ''; }
   else if (e.ev === 'escaneando') PLUG.estado = `Buscando… ${e.archivo} (${Math.round(e.progreso * 100)} %)`;
   else if (e.ev === 'lista') { PLUG.lista = e.plugins.sort((a, b) => a.nombre.localeCompare(b.nombre)); PLUG.estado = PLUG.lista.length ? `${PLUG.lista.length} plugins` : 'Sin plugins todavía: pulsa «Buscar plugins instalados».'; }
   else if (e.ev === 'cargado') { PLUG.cargado = e; PLUG.estado = `${e.nombre} cargado · ${e.frecuencia / 1000} kHz · bloque ${e.bloque}`; }
   else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') PLUG.estado = 'El motor se ha cerrado.'; }
   else if (e.ev === 'error' || e.ev === 'aviso') { PLUG.estado = e.texto; aviso(e.texto, 7000); }
-  else if (e.ev === 'plugin-fallido') console.warn('Plugin que no carga:', e.archivo);
+  else if (e.ev === 'plugin-fallido') { const n = String(e.archivo || '').split(/[\\/]/).pop(); if (n && !PLUG.fallidos.includes(n)) PLUG.fallidos.push(n); }
   else if (e.ev === 'pos') { if (A.motor?.nativo) A.motor.alPos(e); return; }
   else if (e.ev === 'estados') { MotorNativo.alEstados?.(e.plugins); return; }
   else if (e.ev === 'parametros') { MotorNativo.alParametros?.(e); return; }
@@ -183,13 +183,16 @@ async function ordenMotor(o) {
   return true;
 }
 // Busca plugins en las carpetas normales del sistema y en las que el usuario añadió (Carpetas…)
-const buscarPlugins = () => ordenMotor({ cmd: 'escanear', carpetas: A.aj.carpetasVst || [] });
+const buscarPlugins = () => { PLUG.fallidos = []; return ordenMotor({ cmd: 'escanear', carpetas: A.aj.carpetasVst || [] }); };
 function carpetasPlugins() {
   const caja = el('div', { class: 'plLista', style: 'max-height:240px' }), cerrar = () => velo.remove();
   const guardar = async (l) => { A.aj = await window.est.ajustes({ carpetasVst: l }); pintarC(); };
   const pintarC = () => { caja.innerHTML = ''; const l = A.aj.carpetasVst || [];
     if (!l.length) caja.append(el('div', { class: 'vacio', text: 'Sin carpetas añadidas. Studio busca siempre en las carpetas normales de VST3 del sistema.' }));
-    for (const c of l) caja.append(el('div', { class: 'plFila' }, icono('carpeta'), el('b', { text: c, title: c, style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }), el('span'), el('span'), el('button', { text: '✕', title: 'Quitar esta carpeta', onclick: () => guardar(l.filter((x) => x !== c)) }))); };
+    for (const c of l) { const info = el('div', { class: 'nota', text: 'Mirando la carpeta…' });
+      caja.append(el('div', { class: 'plFila' }, icono('carpeta'), el('b', { text: c, title: c, style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }), el('span'), el('span'), el('button', { text: '✕', title: 'Quitar esta carpeta', onclick: () => guardar(l.filter((x) => x !== c)) })), info);
+      // Qué hay dentro: los VST3 valen; los VST2 (.dll) no
+      window.est.contarPlugins(c).then((r) => { info.style.cssText = 'padding:0 8px 8px 30px' + (r.existe && r.vst3.length ? '' : ';color:#fca5a5'); info.textContent = !r.existe ? 'Esta carpeta ya no existe.' : `${r.vst3.length} plugins VST3${r.vst3.length ? ': ' + r.vst3.slice(0, 12).join(', ') + (r.vst3.length > 12 ? '…' : '') : ''}${r.vst2 ? ` · ${r.vst2} archivos VST2 (.dll), que Studio no carga` : ''}${!r.vst3.length ? '. Aquí no hay nada que Studio pueda cargar.' : ''}`; }); } };
   const velo = el('div', { class: 'velo', onclick: (e) => { if (e.target === velo) cerrar(); } }, el('div', { class: 'dlg' }, el('h3', { text: 'Carpetas de plugins' }),
     el('div', { class: 'nota', text: 'Studio busca plugins VST3 dentro de estas carpetas y de sus subcarpetas. Los plugins VST2 (.dll) no se cargan.' }), caja,
     el('div', { class: 'bots' }, el('button', { text: '＋ Añadir carpeta…', onclick: async () => { const c = await window.est.elegirCarpeta('Carpeta con plugins VST3'); if (c && !(A.aj.carpetasVst || []).includes(c)) guardar([...(A.aj.carpetasVst || []), c].slice(0, 20)); } }),
@@ -205,7 +208,11 @@ async function abrirPlugins() {
     estado.textContent = PLUG.estado; lista.innerHTML = ''; const q = filtro.value.trim().toLowerCase();
     for (const p of PLUG.lista) { if (q && !(p.nombre + ' ' + p.fabricante).toLowerCase().includes(q)) continue;
       lista.append(el('div', { class: 'plFila' + (PLUG.cargado?.nombre === p.nombre ? ' on' : '') }, icono(p.instrumento ? 'inst' : 'fx'), el('b', { text: p.nombre }), el('span', { class: 'nota', text: p.fabricante }), el('span', { class: 'plFmt', text: p.formato }), el('button', { text: 'Probar', title: 'Carga el plugin y abre su ventana', onclick: () => ordenMotor({ cmd: 'cargar', id: p.id }) }))); }
-    pie.innerHTML = ''; if (PLUG.cargado) pie.append(el('span', { text: PLUG.cargado.nombre + (PLUG.cargado.ventana ? '' : ' (sin ventana propia)') }), el('button', { text: 'Tocar nota', onclick: () => ordenMotor({ cmd: 'nota', n: 60, vel: 100, ms: 700 }) }), el('button', { text: 'Cerrar plugin', onclick: () => ordenMotor({ cmd: 'descargar' }) }));
+    pie.innerHTML = '';
+    // Lo que la búsqueda encontró pero no pudo cargar, y dónde buscó: así se ve por qué falta un plugin
+    if (PLUG.fallidos.length) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%;color:#fca5a5', text: `No se pudieron cargar (${PLUG.fallidos.length}): ${PLUG.fallidos.slice(0, 40).join(', ')}. Suele ser por licencia sin activar, por un plugin que solo funciona en su programa, o porque se cerró al analizarlo.` }));
+    if (PLUG.carpetas) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%', text: 'Buscó en: ' + PLUG.carpetas.split(';').filter(Boolean).join(' · ') }));
+    if (PLUG.cargado) pie.append(el('span', { text: PLUG.cargado.nombre + (PLUG.cargado.ventana ? '' : ' (sin ventana propia)') }), el('button', { text: 'Tocar nota', onclick: () => ordenMotor({ cmd: 'nota', n: 60, vel: 100, ms: 700 }) }), el('button', { text: 'Cerrar plugin', onclick: () => ordenMotor({ cmd: 'descargar' }) }));
   };
   panel('plugins', 'Plugins VST — motor nativo', cuerpo, () => { PLUG.pintar = null; }); PLUG.pintar();
   if (await ordenMotor(null)) { await ordenMotor({ cmd: 'lista' }); }
