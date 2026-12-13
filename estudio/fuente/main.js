@@ -393,6 +393,9 @@ function rutasSeparador() {
 }
 ipcMain.handle('sep:disponible', () => fs.existsSync(rutasSeparador().py));
 let sepCancelado = false;
+// Diagnóstico del motor de separación: todo lo que escribe por el canal de errores queda en Descargas, para poder ver dónde se atasca
+let sepDiag = null, sepDiagTam = 0;
+const sepAnotar = (txt) => { try { if (!sepDiag || sepDiagTam > 400000) return; fs.appendFileSync(sepDiag, txt); sepDiagTam += txt.length; } catch {} };
 ipcMain.handle('sep:orden', (_e, o) => {
   if (o?.orden === 'cancelar') { if (motorSep) { sepCancelado = true; motorSep.kill(); } return { ok: true }; }
   const { base, py } = rutasSeparador();
@@ -400,11 +403,12 @@ ipcMain.handle('sep:orden', (_e, o) => {
   if (o.archivo) o.archivo = enDir(o.dir, o.archivo);
   if (o.orden === 'separar') { o.salida = path.join(dirOk(o.dir), 'audio'); }
   if (!motorSep) {
+    try { sepDiag = path.join(app.getPath('downloads'), 'Studio-separador-diagnostico.txt'); sepDiagTam = 0; fs.writeFileSync(sepDiag, `Studio ${app.getVersion()} · ${new Date().toISOString()} · ${py}\n`); } catch { sepDiag = null; }
     motorSep = spawn(py, ['-u', path.join(__dirname, 'motor', 'motor.py')], { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', SEPARADOR_MODELOS: path.join(base, 'modelos') } });
-    motorSep.stdout.on('data', (d) => { restoSep += d.toString('utf8'); let i; while ((i = restoSep.indexOf('\n')) >= 0) { const l = restoSep.slice(0, i).trim(); restoSep = restoSep.slice(i + 1); if (l) try { enviar('sep', JSON.parse(l)); } catch {} } });
-    motorSep.stderr.on('data', (d) => { const txt = d.toString(), m = txt.match(/(\d+)%\|/g); if (m) enviar('sep', { evento: 'porcentaje', valor: parseInt(m[m.length - 1]) }); else erroresSep = (erroresSep + txt).slice(-4000); });
-    motorSep.on('exit', (cod) => { motorSep = null; const lineas = erroresSep.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^(Thread|File|Current thread|Timeout)/.test(l)); erroresSep = ''; if (sepCancelado) { sepCancelado = false; enviar('sep', { evento: 'caido', texto: 'proceso cancelado.' }); return; } enviar('sep', { evento: 'caido', texto: 'el motor de separación se ha cerrado' + (cod ? ` (código ${cod})` : '') + (lineas.length ? ': ' + lineas[lineas.length - 1].slice(0, 300) : '.') }); });
+    motorSep.stdout.on('data', (d) => { restoSep += d.toString('utf8'); let i; while ((i = restoSep.indexOf('\n')) >= 0) { const l = restoSep.slice(0, i).trim(); restoSep = restoSep.slice(i + 1); if (l) { if (!l.includes('"picos"')) sepAnotar(`[${new Date().toISOString().slice(11, 19)}] ${l.slice(0, 400)}\n`); try { enviar('sep', JSON.parse(l)); } catch {} } } });
+    motorSep.stderr.on('data', (d) => { const txt = d.toString(), m = txt.match(/(\d+)%\|/g); if (m) enviar('sep', { evento: 'porcentaje', valor: parseInt(m[m.length - 1]) }); else { erroresSep = (erroresSep + txt).slice(-4000); sepAnotar(txt); } });
+    motorSep.on('exit', (cod) => { motorSep = null; sepAnotar(`[${new Date().toISOString().slice(11, 19)}] FIN código ${cod}${sepCancelado ? ' (cancelado)' : ''}\n`); const lineas = erroresSep.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^(Thread|File|Current thread|Timeout)/.test(l)); erroresSep = ''; if (sepCancelado) { sepCancelado = false; enviar('sep', { evento: 'caido', texto: 'proceso cancelado.' }); return; } enviar('sep', { evento: 'caido', texto: 'el motor de separación se ha cerrado' + (cod ? ` (código ${cod})` : '') + (lineas.length ? ': ' + lineas[lineas.length - 1].slice(0, 300) : '.') }); });
     motorSep.on('error', (e) => { motorSep = null; enviar('sep', { evento: 'caido', texto: 'no se pudo arrancar el motor de separación: ' + e.message }); });
   }
-  delete o.dir; motorSep.stdin.write(JSON.stringify(o) + '\n'); return { ok: true };
+  delete o.dir; sepAnotar(`[${new Date().toISOString().slice(11, 19)}] ORDEN ${JSON.stringify(o).slice(0, 400)}\n`); motorSep.stdin.write(JSON.stringify(o) + '\n'); return { ok: true };
 });
