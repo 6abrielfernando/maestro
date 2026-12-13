@@ -155,14 +155,25 @@ function abrirFx(t, i) {
 
 // ---------- plugins VST (motor nativo) ----------
 // Primer paso del motor nativo: encuentra los plugins instalados, los carga y abre su ventana para probarlos.
-const PLUG = { lista: [], estado: '', cargado: null, pintar: null, fallidos: [], carpetas: '' };
+const PLUG = { lista: [], estado: '', cargado: null, pintar: null, fallidos: [], carpetas: '', buscando: false, ultimo: '', cortes: [], vigia: 0, visto: 0 };
+// La búsqueda de plugins se retoma sola: si un plugin cierra el motor, o lo deja colgado más de minuto y medio, Studio arranca el motor otra vez y sigue.
+// El motor aparta al culpable (lo deja anotado antes de analizarlo), así que no tropieza dos veces con el mismo.
+const PLUG_MAX_CORTES = 60, PLUG_COLGADO_MS = 90000;
+function plugFinBusqueda() { PLUG.buscando = false; clearInterval(PLUG.vigia); PLUG.vigia = 0; }
+function plugRetomar() {
+  if (PLUG.ultimo && !PLUG.cortes.includes(PLUG.ultimo)) PLUG.cortes.push(PLUG.ultimo);
+  if (PLUG.cortes.length > PLUG_MAX_CORTES) { plugFinBusqueda(); PLUG.estado = 'La búsqueda se cortó demasiadas veces. Revisa las carpetas añadidas.'; return; }
+  PLUG.estado = `«${PLUG.ultimo || 'Un plugin'}» cerró el motor. Lo aparto y sigo buscando…`; PLUG.ultimo = ''; PLUG.visto = Date.now();
+  setTimeout(() => { if (PLUG.buscando) ordenMotor({ cmd: 'escanear', carpetas: A.aj.carpetasVst || [], continuar: true }); }, 800);
+}
 window.est.al('motor', (e) => {
   if (e.ev === 'listo') PLUG.estado = `Motor ${e.version} · formatos: ${e.formatos}`;
-  else if (e.ev === 'escaneo') { PLUG.estado = `Buscando plugins ${e.formato}…`; PLUG.carpetas = e.carpetas || ''; }
-  else if (e.ev === 'escaneando') PLUG.estado = `Buscando… ${e.archivo} (${Math.round(e.progreso * 100)} %)`;
+  else if (e.ev === 'escaneo') { PLUG.estado = `Buscando plugins ${e.formato}…`; PLUG.carpetas = e.carpetas || ''; PLUG.visto = Date.now(); }
+  else if (e.ev === 'escaneo-fin') plugFinBusqueda();
+  else if (e.ev === 'escaneando') { PLUG.estado = `Buscando… ${e.archivo} (${Math.round(e.progreso * 100)} %)` + (PLUG.cortes.length ? ` · apartados: ${PLUG.cortes.length}` : ''); PLUG.ultimo = e.archivo; PLUG.visto = Date.now(); }
   else if (e.ev === 'lista') { PLUG.lista = e.plugins.sort((a, b) => a.nombre.localeCompare(b.nombre)); PLUG.estado = PLUG.lista.length ? `${PLUG.lista.length} plugins` : 'Sin plugins todavía: pulsa «Buscar plugins instalados».'; }
   else if (e.ev === 'cargado') { PLUG.cargado = e; PLUG.estado = `${e.nombre} cargado · ${e.frecuencia / 1000} kHz · bloque ${e.bloque}`; }
-  else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') PLUG.estado = 'El motor se ha cerrado.'; }
+  else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') { if (PLUG.buscando) plugRetomar(); else PLUG.estado = 'El motor se ha cerrado.'; } }
   else if (e.ev === 'error' || e.ev === 'aviso') { PLUG.estado = e.texto; aviso(e.texto, 7000); }
   else if (e.ev === 'plugin-fallido') { const n = String(e.archivo || '').split(/[\\/]/).pop(); if (n && !PLUG.fallidos.includes(n)) PLUG.fallidos.push(n); }
   else if (e.ev === 'pos') { if (A.motor?.nativo) A.motor.alPos(e); return; }
@@ -183,7 +194,9 @@ async function ordenMotor(o) {
   return true;
 }
 // Busca plugins en las carpetas normales del sistema y en las que el usuario añadió (Carpetas…)
-const buscarPlugins = (reintentar) => { PLUG.fallidos = []; return ordenMotor({ cmd: 'escanear', carpetas: A.aj.carpetasVst || [], reintentar: !!reintentar }); };
+const buscarPlugins = (reintentar) => { PLUG.fallidos = []; PLUG.cortes = []; PLUG.ultimo = ''; PLUG.buscando = true; PLUG.visto = Date.now(); clearInterval(PLUG.vigia);
+  PLUG.vigia = setInterval(() => { if (PLUG.buscando && Date.now() - PLUG.visto > PLUG_COLGADO_MS) { PLUG.visto = Date.now(); window.est.motorMatar(); } }, 5000);   // un plugin colgado: se cierra el motor y la búsqueda se retoma
+  return ordenMotor({ cmd: 'escanear', carpetas: A.aj.carpetasVst || [], reintentar: !!reintentar }); };
 // El formato antiguo de plugins (.dll) se carga desde el motor 0.7.0
 const motorCargaDll = () => !!A.motorVersion && !verMenor(A.motorVersion, '0.7.0');
 function carpetasPlugins() {
@@ -212,6 +225,7 @@ async function abrirPlugins() {
       lista.append(el('div', { class: 'plFila' + (PLUG.cargado?.nombre === p.nombre ? ' on' : '') }, icono(p.instrumento ? 'inst' : 'fx'), el('b', { text: p.nombre }), el('span', { class: 'nota', text: p.fabricante }), el('span', { class: 'plFmt', text: p.formato }), el('button', { text: 'Probar', title: 'Carga el plugin y abre su ventana', onclick: () => ordenMotor({ cmd: 'cargar', id: p.id }) }))); }
     pie.innerHTML = '';
     // Lo que la búsqueda encontró pero no pudo cargar, y dónde buscó: así se ve por qué falta un plugin
+    if (!PLUG.buscando && PLUG.cortes.length) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%;color:#fca5a5', text: `Cerraron o colgaron el motor durante la búsqueda (${PLUG.cortes.length}) y quedan apartados: ${PLUG.cortes.slice(0, 40).join(', ')}.` }));
     if (PLUG.fallidos.length) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%;color:#fca5a5', text: `No se pudieron cargar (${PLUG.fallidos.length}): ${PLUG.fallidos.slice(0, 40).join(', ')}. Suele ser por licencia sin activar, por un plugin que solo funciona en su programa, o porque cerró el motor al analizarlo. Los que cerraron el motor quedan apartados y no se vuelven a probar.` }), el('button', { text: 'Reintentar los que fallaron', title: 'Vuelve a probar los plugins apartados. Si uno cierra el motor otra vez, Studio lo arranca de nuevo y lo aparta.', onclick: () => buscarPlugins(true) }));
     if (PLUG.carpetas) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%', text: 'Buscó en: ' + PLUG.carpetas.split(';').filter(Boolean).join(' · ') }));
     if (PLUG.cargado) pie.append(el('span', { text: PLUG.cargado.nombre + (PLUG.cargado.ventana ? '' : ' (sin ventana propia)') }), el('button', { text: 'Tocar nota', onclick: () => ordenMotor({ cmd: 'nota', n: 60, vel: 100, ms: 700 }) }), el('button', { text: 'Cerrar plugin', onclick: () => ordenMotor({ cmd: 'descargar' }) }));

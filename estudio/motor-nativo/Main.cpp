@@ -1,6 +1,6 @@
 // studio-motor — motor nativo de Studio.
 // Habla con Studio por la entrada y la salida estándar: una orden JSON por línea, un suceso JSON por línea.
-//   {"cmd":"escanear","carpetas":["…"],"reintentar":true}   busca los plugins instalados (VST3 y, en Mac, Audio Units), también en las carpetas dadas
+//   {"cmd":"escanear","carpetas":["…"],"reintentar":true,"continuar":true}   busca los plugins instalados (VST3 y, en Mac, Audio Units), también en las carpetas dadas
 //   {"cmd":"lista"}                       devuelve los plugins ya conocidos
 //   {"cmd":"dispositivos"}                tarjetas de sonido disponibles y la que está en uso
 //   {"cmd":"audio","tipo":"ASIO","salida":"…","entrada":"…","frecuencia":48000,"bloque":256}   elige la tarjeta (campo vacío: la predeterminada)
@@ -207,7 +207,8 @@ private:
     auto v = JSON::parse(texto); auto cmd = v["cmd"].toString();
     if (cmd == "escanear") { carpetasExtra.clear(); if (auto* cs = v["carpetas"].getArray()) for (auto& c : *cs) carpetasExtra.addIfNotAlreadyThere(c.toString());
       if ((bool) v.getProperty("reintentar", false)) { conocidos.clearBlacklistedFiles(); archivoLista.getSiblingFile("escaneo-en-curso.txt").deleteFile(); }   // vuelve a probar los plugins apartados por fallar
-      conocidos.clear(); formatoEnCurso = -1; encontrados = 0; siguienteFormato(); }
+      if (! (bool) v.getProperty("continuar", false)) conocidos.clear();   // continuar: retoma una búsqueda que se cortó, sin volver a analizar lo ya encontrado
+      formatoEnCurso = -1; encontrados = 0; siguienteFormato(); }
     else if (cmd == "lista") lista();
     else if (cmd == "dispositivos") { abrirAudio(); informarAudio(); }
     else if (cmd == "audio") ponerAudio(v);
@@ -248,7 +249,8 @@ private:
   void pasoEscaneo() {
     if (! escaner) return; String nombre = escaner->getNextPluginFileThatWillBeScanned();
     if (nombre.isNotEmpty()) emitir(obj({ { "ev", "escaneando" }, { "archivo", File::createFileWithoutCheckingPath(nombre).getFileName() }, { "progreso", escaner->getProgress() } }));
-    String n; bool quedan = escaner->scanNextFile(true, n);
+    String n; const int antes = conocidos.getNumTypes(); bool quedan = escaner->scanNextFile(true, n);
+    if (conocidos.getNumTypes() != antes) guardarLista();   // se guarda sobre la marcha: si un plugin cierra el motor, lo encontrado no se pierde
     if (quedan) MessageManager::callAsync([this] { pasoEscaneo(); });
     else { for (auto& fallo : escaner->getFailedFiles()) emitir(obj({ { "ev", "plugin-fallido" }, { "archivo", fallo } })); siguienteFormato(); }
   }

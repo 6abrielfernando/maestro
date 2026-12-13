@@ -132,6 +132,8 @@ function asegurarMotor() {
   })().finally(() => { bajandoMotor = null; });
   return bajandoMotor;
 }
+// Cierra el motor a la fuerza (lo usa la búsqueda de plugins cuando uno se queda colgado). Studio lo arranca de nuevo con la siguiente orden.
+ipcMain.handle('motor:matar', () => { if (motorN) { try { motorN.kill(); } catch {} return true; } return false; });
 ipcMain.handle('motor:orden', async (_e, o) => {
   if (!motorN) { try { await asegurarMotor(); } catch {} }   // antes de arrancarlo: trae la versión nueva si la hay
   let r = rutaMotor(); if (!fs.existsSync(r)) { const m = await asegurarMotor(); if (!fs.existsSync(r)) return { ok: false, falta: true, ruta: r, sinBinario: !!m.sinBinario, error: m.error }; }
