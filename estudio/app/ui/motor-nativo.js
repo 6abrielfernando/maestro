@@ -1,6 +1,7 @@
 // Motor nativo: la mezcla corre en el programa studio-motor (carga plugins VST3 / AU y saca el audio por la tarjeta).
 // Tiene la misma interfaz que Motor (motor-audio.js), así el resto de Studio no cambia.
 // Hace: audio, notas, ruteo, envíos, EQ de canal, automatización (también controladores MIDI), metrónomo, warp y afinación, y exportar.
+// Fundidos de los eventos con cuatro curvas. Al grabar manda el nivel de la entrada y los picos de la toma.
 // También graba la entrada de la tarjeta, recibe notas en directo y trae los efectos e instrumentos propios de Studio. Todavía no hace: monitorizar la entrada.
 // Es el motor por defecto. Si no está instalado, Studio usa el motor interno (Web Audio).
 class MotorNativo {
@@ -17,7 +18,7 @@ class MotorNativo {
     clearTimeout(this.tEnv); if (!A.dir) return; const pistas = [];
     for (const t of this.P.pistas) {
       let clips = [];
-      if (t.tipo === 'audio') for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
+      if (t.tipo === 'audio') for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout, cin: c.cin | 0, cout: c.cout | 0 }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
       else if (t.tipo === 'inst') clips = t.clips.map((c) => ({ ini: c.ini, len: c.len, notas: c.notas, mute: c.mute }));
       const enRack = t.tipo === 'inst' && t.rack && (this.P.rack || []).some((r) => r.id === t.rack);
       pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, inserts: t.inserts, vsti: enRack ? undefined : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, pads: esPads(t) ? padsDe(t).map((p, i) => (p && p.proc ? { i, archivo: p.proc, gan: p.gan, pan: p.pan, tono: p.tono, grupo: p.grupo, mantener: p.modo === 'mantener' } : null)).filter(Boolean) : undefined, monitor: t.tipo === 'audio' && !!t.monitor, entrada: t.entrada, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
@@ -30,7 +31,10 @@ class MotorNativo {
   play(b) { this.b0 = Math.max(0, b); this.sonando = true; this.ultimo = { beat: this.b0, t: performance.now() }; const turno = (this.turno = (this.turno || 0) + 1); this.enviarYa().then(() => { if (this.sonando && turno === this.turno) this.orden({ cmd: 'play', beat: this.b0 }); }); }
   stop() { if (!this.sonando) return; this.b0 = this.posBeat(); this.sonando = false; this.niveles = {}; this.fxDatos = {}; this.orden({ cmd: 'stop' }); }
   // Parado, los niveles valen cero: el último aviso del motor trae los del último bloque que sonó y los vúmetros se quedaban congelados.
-  alPos(e) { const vivo = this.sonando && e.sonando; this.niveles = vivo ? (e.niveles || {}) : {}; this.fxDatos = vivo ? (e.fx || {}) : {}; if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
+  alPos(e) { const vivo = this.sonando && e.sonando; this.niveles = vivo ? (e.niveles || {}) : {}; this.fxDatos = vivo ? (e.fx || {}) : {};
+    // Mientras graba, el motor manda el nivel de la entrada y los picos de lo grabado (100 por segundo)
+    if (vivo && A.grab && e.entrada) { A.grab.nivel = e.entrada; if (e.picos?.length) for (const v of e.picos) A.grab.picos.push(v); }
+    if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
   nivel(id) { return this.niveles[id] || [0, 0]; }
   aplicarMute() { for (const t of [...this.P.pistas, ...(this.P.rack || [])]) if (t.tipo !== 'carpeta') this.orden({ cmd: 'mezcla', id: t.id, mute: !!t.mute, solo: !!t.solo }); }
   ponerVol(t) { this.orden({ cmd: 'mezcla', id: t.id, vol: t.vol }); }

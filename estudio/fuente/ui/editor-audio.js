@@ -76,7 +76,11 @@ function crearEditorAudio(cont, t, c, modoIni) {
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const marcadorEn = (x) => (c.warp || []).find((m) => Math.abs(xDeT(m.dst) - x) < 6);
   const notaEn = (x, y) => c.afin?.notas.find((n) => { const P = pts(), x0 = xDeT(srcADst(P, n.a)), x1 = xDeT(srcADst(P, n.b)), yy = yDeN(n.tono + n.des); return x >= x0 && x <= Math.max(x1, x0 + 4) && y >= yy && y <= yy + ed.alto; });
+  // Clic de la rueda: arrastrar la vista. Las teclas de zoom (G / H) actúan aquí cuando el editor está activo.
+  cv.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+  ed.zoomTecla = (f) => { const w = cv.clientWidth || 800, s = tDeX(w / 2); ed.zoom = clamp(ed.zoom * f, 4, 4000); ed.sx = clamp(s - w / 2 / ed.zoom, -0.2, Math.max(0, durOut() - 0.5)); ed.dibujar(); return true; };
   cv.addEventListener('pointerdown', (e) => {
+    if (e.button === 1) { e.preventDefault(); A.focoEditor = true; const p = pos(e); cv.setPointerCapture(e.pointerId); ed.arr = { mano: true, x0: p.x, y0: p.y, sx: ed.sx, ny: ed.ny }; cv.style.cursor = 'grabbing'; return; }
     if (e.button !== 0) return; A.focoEditor = true; const { x, y } = pos(e), s = tDeX(x); cv.setPointerCapture(e.pointerId);
     if (y < REG) { irA(Math.max(0, c.ini + beat(s - c.off))); return; }
     if (ed.modo === 'warp') {
@@ -93,11 +97,12 @@ function crearEditorAudio(cont, t, c, modoIni) {
   });
   cv.addEventListener('pointermove', (e) => {
     const { x, y } = pos(e), d = ed.arr;
+    if (d?.mano) { ed.sx = clamp(d.sx - (x - d.x0) / ed.zoom, -0.2, Math.max(0, durOut() - 0.5)); if (ed.modo === 'afin') ed.ny = clamp(d.ny + Math.round((y - d.y0) / ed.alto), 24, 108); ed.dibujar(); return; }
     if (!d) { cv.style.cursor = ed.modo === 'warp' ? (marcadorEn(x) ? 'ew-resize' : 'crosshair') : ed.modo === 'afin' && notaEn(x, y) ? 'ns-resize' : 'default'; return; }
     if (d.m) { if (Math.abs(x - d.x0) > 2) d.movido = true; const i = c.warp.indexOf(d.m), min = i > 0 ? c.warp[i - 1].dst + 0.02 : 0.01, max = i < c.warp.length - 1 ? c.warp[i + 1].dst - 0.02 : Infinity; d.m.dst = clamp(tDeX(x), min, max); ed.dibujar(); return; }
     if (d.nota) { if (!d.movido) { if (Math.abs(y - d.y0) < 3) return; d.movido = true; antes(); } const dn = (d.y0 - y) / ed.alto; for (const o of d.orig) { const libre = o.des + dn; o.q.des = e.shiftKey ? Math.round(libre * 100) / 100 : Math.round(o.q.tono + libre) - o.q.tono; o.q.des = clamp(Math.round(o.q.des * 100) / 100, -12, 12); } estado(`${nombreNota(Math.round(d.nota.tono + d.nota.des))}  (${d.nota.des > 0 ? '+' : ''}${d.nota.des.toFixed(2)} semitonos)`); ed.dibujar(); }
   });
-  cv.addEventListener('pointerup', () => { const d = ed.arr; ed.arr = null; if (!d) return; estado(''); if (d.m) { if (!d.movido && Math.abs(d.m.dst - srcADst(mapaWarp({ warp: c.warp.filter((q) => q !== d.m) }, src().duration), d.m.src)) < 1e-4) { ed.dibujar(); return; } aplicar(); } else if (d.nota && d.movido) aplicar(); pintarBarra(); });
+  cv.addEventListener('pointerup', () => { const d = ed.arr; ed.arr = null; if (!d) return; if (d.mano) { cv.style.cursor = 'default'; return; } estado(''); if (d.m) { if (!d.movido && Math.abs(d.m.dst - srcADst(mapaWarp({ warp: c.warp.filter((q) => q !== d.m) }, src().duration), d.m.src)) < 1e-4) { ed.dibujar(); return; } aplicar(); } else if (d.nota && d.movido) aplicar(); pintarBarra(); });
   cv.addEventListener('dblclick', (e) => { const { x, y } = pos(e); if (ed.modo === 'warp') { const m = marcadorEn(x); if (m) { antes(); c.warp = c.warp.filter((q) => q !== m); aplicar(); } } else if (ed.modo === 'afin') { const n = notaEn(x, y); if (n) { antes(); n.des = Math.round(n.tono) - n.tono; aplicar(); } } });
   cv.addEventListener('wheel', (e) => { e.preventDefault(); const { x } = pos(e);
     if (e.ctrlKey || e.metaKey) { const s = tDeX(x); ed.zoom = clamp(ed.zoom * Math.exp(-e.deltaY * 0.0022), 4, 4000); ed.sx = s - x / ed.zoom; }

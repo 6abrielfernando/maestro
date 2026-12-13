@@ -185,9 +185,13 @@ class Motor {
         const cs = this.seg(cl.ini), salto = Math.max(0, ps - cs), dur = Math.min(cl.dur, buf.duration - cl.off) - salto; if (dur <= 0.001) continue;
         const src = c.createBufferSource(), g = c.createGain(), cuando = this.t0 + Math.max(0, cs - ps), gan = dbAGan(cl.gan || 0); src.buffer = buf;
         // Fundidos de entrada/salida y un microfundido para que los cortes no chasqueen
-        const fi = Math.max(0.003, cl.fin || 0), fo = Math.max(0.003, cl.fout || 0), fin = cuando + dur;
-        if (salto < fi) { g.gain.setValueAtTime(gan * salto / fi, cuando); g.gain.linearRampToValueAtTime(gan, cuando + fi - salto); } else g.gain.setValueAtTime(gan, cuando);
-        g.gain.setValueAtTime(gan, Math.max(cuando, fin - fo)); g.gain.linearRampToValueAtTime(0, fin);
+        // r: segundos desde el principio del evento. Cada fundido tiene su tipo de curva (cin, cout).
+        const fi = Math.max(0.003, cl.fin || 0), fo = Math.max(0.003, cl.fout || 0), D = salto + dur;
+        const env = (r) => gan * curvaFundido(cl.cin | 0, r / fi) * curvaFundido(cl.cout | 0, (D - r) / fo), tramo = (ra, rb, n) => Float32Array.from({ length: n }, (_, i) => env(ra + (rb - ra) * i / (n - 1)));
+        if (fi + fo >= D - 0.001) g.gain.setValueCurveAtTime(tramo(salto, D, 128), cuando, dur);
+        else { const ro = Math.max(salto, D - fo);
+          if (salto < fi) g.gain.setValueCurveAtTime(tramo(salto, fi, 48), cuando, fi - salto); else if (ro > salto) g.gain.setValueAtTime(gan, cuando);
+          g.gain.setValueCurveAtTime(tramo(ro, D, 48), cuando + ro - salto, D - ro); }
         src.connect(g); g.connect(s.in); src.start(cuando, cl.off + salto, dur); this.fuentes.add(src); src.onended = () => { this.fuentes.delete(src); try { g.disconnect(); } catch {} };
       }
     }

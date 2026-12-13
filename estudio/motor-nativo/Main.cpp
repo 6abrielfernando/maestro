@@ -39,7 +39,9 @@ private: std::function<void()> cerrar;
 };
 
 // ====================== mezclador del proyecto ======================
-struct ClipAudio { std::shared_ptr<AudioBuffer<float>> datos; double ini = 0, off = 0, dur = 0, fin = 0.003, fout = 0.003; float gan = 1; };
+struct ClipAudio { std::shared_ptr<AudioBuffer<float>> datos; double ini = 0, off = 0, dur = 0, fin = 0.003, fout = 0.003; float gan = 1; int cin = 0, cout = 0; };
+// Curva de un fundido. x: avance de 0 a 1. Tipos: 0 lineal, 1 lenta (exponencial), 2 rápida (logarítmica), 3 en S.
+static inline double curvaFundido(int tipo, double x) { x = jlimit(0.0, 1.0, x); return tipo == 1 ? x * x : tipo == 2 ? 1.0 - (1.0 - x) * (1.0 - x) : tipo == 3 ? x * x * (3.0 - 2.0 * x) : x; }
 using interno::Bicuad;
 // Curva de automatización: puntos (segundos, valor) unidos por rectas
 struct Curva { std::vector<std::pair<double, double>> p; bool hay() const { return ! p.empty(); }
@@ -66,6 +68,14 @@ public:
   std::atomic<bool> sonando { false }; std::atomic<double> posSeg { 0 }; std::atomic<bool> callar { false };
   AudioBuffer<float> trabajo, mezcla;
   std::atomic<AudioFormatWriter::ThreadedWriter*> escritor { nullptr }; int grabA = 0, grabB = 1;   // canales de entrada que se graban (grabB < 0: mono)
+  // Lo que entra mientras se graba: nivel de pico (para el vúmetro) y 100 picos por segundo (para dibujar la onda en vivo)
+  std::atomic<float> entL { 0 }, entR { 0 }; AbstractFifo colaPicos { 4096 }; float picos[4096] = {}; float picoAcum = 0; int picoCuenta = 0;
+  void medirEntrada(const float* izq, const float* der, int n) {
+    float ml = 0, mr = 0; const int paso = jmax(1, (int) (sr / 100.0));
+    for (int i = 0; i < n; ++i) { const float a = std::abs(izq[i]), b = der ? std::abs(der[i]) : a; if (a > ml) ml = a; if (b > mr) mr = b; const float m = jmax(a, b); if (m > picoAcum) picoAcum = m;
+      if (++picoCuenta >= paso) { int i1, n1, i2, n2; colaPicos.prepareToWrite(1, i1, n1, i2, n2); if (n1 > 0) { picos[i1] = picoAcum; colaPicos.finishedWrite(1); } picoAcum = 0; picoCuenta = 0; } }
+    if (ml > entL.load()) entL = ml; if (mr > entR.load()) entR = mr;
+  }
   std::atomic<bool> metronomo { false }; int compas = 4; double clicFase = 0, clicFrec = 1000; int clicQueda = 0;
 
   void preparar(double frecuencia, int bloque) { sr = frecuencia; bloqueMax = jmax(64, bloque); trabajo.setSize(64, bloqueMax * 2); mezcla.setSize(2, bloqueMax * 2); for (auto& p : pistas) p->buf.setSize(2, bloqueMax * 2); }
@@ -116,7 +126,7 @@ public:
         const double rel0 = a - c.ini; const bool borde = rel0 < c.fin || rel0 + cuantas / sr > c.dur - c.fout;
         for (int ch = 0; ch < 2; ++ch) { if (! borde) { b.addFrom(ch, destino, *c.datos, jmin(ch, c.datos->getNumChannels() - 1), origen, cuantas, c.gan); continue; }
           const float* o = c.datos->getReadPointer(jmin(ch, c.datos->getNumChannels() - 1)) + origen; float* d = b.getWritePointer(ch) + destino;
-          for (int i = 0; i < cuantas; ++i) { const double r = rel0 + i / sr; const double f = jmin(1.0, r / c.fin, (c.dur - r) / c.fout); d[i] += o[i] * c.gan * (float) jmax(0.0, f); } }
+          for (int i = 0; i < cuantas; ++i) { const double r = rel0 + i / sr; const double f = curvaFundido(c.cin, r / c.fin) * curvaFundido(c.cout, (c.dur - r) / c.fout); d[i] += o[i] * c.gan * (float) f; } }
       }
       if (p.inst || p.sinte || p.pads) {
         MidiBuffer midi; if (silenciar) for (int ch = 1; ch <= 16; ++ch) { midi.addEvent(MidiMessage::allNotesOff(ch), 0); midi.addEvent(MidiMessage::allSoundOff(ch), 0); }
@@ -155,7 +165,7 @@ public:
     if (! tl.isLocked() || n > bloqueMax * 2) { for (int ch = 0; ch < canales; ++ch) if (salida[ch]) FloatVectorOperations::clear(salida[ch], n); return; }
     ents = entrada; nEnts = numEntradas;
     const bool tocaba = sonando.load(); procesar(n);
-    if (tocaba) if (auto* w = escritor.load()) if (const float* izq = ent(grabA)) { const float* der = ent(grabB); const float* dos[2] = { izq, grabB >= 0 ? (der ? der : izq) : nullptr }; w->write(dos, n); }
+    if (tocaba) if (auto* w = escritor.load()) if (const float* izq = ent(grabA)) { const float* der = ent(grabB); const float* dos[2] = { izq, grabB >= 0 ? (der ? der : izq) : nullptr }; w->write(dos, n); medirEntrada(izq, grabB >= 0 ? (der ? der : izq) : nullptr, n); }
     ents = nullptr; nEnts = 0;
     for (int ch = 0; ch < canales; ++ch) if (salida[ch]) { if (ch < 2) FloatVectorOperations::copy(salida[ch], mezcla.getReadPointer(ch), n); else FloatVectorOperations::clear(salida[ch], n); }
   }
@@ -311,7 +321,7 @@ private:
           const String archivo = c.getProperty("archivoMotor", c["archivo"]).toString(); if (archivo.isEmpty()) continue;
           const File f = File::isAbsolutePath(archivo) ? File(archivo) : dirAudio.getChildFile(archivo); const String clave = f.getFullPathName() + "|" + String(f.getLastModificationTime().toMilliseconds()) + "|" + String(sr);
           if (cacheAudio.find(clave) == cacheAudio.end()) { auto b = std::make_shared<AudioBuffer<float>>(); if (! leerAudio(f, sr, *b)) { fallos.add("No se pudo leer " + archivo); continue; } cacheAudio[clave] = b; }
-          ClipAudio ca; ca.datos = cacheAudio[clave]; if (ca.datos->getNumChannels() > 1) todoMono = false; ca.ini = (double) c.getProperty("ini", 0.0) * seg; ca.off = (double) c.getProperty("off", 0.0); ca.fin = jmax(0.003, (double) c.getProperty("fin", 0.0)); ca.fout = jmax(0.003, (double) c.getProperty("fout", 0.0)); ca.dur = (double) c.getProperty("dur", 0.0); ca.gan = dbAGan((double) c.getProperty("gan", 0.0)); n->clips.push_back(std::move(ca));
+          ClipAudio ca; ca.datos = cacheAudio[clave]; if (ca.datos->getNumChannels() > 1) todoMono = false; ca.ini = (double) c.getProperty("ini", 0.0) * seg; ca.off = (double) c.getProperty("off", 0.0); ca.fin = jmax(0.003, (double) c.getProperty("fin", 0.0)); ca.fout = jmax(0.003, (double) c.getProperty("fout", 0.0)); ca.cin = (int) c.getProperty("cin", 0); ca.cout = (int) c.getProperty("cout", 0); ca.dur = (double) c.getProperty("dur", 0.0); ca.gan = dbAGan((double) c.getProperty("gan", 0.0)); n->clips.push_back(std::move(ca));
         } else if (tipo == "inst") {
           const double ini = (double) c.getProperty("ini", 0.0), len = (double) c.getProperty("len", 4.0);
           if (auto* notas = c["notas"].getArray()) for (auto& q : *notas) { const double a = (double) q["t"], d = jmin((double) q["d"], len - a); if (a < 0 || a >= len) continue; n->notas.push_back({ (ini + a) * seg, true, (int) q["n"], (int) q.getProperty("v", 100), 1, -1 }); n->notas.push_back({ (ini + a + d) * seg - 0.002, false, (int) q["n"], 0, 1, -1 }); }
@@ -391,7 +401,10 @@ private:
     auto* niv = new DynamicObject(); for (auto& p : mez.pistas) { Array<var> par; par.add(p->nivL.load()); par.add(p->nivR.load()); niv->setProperty(p->id, par); }
     Array<var> m; m.add(mez.nivL.load()); m.add(mez.nivR.load()); niv->setProperty("master", m);
     auto* fxs = new DynamicObject(); for (auto& p : mez.pistas) for (int r = 0; r < (int) p->ins.size(); ++r) if (auto* f = p->ins[(size_t) r].fx.get()) if (f->tipo == "comp") { Array<var> d; d.add(f->red.load()); d.add(f->nivE.load()); d.add(f->nivS.load()); fxs->setProperty(p->id + "/" + String(r), d); }
-    emitir(obj({ { "ev", "pos" }, { "beat", mez.posSeg.load() * mez.bpm / 60.0 }, { "sonando", mez.sonando.load() }, { "niveles", var(niv) }, { "fx", var(fxs) } }));
+    auto* ev = new DynamicObject(); ev->setProperty("ev", "pos"); ev->setProperty("beat", mez.posSeg.load() * mez.bpm / 60.0); ev->setProperty("sonando", mez.sonando.load()); ev->setProperty("niveles", var(niv)); ev->setProperty("fx", var(fxs));
+    if (escritorGrab) { Array<var> en; en.add(mez.entL.exchange(0)); en.add(mez.entR.exchange(0)); ev->setProperty("entrada", en);
+      Array<var> pc; int i1, n1, i2, n2; const int hay = mez.colaPicos.getNumReady(); mez.colaPicos.prepareToRead(hay, i1, n1, i2, n2); for (int i = 0; i < n1; ++i) pc.add(mez.picos[i1 + i]); for (int i = 0; i < n2; ++i) pc.add(mez.picos[i2 + i]); mez.colaPicos.finishedRead(n1 + n2); ev->setProperty("picos", pc); }
+    emitir(var(ev));
     if (! mez.sonando.load()) latido.stopTimer();
   }
   // Mezcla a un archivo WAV sin pasar por la tarjeta (para exportar y para las pruebas)
@@ -439,7 +452,7 @@ private:
     if (! abrirEntradas()) { emitir(obj({ { "ev", "error" }, { "texto", "No se pudo abrir la entrada de audio de la tarjeta." } })); return; }
     File f(archivo); f.deleteFile(); auto salida = std::unique_ptr<FileOutputStream>(f.createOutputStream()); if (! salida) { emitir(obj({ { "ev", "error" }, { "texto", "No se pudo crear el archivo de la grabación." } })); return; }
     int ga, gb; canalesDe(canales, ga, gb); WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w(wav.createWriterFor(salida.get(), mez.sr, gb >= 0 ? 2u : 1u, 24, {}, 0)); if (! w) return; salida.release();
-    hiloGrab.startThread(); escritorGrab = std::make_unique<AudioFormatWriter::ThreadedWriter>(w.release(), hiloGrab, 65536); archivoGrab = archivo; mez.grabA = ga; mez.grabB = gb; mez.escritor = escritorGrab.get();
+    hiloGrab.startThread(); escritorGrab = std::make_unique<AudioFormatWriter::ThreadedWriter>(w.release(), hiloGrab, 65536); archivoGrab = archivo; mez.grabA = ga; mez.grabB = gb; mez.colaPicos.reset(); mez.picoAcum = 0; mez.picoCuenta = 0; mez.entL = 0; mez.entR = 0; mez.escritor = escritorGrab.get();
     emitir(obj({ { "ev", "grabando" }, { "archivo", archivo } }));
   }
   void cerrarGrabacion() {

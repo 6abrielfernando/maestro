@@ -240,6 +240,18 @@
   /* sin trackpad: las cajas se reparten en columnas, de arriba abajo, sin dejar huecos */
   .studio:not(.conPad) .sCols{display:block;columns:330px;column-gap:8px}.studio:not(.conPad) .sGrupo{break-inside:avoid;margin-bottom:8px}
   @media (max-width:640px){.studio.conPad .sCuerpo{flex-direction:column}.studio.conPad .sBotones{flex:1 1 0}.studio.conPad .superficie{flex:0 0 24%}}
+  /* Tableta y ordenador, con trackpad: botones a la izquierda, a toda la altura; a la derecha, el trackpad y debajo la mezcla */
+  @media (min-width:641px){
+    .studio.conPad{display:grid;grid-template-columns:min(48%,450px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;column-gap:10px}
+    .studio.conPad.dos{grid-template-columns:min(60%,660px) minmax(0,1fr)}
+    .studio.conPad .sSup{grid-column:1/-1}.studio.conPad .sCuerpo{display:contents}
+    .studio.conPad .sBotones{grid-column:1;grid-row:2/4;flex:none}.studio.conPad .superficie{grid-column:2;grid-row:2;min-height:0}
+    .studio.conPad .sMezcla{grid-column:2;grid-row:3;min-width:0}.studio.conPad #sEscribir{grid-column:1/-1;grid-row:4}
+    .studio.conPad.dos .sCols{display:block;columns:2;column-gap:8px}.studio.conPad.dos .sGrupo{break-inside:avoid;margin-bottom:8px}
+    /* los botones se encogen lo justo para caber sin desplazar (lo calcula sAjustar) */
+    .studio .sBotones{overflow:hidden}
+    #studio .sTira .fad{--alto-fader:clamp(60px,13vh,120px)}#studio:not(.conPad) .sTira .fad{--alto-fader:clamp(60px,15vh,150px)}
+  }
   /* cada conjunto de botones va en su caja, con su título; primero lo que más se usa */
   .sGrupo{container-type:inline-size;display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px;background:var(--panel);border:1px solid var(--borde);border-radius:16px;padding:8px;align-content:start}
   .sGrupo>h4{grid-column:1/-1;margin:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;font-weight:700;line-height:1.2;letter-spacing:.09em;text-transform:uppercase;color:var(--apagado)}
@@ -258,7 +270,7 @@
   .sb.ia{background:linear-gradient(135deg,rgba(244,114,182,.22),rgba(251,191,36,.18),rgba(52,211,153,.18),rgba(96,165,250,.22))}
   .sb.doble{grid-column:span 2;flex-direction:row;gap:0;padding:0;overflow:hidden}.sb.doble span{flex:1;font-size:12px;color:var(--apagado)}.sb.doble button{border:0;background:transparent;color:var(--texto);font:700 15px/1 inherit;height:100%;flex:1;min-width:0;padding:0 2px}.sb.doble.ancho{grid-column:1/-1}.sb.doble button:active{background:#26262e}
   .sHerr{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.sHerr button{flex:1;border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:12px;height:46px;font:600 12px/1 inherit}.sHerr button.on{background:var(--morado);border-color:var(--morado)}
-  .sMezcla{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;flex:0 0 auto;-webkit-overflow-scrolling:touch}
+  .sMezcla{scrollbar-width:none;display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;flex:0 0 auto;-webkit-overflow-scrolling:touch}
   .sTira{flex:0 0 74px;background:var(--panel);border:1px solid var(--borde);border-radius:14px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:6px}
   .sTira.sel{border-color:var(--morado)}.sTira.master{flex-basis:80px;background:#1b1b22}
   .sTira .nom{font-size:11px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-top:3px solid var(--c,#888);padding-top:4px;width:100%;text-align:center}
@@ -1217,7 +1229,7 @@ const S_HERR = [['sel', '➤', 'Flecha'], ['div', '✂', 'Dividir'], ['bor', '�
 // [id, icono, texto, orden] — orden: comando de Studio, o función
 const S_B = {
   rec: ['●', 'Rec', () => sCmd('grabar')], play: ['▶', 'Play', () => sCmd('play')], inicio: ['⏮', 'Inicio', () => sCmd('inicio')], atras: ['⏪', 'Atrás', null], adelante: ['⏩', 'Adelante', null],
-  ciclo: ['🔁', 'Ciclo', () => sCmd('ciclo')], metro: ['🕑', 'Claqueta', () => sCmd('metronomo')],
+  iman: ['⌗', 'Imán', () => sCmd('rejillaAlt')], ciclo: ['🔁', 'Ciclo', () => sCmd('ciclo')], metro: ['🕑', 'Claqueta', () => sCmd('metronomo')],
   mon: ['🔈', 'Monitor', () => { const t = sSel(); if (!t || t.tipo !== 'audio') return toast('Selecciona una pista de audio.'); sOrden('pista', { id: t.id, monitor: !t.monitor }); }],
   ia: ['✦', 'Asistente', () => sCmd('asistente')],
   copiar: ['⧉', 'Copiar', () => sCmd('copiar')], pegar: ['📋', 'Pegar', () => sCmd('pegar')], deshacer: ['↶', 'Deshacer', () => sCmd('deshacer')], rehacer: ['↷', 'Rehacer', () => sCmd('rehacer')],
@@ -1233,7 +1245,7 @@ const S_GRUPOS = [
   ['trans', 'Transporte', ['rec', 'play', 'inicio', 'atras', 'adelante', 'ciclo', 'metro', 'mon']],
   ['escr', 'Escribir', ['*dictar', '*intro', '*borrar', '*teclado', 'ia']],
   ['herr', 'Herramienta', ['*herr']],
-  ['edi', 'Edición', ['copiar', 'pegar', 'deshacer', 'rehacer', 'dividir', 'duplicar', 'suprimir']],
+  ['edi', 'Edición', ['copiar', 'pegar', 'deshacer', 'rehacer', 'dividir', 'duplicar', 'suprimir', 'iman']],
   ['pista', 'Pista', ['pAudio', 'pInst', 'canal', 'pads', 'bounce', '*tono']],
   ['proy', 'Proyecto y vista', ['guardar', 'importar', 'exportar', 'mezcla', '*zoom']],
 ];
@@ -1310,7 +1322,7 @@ function sPintar() {
   const e = ST.e; if (!e) return;
   $('sInfo').textContent = e.proyecto ? `${e.proyecto} · ${e.posicion} · ${Math.round(e.bpm)} BPM · ${e.compas}` : 'Sin proyecto';
   const on = (id, v) => $('sBotones').querySelector(`.sb.${id}`)?.classList.toggle('on', !!v);
-  on('rec', e.grabando); on('play', e.sonando); on('ciclo', e.ciclo); on('metro', e.metronomo); on('ia', e.asistente); on('mon', sSel()?.monitor);
+  on('rec', e.grabando); on('play', e.sonando); on('ciclo', e.ciclo); on('metro', e.metronomo); on('iman', e.iman); on('ia', e.asistente); on('mon', sSel()?.monitor);
   const pl = $('sBotones').querySelector('.sb.play'); if (pl) pl.innerHTML = e.sonando ? '<i>⏸</i>Pausa' : '<i>▶</i>Play';
   $('sHerr')?.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.h === e.herramienta));
   sMezcla();
@@ -1358,9 +1370,25 @@ $('sPadsCerrar').onclick = () => { $('sPadsV').hidden = true; ST.padsId = null; 
 $('sPadsRec').onclick = () => sCmd('grabar'); $('sPadsPlay').onclick = () => sCmd('play');
 $('sCanalCerrar').onclick = () => { $('sCanal').hidden = true; ST.canalId = null; studio('canalCerrar'); };
 // Entrar y salir del modo Studio. La superficie táctil es la misma del trackpad normal: se lleva de un sitio a otro.
+// En tableta no hay que desplazar: los botones se encogen lo justo para caber todos. Si quedan muy pequeños, se reparten en dos columnas.
+let sAjFirma = '';
+function sAjustar(forzar) {
+  const S = $('studio'), B = $('sBotones'), C = B.firstElementChild; if (S.hidden || !C) return;
+  const firma = [innerWidth, innerHeight, S.classList.contains('conPad'), B.clientHeight, $('sMezcla').offsetHeight, C.childElementCount].join('|'); if (!forzar && firma === sAjFirma) return;
+  S.classList.remove('dos'); C.style.zoom = '';
+  if (innerWidth > 640) {
+    const cabe = (k) => { C.style.zoom = k; return B.scrollHeight <= B.clientHeight + 1; };
+    const mejor = () => { if (cabe(1)) return 1; let a = 0.5, b = 1; for (let i = 0; i < 9; i++) { const m = (a + b) / 2; if (cabe(m)) a = m; else b = m; } return a; };
+    let k = mejor();
+    if (k < 0.8 && S.classList.contains('conPad')) { S.classList.add('dos'); const k2 = mejor(); if (k2 <= k) S.classList.remove('dos'); else k = k2; }
+    C.style.zoom = k >= 1 ? '' : k;
+  }
+  sAjFirma = [innerWidth, innerHeight, S.classList.contains('conPad'), B.clientHeight, $('sMezcla').offsetHeight, C.childElementCount].join('|');
+}
+addEventListener('resize', () => sAjustar()); try { new ResizeObserver(() => sAjustar()).observe($('sBotones')); new ResizeObserver(() => sAjustar()).observe($('sMezcla')); } catch {}
 function sModo(conPad) {
   $('studio').classList.toggle('conPad', conPad); $('sConPad').classList.toggle('on', conPad); $('sSinPad').classList.toggle('on', !conPad); try { localStorage.setItem('consola:studioPad', conPad ? '1' : '0'); } catch {}
-  const s = $('superficie'); if (conPad) $('sCuerpo').append(s); else $('zona').prepend(s); abrirWs();
+  const s = $('superficie'); if (conPad) $('sCuerpo').append(s); else $('zona').prepend(s); abrirWs(); sAjustar(true);
 }
 function sEntrar() { if (!$('studio').hidden) return; teclado(null); if (!$('sBotones').children.length) sMontar(); $('studio').hidden = false; let p = '1'; try { p = localStorage.getItem('consola:studioPad') ?? '1'; } catch {} sModo(p === '1'); sSondear(true); }
 function sSalir(descartar) { teclado(null); if (descartar) ST.descartado = true; $('sCanal').hidden = true; $('sPadsV').hidden = true; $('zona').prepend($('superficie')); $('studio').hidden = true; if ($('track').hidden) try { ws?.close(); } catch {} sSondear(true); }
