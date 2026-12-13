@@ -305,17 +305,27 @@ Selección mágica: si «seleccionMagica» aparece en el estado, el usuario marc
 Borra pistas solo con una petición clara. Para importar y exportar, el usuario elige el archivo en un diálogo de Studio. No puedes ajustar los parámetros internos de un plugin VST: abre su ventana.
 Tiempo en negras: la negra 0 es el inicio. Un compás tiene «negrasPorCompas» negras. Volumen en dB. Panorama de -1 a 1.
 Al terminar, resume en una o dos frases qué cambiaste. El usuario deshace cada turno con Ctrl+Z.
-Estado actual del proyecto (JSON):
-${JSON.stringify(iaResumen())}`;
+El estado del proyecto llega en cada mensaje del usuario, dentro de <estado_del_proyecto> (JSON). Vale el del último mensaje.`;
+// Las instrucciones del sistema son fijas. La API ata cada bloque de razonamiento («thinking») a las instrucciones y a los mensajes anteriores:
+// si cambian, rechaza la conversación (error 400, «Invalid signature in thinking block»). Por eso el estado del proyecto viaja en el mensaje del usuario.
+const IA_ESTADO = /\n\n<estado_del_proyecto>[\s\S]*<\/estado_del_proyecto>$/;
+/** Antes de un turno nuevo: los turnos ya cerrados pierden su razonamiento y su estado antiguo. Dentro de un turno no se toca nada. */
+function iaLimpiarAnteriores() {
+  for (const m of IA.mensajes) {
+    if (m.role === 'user' && typeof m.content === 'string') m.content = m.content.replace(IA_ESTADO, '');
+    else if (m.role === 'assistant' && Array.isArray(m.content)) { m.content = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking'); if (!m.content.length) m.content = [{ type: 'text', text: '…' }]; }
+  }
+}
 // Recorta la conversación sin separar una herramienta de su resultado: solo corta en mensajes de texto del usuario
 function iaRecortar() { while (IA.mensajes.length > 40) { let i = 1; while (i < IA.mensajes.length && !(IA.mensajes[i].role === 'user' && typeof IA.mensajes[i].content === 'string')) i++; if (i >= IA.mensajes.length) break; IA.mensajes.splice(0, i); } }
 async function iaEnviar(texto, pintar) {
   if (IA.ocupado || !texto.trim()) return; IA.ocupado = true;
-  IA.mensajes.push({ role: 'user', content: texto.trim() }); IA.vista.push({ de: 'yo', texto: texto.trim() }); iaRecortar(); pintar(true);
+  iaLimpiarAnteriores(); iaRecortar();
+  IA.mensajes.push({ role: 'user', content: texto.trim() + `\n\n<estado_del_proyecto>${JSON.stringify(iaResumen())}</estado_del_proyecto>` }); IA.vista.push({ de: 'yo', texto: texto.trim() }); pintar(true);
   let tocado = false, cambios = false; const hecho = [], base = A.deshacer.length;
   try {
     for (let vuelta = 0; vuelta < 10; vuelta++) {
-      const r = await window.est.iaMensaje({ system: IA_SISTEMA(), messages: IA.mensajes, tools: IA_HERRAMIENTAS });
+      const r = await window.est.iaMensaje({ system: IA_SISTEMA(), messages: IA.mensajes, tools: IA_HERRAMIENTAS });   // IA_SISTEMA() da siempre el mismo texto
       if (!r.ok) throw new Error(r.error || 'Sin respuesta.');
       const bloques = r.content || []; IA.mensajes.push({ role: 'assistant', content: bloques });
       const dicho = bloques.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim(); if (dicho) IA.vista.push({ de: 'bot', texto: dicho });

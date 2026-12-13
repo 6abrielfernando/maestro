@@ -1,6 +1,6 @@
 {
  "version": "0.8.7",
- "notas": "Volumen de cada evento: cuadrado arriba, en el centro. Arrastra arriba o abajo; doble clic: 0 dB.",
+ "notas": "Volumen de cada evento: cuadrado arriba, en el centro. Asistente: corregido el error 400 al seguir una conversación.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -14,7 +14,7 @@
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
   "ui/app.js": "27ca166898219f6df4b499666fdf8e29b87a4dfb64ebb8dde1c2f59c7019d5e7",
   "ui/arreglo.js": "fe9087b088bf7ffbb59f2c0ff37e3c873d75a10d4f82f837d1d0c29fa15b8224",
-  "ui/asistente.js": "e636d41fee1970cf0a57836d2c4871da279ad43f4edec09d9d7f2893d6ed8dcd",
+  "ui/asistente.js": "5e9e769354e2b5e8f87afe0b9b95e127de14c762eef7babb6e6dd28b3f9e7e48",
   "ui/editor-audio.js": "951da8308e33613317f76376badd10392d37fb652e838b7aaab4f359c6251174",
   "ui/estilo.css": "e8d21d4f8273f9dd9f22e738bc7757df19ad97c31da1be013ac7a4a555b161b7",
   "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
