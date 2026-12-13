@@ -331,10 +331,17 @@ def main():
         try:
             decir(evento='motor', estado='cargando')
             import audio_separator.separator  # noqa: F401  (librosa, onnxruntime… la primera vez tarda)
+            for m in ('scipy.linalg', 'scipy.signal', 'scipy.fft', 'scipy.sparse', 'scipy.ndimage', 'scipy.interpolate', 'librosa', 'soundfile'):
+                try: __import__(m)   # todo lo que trae librerías nativas, cargado ya (ver la nota de abajo)
+                except Exception: pass
             decir(evento='motor', estado='listo', segundos=round(time.time() - t0, 1))
         except Exception as e:
             decir(evento='motor', estado='error', texto=str(e))
-    threading.Thread(target=precalentar, daemon=True).start()
+    # Las librerías se cargan AQUÍ, antes de arrancar el hilo que lee las órdenes. En Windows, si otro hilo está esperando
+    # una orden por la entrada estándar, la carga de las librerías de cálculo de scipy (BLAS) se queda bloqueada para siempre:
+    # el motor se quedaba en «Preparando el motor». Las órdenes que lleguen mientras tanto esperan en la tubería.
+    decir(evento='progreso', fase='modelo', texto='Preparando el motor (la primera vez tarda unos minutos)')
+    precalentar()
     cola = []
     hay = threading.Event()
 
