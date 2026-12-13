@@ -247,3 +247,14 @@ body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
 .iaProgT{font-size:13px;font-variant-numeric:tabular-nums}.iaProg button{grid-row:1/3;grid-column:2}
 .iaProgB{height:5px;border-radius:3px;background:#0b0b0f;overflow:hidden}.iaProgB i{display:block;height:100%;background:#8b5cf6;border-radius:3px;transition:width .3s}
 .iaProgB.sinPct i{width:30%!important;animation:iaVaiven 1.4s ease-in-out infinite alternate}@keyframes iaVaiven{from{margin-left:0}to{margin-left:70%}}
+
+/* pasos internos del asistente, plegados */
+.iaPasos{white-space:normal}.iaPasos summary{cursor:pointer;list-style:none;display:flex;gap:6px;align-items:baseline}.iaPasos summary::-webkit-details-marker{display:none}
+.iaPasos summary::after{content:'▸';margin-left:auto;opacity:.7}.iaPasos[open] summary::after{content:'▾'}
+.iaPasos.conFallo{color:#fcd34d;background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.3)}
+.iaPaso{margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08);display:grid;gap:2px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;user-select:text;color:#b7c4bb}
+.iaPaso b{color:#86efac;font-weight:600}.iaPaso.error span{color:#fca5a5}.iaPaso.error b{color:#fca5a5}
+
+/* mensajes del asistente con formato */
+.iaMd{white-space:normal}.iaMd b{font-weight:700;color:#fff}.iaMd code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:rgba(255,255,255,.08);border-radius:4px;padding:0 4px}
+.iaMd ul,.iaMd ol{margin:4px 0;padding-left:18px}.iaMd li{margin:3px 0}.iaMd .iaTit{font-weight:700;color:#fff;margin:6px 0 2px}.iaMd .iaHueco{height:8px}
