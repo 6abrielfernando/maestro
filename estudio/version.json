@@ -1,6 +1,6 @@
 {
  "version": "0.8.18",
- "notas": "Asistente: limpia transcripciones MIDI (sin solapes, sin notas basura) y corrige notas de un evento existente.",
+ "notas": "Asistente: limpia transcripciones MIDI y corrige notas de un evento. Editor: deshacer y rehacer conservan el zoom y la posición.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -12,7 +12,7 @@
   "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
-  "ui/app.js": "ecf4a3d0fc6c0639ddcee04029d6eb495684d2bd27fa883ad5fe057806eaa03d",
+  "ui/app.js": "44701f2b6ef015dd09559c02948b196371713bf97038ebcb420435090bb783f4",
   "ui/arreglo.js": "fe9087b088bf7ffbb59f2c0ff37e3c873d75a10d4f82f837d1d0c29fa15b8224",
   "ui/asistente.js": "b293d3f474643ca856a91e6ed489a8fb5ccefba702e579cfd4d418d8c971baf8",
   "ui/editor-audio.js": "951da8308e33613317f76376badd10392d37fb652e838b7aaab4f359c6251174",
