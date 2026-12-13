@@ -591,7 +591,8 @@ const ACC = {
   pistaMute: () => { const t = pista(A.selPista); if (!t) return; antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); },
   pistaSolo: () => { const t = pista(A.selPista); if (!t) return; antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); },
 };
-function zoomTeclado(f) { const c = A.cursor, x = (c - A.scrollX) * A.zoom; A.zoom = clamp(A.zoom * f, 2, 600); A.scrollX = Math.max(0, c - x / A.zoom); pintar(); }
+function zoomTeclado(f) { if (A.focoEditor && A.editor?.zoomTecla) return A.editor.zoomTecla(f);   // con el editor activo, el zoom es del editor
+  const c = A.cursor, x = (c - A.scrollX) * A.zoom; A.zoom = clamp(A.zoom * f, 2, 600); A.scrollX = Math.max(0, c - x / A.zoom); pintar(); }
 function comboDe(e) {
   if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock'].includes(e.key)) return null;
   const m = []; if (MAC ? e.metaKey : e.ctrlKey) m.push('Ctrl'); if (e.altKey) m.push('Alt'); if (e.shiftKey) m.push('Shift');

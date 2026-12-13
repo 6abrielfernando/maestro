@@ -1,6 +1,6 @@
 {
  "version": "0.8.5",
- "notas": "Vúmetro de entrada y onda en vivo al grabar. Fundidos con triángulos en los eventos y cuatro curvas. Imán (Mayús lo invierte). Clic de la rueda: arrastrar la vista.",
+ "notas": "Vúmetro de entrada y onda en vivo al grabar. Fundidos con triángulos y cuatro curvas. Imán (Mayús lo invierte). Clic de la rueda: arrastrar la vista, también en los editores. El zoom del teclado actúa en el editor activo.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -12,10 +12,10 @@
   "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
-  "ui/app.js": "81eaf957baf933f40d90c3b13adbadc196ac8a30dae6561f254e45c7a5535dbb",
+  "ui/app.js": "27ca166898219f6df4b499666fdf8e29b87a4dfb64ebb8dde1c2f59c7019d5e7",
   "ui/arreglo.js": "aa114b9cbd61685dd2e205518d0fdc91ea664d9571c8a41a8f7b3dd2498174b5",
   "ui/asistente.js": "e636d41fee1970cf0a57836d2c4871da279ad43f4edec09d9d7f2893d6ed8dcd",
-  "ui/editor-audio.js": "866c4fbac54e57e4a756f9640b78c8556e8b1e40d65c94600bc379b219558e95",
+  "ui/editor-audio.js": "21d65966667ff0be305f3585eec335caa216074b2cb9ed1d1857a48a12c92daa",
   "ui/estilo.css": "e8d21d4f8273f9dd9f22e738bc7757df19ad97c31da1be013ac7a4a555b161b7",
   "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
   "ui/icono.png": "d60a561227377304824d0cd1afc9a2ea6f13e6a9393819dc15fa85638e132683",
@@ -27,7 +27,7 @@
   "ui/pads.js": "a60450687eb7afa50f153e93ca5c0a860a6c0ac3b02e81d8b85164a65d68677f",
   "ui/proceso.js": "547a8d4ae1942a5d5ced881f32ed600e2ec31d8abca428d74ea641f5f916ab9c",
   "ui/puente.js": "7f49d7fb53b0000d7605e860fcd7dcd9510b8d29d4d3c56d328e678caf17b866",
-  "ui/teclas.js": "d05ad9d56cc2af29a0050effb8e2e8c9e2e78770845b73adca941b3c38838e25",
+  "ui/teclas.js": "aafe1f97c2241d4ef152ce0447e47a077d8178c719275b1a7340face79fbfc64",
   "ui/util.js": "eacb10facf1c478568dc0d0ff2de9e633f4d73353bbafe52bb2298f84a39741b"
  }
 }

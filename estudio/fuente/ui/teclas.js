@@ -37,7 +37,10 @@ function crearEditorTeclas(cont, t, c) {
   const sonar = (n, v = 100) => { if (motorEsNativo()) { window.est.motorOrden({ cmd: 'midi', pista: t.id, on: true, n, v }); setTimeout(() => window.est.motorOrden({ cmd: 'midi', pista: t.id, on: false, n, v: 0 }), 250); return; } A.ctx.resume(); A.motor.tiras.get(t.id)?.sinte?.nota(n, v, A.ctx.currentTime, 0.25); };
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const notaEn = (x, y) => { if (y < REG || y > altoNotas() || x < TEC) return null; const n = nDeY(y), b = bDeX(x); for (let i = c.notas.length - 1; i >= 0; i--) { const q = c.notas[i]; if (q.n === n && b >= q.t && b <= q.t + Math.max(q.d, 3 / ed.zoom)) return q; } return null; };
+  cv.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+  ed.zoomTecla = (f) => { const w = cv.clientWidth || 800, xm = TEC + (w - TEC) / 2, b = bDeX(xm); ed.zoom = clamp(ed.zoom * f, 8, 600); ed.sx = Math.max(-0.5, b - (xm - TEC) / ed.zoom); ed.dibujar(); return true; };
   cv.addEventListener('pointerdown', (e) => {
+    if (e.button === 1) { e.preventDefault(); A.focoEditor = true; const p = pos(e); cv.setPointerCapture(e.pointerId); ed.arr = { tipo: 'mano', x0: p.x, y0: p.y, sx: ed.sx, sy: ed.sy }; cv.style.cursor = 'grabbing'; return; }
     if (e.button !== 0) return; A.focoEditor = true; const { x, y } = pos(e); cv.setPointerCapture(e.pointerId);
     if (y < REG) { irA(c.ini + Math.max(0, aj(bDeX(x)))); return; }
     if (y > altoNotas()) { antes(); ed.arr = { tipo: 'vel' }; ponerVel(x, y); return; }
@@ -54,6 +57,7 @@ function crearEditorTeclas(cont, t, c) {
   const ponerVel = (x, y) => { const h = cv.clientHeight, v = clamp(Math.round((h - 2 - y) / (VEL - 8) * 127), 1, 127); for (const n of c.notas) { if (ed.sel.size && !ed.sel.has(n)) continue; if (Math.abs(xDeB(n.t) - x) < 6) n.v = v; } pintar(); };
   cv.addEventListener('pointermove', (e) => {
     const { x, y } = pos(e), d = ed.arr, b = bDeX(x);
+    if (d?.tipo === 'mano') { ed.sx = Math.max(-0.5, d.sx - (x - d.x0) / ed.zoom); ed.sy = clamp(d.sy + Math.round((y - d.y0) / ed.alto), 12, 127); ed.dibujar(); return; }
     if (!d) { const q = notaEn(x, y); cv.style.cursor = q && xDeB(q.t + q.d) - x < 6 && q.d * ed.zoom > 10 ? 'ew-resize' : ed.herr === 'dib' ? 'crosshair' : 'default'; return; }
     if (d.tipo === 'vel') return ponerVel(x, y);
     if (d.tipo === 'crear') { d.n.d = Math.max(ed.cuant, aj(b) - d.n.t); pintar(); return; }
@@ -63,7 +67,7 @@ function crearEditorTeclas(cont, t, c) {
     else { const o0 = d.orig.find((o) => o.n === d.ref), dd = aj(o0.t + o0.d + (b - d.b0)) - (o0.t + o0.d); for (const o of d.orig) o.n.d = Math.max(ed.cuant / 2, o.d + dd); }
     pintar();
   });
-  cv.addEventListener('pointerup', () => { const d = ed.arr; ed.arr = null; ed.caja = null; if (d && (d.movido || d.tipo === 'crear' || d.tipo === 'vel')) reiniciarSiSuena(); ed.dibujar(); });
+  cv.addEventListener('pointerup', () => { const d = ed.arr; ed.arr = null; ed.caja = null; if (d?.tipo === 'mano') { cv.style.cursor = 'default'; return; } if (d && (d.movido || d.tipo === 'crear' || d.tipo === 'vel')) reiniciarSiSuena(); ed.dibujar(); });
   cv.addEventListener('dblclick', (e) => { const { x, y } = pos(e); if (y < REG || y > altoNotas() || x < TEC) return; const q = notaEn(x, y); antes(); if (q) { c.notas = c.notas.filter((n) => n !== q); ed.sel.delete(q); } else { const n = { t: Math.max(0, Math.floor(bDeX(x) / ed.cuant) * ed.cuant), d: ed.cuant, n: nDeY(y), v: 100 }; c.notas.push(n); ed.sel = new Set([n]); sonar(n.n); if (n.t + n.d > c.len) c.len = Math.ceil((n.t + n.d) / compas()) * compas(); } reiniciarSiSuena(); pintar(); });
   cv.addEventListener('wheel', (e) => { e.preventDefault(); const { x } = pos(e);
     if (e.ctrlKey || e.metaKey) { const b = bDeX(x); ed.zoom = clamp(ed.zoom * Math.exp(-e.deltaY * 0.0022), 8, 600); ed.sx = b - (x - TEC) / ed.zoom; }
