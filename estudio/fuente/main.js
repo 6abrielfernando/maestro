@@ -314,6 +314,16 @@ ipcMain.handle('ventana:limites', (_e, l) => {
 });
 // Elegir una carpeta del equipo (p. ej. una carpeta más donde buscar plugins). Devuelve la ruta o null.
 ipcMain.handle('carpeta:elegir', async (_e, titulo) => { const r = await dialog.showOpenDialog(ventana, { title: String(titulo || 'Elegir carpeta').slice(0, 80), properties: ['openDirectory'] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; });
+// Qué plugins hay dentro de una carpeta (y sus subcarpetas): los VST3, que Studio carga, y los VST2 (.dll / .vst), que no
+ipcMain.handle('carpeta:plugins', (_e, carpeta) => {
+  const r = { existe: false, vst3: [], vst2: 0 }; let vistos = 0;
+  const andar = (d, nivel) => { let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    for (const x of l) { if (++vistos > 20000) return; const n = x.name.toLowerCase();
+      if (n.endsWith('.vst3')) { if (r.vst3.length < 300) r.vst3.push(x.name.replace(/\.vst3$/i, '')); continue; }   // puede ser archivo o carpeta-paquete: no se entra
+      if (x.isDirectory()) { if (nivel < 6) andar(path.join(d, x.name), nivel + 1); } else if (n.endsWith('.dll') || n.endsWith('.vst')) r.vst2++; } };
+  try { if (typeof carpeta === 'string' && path.isAbsolute(carpeta) && fs.statSync(carpeta).isDirectory()) { r.existe = true; andar(carpeta, 0); } } catch {}
+  return r;
+});
 ipcMain.handle('ajustes', (_e, cambios) => { const a = { ...leerAjustes(), ...(cambios || {}) }; if (cambios) guardarAjustes(a); return a; });
 ipcMain.handle('proy:nuevo', () => {
   // Las carpetas temporales vacías de sesiones anteriores se limpian
