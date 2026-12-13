@@ -3,3 +3,4 @@ Origen: https://git.iem.at/zmoelnig/FST (commit 647af06). Licencia: GNU GPL vers
 Son cabeceras hechas por ingeniería inversa, sin usar el SDK de Steinberg. Sirven para cargar plugins del formato antiguo (.dll).
 Si esta carpeta no existe, el motor se compila sin ese formato.
 Cambio hecho para Studio (13-dic-2026): en fst.h, fstSpeakerArrangement_.speakers pasa de [] a [8], porque JUCE reserva la estructura contando 8 altavoces.
+Más cambios para Studio (13-dic-2026): fstPinProperties_ gana 48 bytes de reserva (tamaño real: 128) y los campos SMPTE de fstTimeInfo_ pasan a su sitio.

@@ -564,15 +564,14 @@ typedef struct fstTimeInfo_ {
   int timeSigNumerator; /* OK */
   int timeSigDenominator; /* OK */
 
-  int FST_UNKNOWN(currentBar), FST_UNKNOWN(magic); /* we just made these fields up, as their values seem to be neither flags nor smtp* */
+  int smpteOffset, smpteFrameRate; /* Studio: los dos campos SMPTE van aquí, tras el compás (JUCE los escribe por nombre) */
 
 FST_WARNING("document origin of samplesToNextClock")
   /* this used to be '_pad' */
   FST_UNKNOWN(int) samplesToNextClock;/* ? */
 
   FST_UNKNOWN(int) flags;/* = Vst2::kVstNanosValid // ? */
-  FST_UNKNOWN(int) smpteFrameRate; /* int32 // ? */
-  FST_UNKNOWN(int) smpteOffset; /* int32 // ? */
+  int _relleno[2];
 } FST_UNKNOWN(t_fstTimeInfo);
 
 typedef struct fstPinProperties_ {
@@ -580,6 +579,7 @@ typedef struct fstPinProperties_ {
   FST_UNKNOWN(int) flags; /* ? kVstPinIsActive | kVstPinUseSpeaker | kVstPinIsStereo */
   FST_UNKNOWN(int) arrangementType; /* ? */
   char shortLabel[8];
+  char _reservado[48]; /* Studio: la estructura real ocupa 128 bytes; muchos plugins la rellenan entera y, con 80, pisaban la memoria del programa que los carga */
 } FST_UNKNOWN(t_fstPinProperties);
 
 
