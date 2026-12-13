@@ -181,6 +181,12 @@ public:
   bool moreThanOneInstanceAllowed() override { return true; }
 
   void initialise(const String&) override {
+    // Modo «analizar»: el motor se lanza a sí mismo para mirar UN plugin y apuntar lo que encuentra en un archivo.
+    // Si ese plugin cierra el programa o lo deja colgado, solo cae este proceso; la búsqueda sigue con el siguiente.
+    { const StringArray args = getCommandLineParameterArray();
+      if (args.size() >= 3 && args[0] == "--analizar") { AudioPluginFormatManager fm; fm.addDefaultFormats(); XmlElement raiz("PLUGINS");
+        for (auto* f : fm.getFormats()) if (f->fileMightContainThisPluginType(args[1])) { OwnedArray<PluginDescription> ds; f->findAllTypesForFile(ds, args[1]); for (auto* d : ds) raiz.addChildElement(d->createXml().release()); }
+        raiz.writeTo(File(args[2])); Process::terminate(); return; } }
     formatos.addDefaultFormats(); lectores.registerBasicFormats(); latido.f = [this] { informarPos(); };
     archivoLista = File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("Studio").getChildFile("plugins.xml");
     if (auto xml = parseXML(archivoLista)) conocidos.recreateFromXml(*xml);
@@ -188,7 +194,7 @@ public:
     StringArray fs; for (auto* f : formatos.getFormats()) fs.add(f->getName());
     emitir(obj({ { "ev", "listo" }, { "version", getApplicationVersion() }, { "formatos", fs.joinIntoString(", ") }, { "conocidos", conocidos.getNumTypes() } }));
   }
-  void shutdown() override { latido.stopTimer(); cerrarGrabacion(); hiloGrab.stopThread(1000); ventanas.clear(); viejos.clear(); if (mezConectado) dispositivos.removeAudioCallback(&mez); { const ScopedLock l(mez.cerrojo); mez.pistas.clear(); mez.orden.clear(); } descargar(); }
+  void shutdown() override { relojEscaneo.stopTimer(); for (auto& a : analisis) if (a.proceso) a.proceso->kill(); analisis.clear(); latido.stopTimer(); cerrarGrabacion(); hiloGrab.stopThread(1000); ventanas.clear(); viejos.clear(); if (mezConectado) dispositivos.removeAudioCallback(&mez); { const ScopedLock l(mez.cerrojo); mez.pistas.clear(); mez.orden.clear(); } descargar(); }
   void systemRequestedQuit() override { quit(); }
 
 private:
@@ -200,15 +206,18 @@ private:
   struct Latido : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } latido;
   std::unique_ptr<AudioPluginInstance> plugin; std::unique_ptr<VentanaPlugin> ventana;
   // escaneo por pasos, para no bloquear
-  std::unique_ptr<PluginDirectoryScanner> escaner; int formatoEnCurso = -1; int encontrados = 0; StringArray carpetasExtra;   // carpetas que añade el usuario a la búsqueda
+  StringArray carpetasExtra;   // carpetas que añade el usuario a la búsqueda
+  // Búsqueda de plugins: cada archivo se analiza en un proceso aparte (hasta 3 a la vez), con un tiempo máximo.
+  struct Analisis { std::unique_ptr<ChildProcess> proceso; String archivo; File salida; uint32 inicio = 0; };
+  std::vector<Analisis> analisis; StringArray colaEscaneo, apartados; int totalEscaneo = 0, hechosEscaneo = 0, sinGuardar = 0; Latido relojEscaneo;
+  File archivoApartados() const { return archivoLista.getSiblingFile("plugins-apartados.txt"); }
+  void guardarApartados() { archivoApartados().getParentDirectory().createDirectory(); archivoApartados().replaceWithText(apartados.joinIntoString("\n")); }
   int notaPendiente = -1;
 
   void orden(const String& texto) {
     auto v = JSON::parse(texto); auto cmd = v["cmd"].toString();
     if (cmd == "escanear") { carpetasExtra.clear(); if (auto* cs = v["carpetas"].getArray()) for (auto& c : *cs) carpetasExtra.addIfNotAlreadyThere(c.toString());
-      if ((bool) v.getProperty("reintentar", false)) { conocidos.clearBlacklistedFiles(); archivoLista.getSiblingFile("escaneo-en-curso.txt").deleteFile(); }   // vuelve a probar los plugins apartados por fallar
-      if (! (bool) v.getProperty("continuar", false)) conocidos.clear();   // continuar: retoma una búsqueda que se cortó, sin volver a analizar lo ya encontrado
-      formatoEnCurso = -1; encontrados = 0; siguienteFormato(); }
+      empezarEscaneo((bool) v.getProperty("reintentar", false), (bool) v.getProperty("continuar", false)); }
     else if (cmd == "lista") lista();
     else if (cmd == "dispositivos") { abrirAudio(); informarAudio(); }
     else if (cmd == "audio") ponerAudio(v);
@@ -233,26 +242,43 @@ private:
   }
 
   // ---------- plugins ----------
-  void siguienteFormato() {
-    escaner.reset(); ++formatoEnCurso;
-    if (formatoEnCurso >= formatos.getNumFormats()) { guardarLista();
-      // Los plugins que cerraron el motor en una búsqueda anterior quedan apartados y no se vuelven a probar: se avisa, para que se sepa por qué faltan
-      for (auto& a : conocidos.getBlacklistedFiles()) emitir(obj({ { "ev", "plugin-fallido" }, { "archivo", a }, { "apartado", true } }));
-      emitir(obj({ { "ev", "escaneo-fin" }, { "plugins", conocidos.getNumTypes() } })); lista(); return; }
-    auto* f = formatos.getFormat(formatoEnCurso);
-    auto muerto = archivoLista.getSiblingFile("escaneo-en-curso.txt");
-    FileSearchPath rutas = f->getDefaultLocationsToSearch(); for (auto& c : carpetasExtra) { const File d(c); if (File::isAbsolutePath(c) && d.isDirectory()) rutas.addIfNotAlreadyThere(d); }
-    escaner = std::make_unique<PluginDirectoryScanner>(conocidos, *f, rutas, true, muerto, false);
-    emitir(obj({ { "ev", "escaneo" }, { "formato", f->getName() }, { "carpetas", rutas.toString() } }));
-    MessageManager::callAsync([this] { pasoEscaneo(); });
+  // reintentar: vuelve a probar los plugins apartados. continuar: no vacía la lista y se salta lo que ya está en ella.
+  void empezarEscaneo(bool reintentar, bool continuar) {
+    for (auto& a : analisis) if (a.proceso) a.proceso->kill(); analisis.clear(); colaEscaneo.clear();
+    apartados.clear(); if (reintentar) archivoApartados().deleteFile(); else { apartados.addLines(archivoApartados().loadFileAsString()); apartados.removeEmptyStrings(); }
+    conocidos.clearBlacklistedFiles(); archivoLista.getSiblingFile("escaneo-en-curso.txt").deleteFile();   // restos del sistema anterior de búsqueda
+    if (! continuar) conocidos.clear();
+    StringArray yaVistos; if (continuar) for (auto& t : conocidos.getTypes()) yaVistos.addIfNotAlreadyThere(t.fileOrIdentifier);
+    StringArray nombres, todas;
+    for (auto* f : formatos.getFormats()) { nombres.add(f->getName());
+      FileSearchPath rutas = f->getDefaultLocationsToSearch(); for (auto& c : carpetasExtra) { const File d(c); if (File::isAbsolutePath(c) && d.isDirectory()) rutas.addIfNotAlreadyThere(d); }
+      for (int i = 0; i < rutas.getNumPaths(); ++i) todas.addIfNotAlreadyThere(rutas[i].getFullPathName());
+      for (auto& a : f->searchPathsForPlugins(rutas, true, false)) if (! yaVistos.contains(a)) colaEscaneo.addIfNotAlreadyThere(a); }
+    totalEscaneo = colaEscaneo.size(); hechosEscaneo = 0; sinGuardar = 0;
+    emitir(obj({ { "ev", "escaneo" }, { "formato", nombres.joinIntoString(" y ") }, { "carpetas", todas.joinIntoString(";") }, { "archivos", totalEscaneo } }));
+    relojEscaneo.f = [this] { pasoEscaneo(); }; relojEscaneo.startTimer(40);
+  }
+  void falloEscaneo(const String& archivo, const String& motivo, bool apartar) {
+    if (apartar) { apartados.addIfNotAlreadyThere(archivo); guardarApartados(); }
+    emitir(obj({ { "ev", "plugin-fallido" }, { "archivo", archivo }, { "motivo", motivo }, { "apartado", apartar } }));
   }
   void pasoEscaneo() {
-    if (! escaner) return; String nombre = escaner->getNextPluginFileThatWillBeScanned();
-    if (nombre.isNotEmpty()) emitir(obj({ { "ev", "escaneando" }, { "archivo", File::createFileWithoutCheckingPath(nombre).getFileName() }, { "progreso", escaner->getProgress() } }));
-    String n; const int antes = conocidos.getNumTypes(); bool quedan = escaner->scanNextFile(true, n);
-    if (conocidos.getNumTypes() != antes) guardarLista();   // se guarda sobre la marcha: si un plugin cierra el motor, lo encontrado no se pierde
-    if (quedan) MessageManager::callAsync([this] { pasoEscaneo(); });
-    else { for (auto& fallo : escaner->getFailedFiles()) emitir(obj({ { "ev", "plugin-fallido" }, { "archivo", fallo } })); siguienteFormato(); }
+    const uint32 ahora = Time::getMillisecondCounter();
+    for (int i = (int) analisis.size(); --i >= 0;) { auto& a = analisis[(size_t) i]; const bool vivo = a.proceso->isRunning();
+      if (vivo && ahora - a.inicio < 120000) continue;
+      if (vivo) { a.proceso->kill(); falloEscaneo(a.archivo, String::fromUTF8("tard\xc3\xb3 m\xc3\xa1s de dos minutos"), true); }
+      else if (! a.salida.existsAsFile()) falloEscaneo(a.archivo, String::fromUTF8("cerr\xc3\xb3 el analizador"), true);
+      else { int n = 0; if (auto xml = parseXML(a.salida)) for (auto* e : xml->getChildIterator()) { PluginDescription d; if (d.loadFromXml(*e)) { conocidos.addType(d); ++n; } }
+        if (n > 0) ++sinGuardar; else if (a.archivo.endsWithIgnoreCase(".vst3")) falloEscaneo(a.archivo, String::fromUTF8("no se pudo cargar (licencia, dependencias o plugin de otro programa)"), false); }
+      a.salida.deleteFile(); ++hechosEscaneo; analisis.erase(analisis.begin() + i); }
+    if (sinGuardar >= 8) { guardarLista(); sinGuardar = 0; }
+    while (analisis.size() < 3 && colaEscaneo.size() > 0) { const String archivo = colaEscaneo[0]; colaEscaneo.remove(0);
+      if (apartados.contains(archivo)) { ++hechosEscaneo; emitir(obj({ { "ev", "plugin-fallido" }, { "archivo", archivo }, { "motivo", String::fromUTF8("apartado en una b\xc3\xbasqueda anterior") }, { "apartado", true } })); continue; }
+      Analisis a; a.archivo = archivo; a.salida = File::createTempFile(".xml"); a.inicio = ahora; a.proceso = std::make_unique<ChildProcess>();
+      emitir(obj({ { "ev", "escaneando" }, { "archivo", File::createFileWithoutCheckingPath(archivo).getFileName() }, { "progreso", totalEscaneo > 0 ? (double) hechosEscaneo / totalEscaneo : 0.0 } }));
+      if (a.proceso->start(StringArray { File::getSpecialLocation(File::currentExecutableFile).getFullPathName(), "--analizar", archivo, a.salida.getFullPathName() }, 0)) analisis.push_back(std::move(a));
+      else { ++hechosEscaneo; falloEscaneo(archivo, "no se pudo lanzar el analizador", false); } }
+    if (analisis.empty() && colaEscaneo.isEmpty()) { relojEscaneo.stopTimer(); guardarLista(); emitir(obj({ { "ev", "escaneo-fin" }, { "plugins", conocidos.getNumTypes() } })); lista(); }
   }
   void guardarLista() { archivoLista.getParentDirectory().createDirectory(); if (auto xml = conocidos.createXml()) xml->writeTo(archivoLista); }
   void lista() {
