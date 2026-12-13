@@ -1,6 +1,6 @@
 {
  "version": "0.8.5",
- "notas": "Vúmetro de entrada y onda en vivo al grabar. Fundidos con triángulos y cuatro curvas. Imán (Mayús lo invierte). Clic de la rueda: arrastrar la vista, también en los editores. El zoom del teclado actúa en el editor activo.",
+ "notas": "Vúmetro de entrada y onda en vivo al grabar. Fundidos con triángulos y cuatro curvas. Imán (Mayús lo invierte). Clic de la rueda: arrastrar la vista, también en los editores. El zoom del teclado actúa en el editor activo. AudioWarp: la onda se estira en vivo al arrastrar un marcador.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -15,7 +15,7 @@
   "ui/app.js": "27ca166898219f6df4b499666fdf8e29b87a4dfb64ebb8dde1c2f59c7019d5e7",
   "ui/arreglo.js": "aa114b9cbd61685dd2e205518d0fdc91ea664d9571c8a41a8f7b3dd2498174b5",
   "ui/asistente.js": "e636d41fee1970cf0a57836d2c4871da279ad43f4edec09d9d7f2893d6ed8dcd",
-  "ui/editor-audio.js": "21d65966667ff0be305f3585eec335caa216074b2cb9ed1d1857a48a12c92daa",
+  "ui/editor-audio.js": "951da8308e33613317f76376badd10392d37fb652e838b7aaab4f359c6251174",
   "ui/estilo.css": "e8d21d4f8273f9dd9f22e738bc7757df19ad97c31da1be013ac7a4a555b161b7",
   "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
   "ui/icono.png": "d60a561227377304824d0cd1afc9a2ea6f13e6a9393819dc15fa85638e132683",
