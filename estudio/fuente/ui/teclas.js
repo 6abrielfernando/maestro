@@ -21,7 +21,10 @@ function crearEditorTeclas(cont, t, c) {
     // rejilla
     const cmp = compas(); for (let b = Math.floor(ed.sx / ed.cuant) * ed.cuant; xDeB(b) < w; b += ed.cuant) { if (ed.cuant * ed.zoom < 6 && Math.abs(b % 1) > 1e-6) continue; const abs = c.ini + b, x = Math.round(xDeB(b)) + 0.5, enComp = Math.abs(abs / cmp - Math.round(abs / cmp)) < 1e-6, enNegra = Math.abs(b - Math.round(b)) < 1e-6; g.strokeStyle = enComp ? '#3a3a46' : enNegra ? '#26262f' : '#1b1b22'; g.beginPath(); g.moveTo(x, REG); g.lineTo(x, hn); g.stroke(); }
     g.fillStyle = 'rgba(0,0,0,.35)'; if (xDeB(0) > TEC) g.fillRect(TEC, REG, xDeB(0) - TEC, hn); if (xDeB(c.len) < w) g.fillRect(xDeB(c.len), REG, w, hn);
-    for (const n of notas()) { const x = xDeB(n.t), y = yDeN(n.n), ww = Math.max(3, n.d * ed.zoom - 1), s = ed.sel.has(n); g.globalAlpha = 0.45 + 0.55 * n.v / 127; g.fillStyle = s ? '#fff' : t.color; g.beginPath(); g.roundRect(x, y + 0.5, ww, ed.alto - 2, 2.5); g.fill(); g.globalAlpha = 1; if (s) { g.strokeStyle = t.color; g.stroke(); } if (ed.alto > 11 && ww > 26) { g.fillStyle = '#0f0f13'; g.font = '9px system-ui'; g.textBaseline = 'middle'; g.fillText(nombreNota(n.n), x + 3, y + ed.alto / 2); } }
+    for (const n of notas()) { const x = xDeB(n.t), y = yDeN(n.n), ww = Math.max(3, n.d * ed.zoom - 1), s = ed.sel.has(n); g.globalAlpha = 0.45 + 0.55 * n.v / 127; g.fillStyle = s ? '#fff' : n.art ? '#fbbf24' : t.color; if (n.art) g.globalAlpha = 0.95; g.beginPath(); g.roundRect(x, y + 0.5, ww, ed.alto - 2, 2.5); g.fill(); g.globalAlpha = 1; if (s) { g.strokeStyle = t.color; g.stroke(); }
+      // las teclas de articulación (las pone el asistente) van en ámbar, con su nombre al lado
+      if (n.art) { g.fillStyle = '#fbbf24'; g.font = '10px system-ui'; g.textBaseline = 'middle'; g.fillText(n.art, x + ww + 4, y + ed.alto / 2); }
+      else if (ed.alto > 11 && ww > 26) { g.fillStyle = '#0f0f13'; g.font = '9px system-ui'; g.textBaseline = 'middle'; g.fillText(nombreNota(n.n), x + 3, y + ed.alto / 2); } }
     if (ed.caja) { const k = ed.caja; g.strokeStyle = '#8b5cf6'; g.fillStyle = 'rgba(139,92,246,.12)'; g.fillRect(k.x0, k.y0, k.x1 - k.x0, k.y1 - k.y0); g.strokeRect(k.x0 + 0.5, k.y0 + 0.5, k.x1 - k.x0, k.y1 - k.y0); }
     g.restore();
     // teclado

@@ -2,7 +2,7 @@
 // La clave se guarda cifrada en el proceso principal: esta ventana nunca la ve.
 // El asistente ve un resumen del proyecto y puede actuar con herramientas (pistas, mezcla, efectos, EQ, notas, tempo). Cada turno se deshace con Ctrl+Z.
 const IA = { mensajes: [], ocupado: false, vista: [], ref: null, seleccion: null, pintar: null };   // ref: canción de referencia cargada { nombre, buf, medida, bpm }
-const IA_SIN_CAMBIO = new Set(['transporte', 'listar_plugins', 'ver_parametros_vst', 'analizar_sonido', 'exportar_mezcla', 'grabar', 'importar', 'cargar_referencia', 'comparar_con_referencia', 'separar_pistas', 'audio_a_midi']);   // generar_audio y generar_con_yue2 sí cambian el proyecto
+const IA_SIN_CAMBIO = new Set(['transporte', 'listar_plugins', 'ver_parametros_vst', 'leer_notas', 'ver_ficha_plugin', 'guardar_ficha_plugin', 'analizar_sonido', 'exportar_mezcla', 'grabar', 'importar', 'cargar_referencia', 'comparar_con_referencia', 'separar_pistas', 'audio_a_midi']);   // generar_audio y generar_con_yue2 sí cambian el proyecto
 window.est.al('gen', (e) => estado(e.texto ? 'IA: ' + e.texto : ''));   // no tocan el proyecto, o guardan su propio paso de deshacer
 const IA_HERRAMIENTAS = [
   { name: 'crear_pista', description: 'Crea una pista. tipo: audio, inst (instrumento), fx (canal de efecto) o grupo. Para inst, "instrumento" elige el sonido propio de Studio.', input_schema: { type: 'object', properties: { tipo: { type: 'string', enum: ['audio', 'inst', 'fx', 'grupo'] }, nombre: { type: 'string' }, instrumento: { type: 'string', enum: ['Piano eléctrico', 'Bajo', 'Pad', 'Solista', 'Órgano', 'Cuerdas', 'Batería', 'Pads'], description: 'Pads = sampler de 16 muestras que el usuario carga arrastrando audios' }, efecto: { type: 'string', enum: ['comp', 'reverb', 'delay', 'sat', 'filtro', 'gan'], description: 'Solo para tipo fx' } }, required: ['tipo'] } },
@@ -11,6 +11,10 @@ const IA_HERRAMIENTAS = [
   { name: 'quitar_efecto', description: 'Quita el efecto de una ranura de inserción (0 a 3).', input_schema: { type: 'object', properties: { pista: { type: 'string' }, ranura: { type: 'integer' } }, required: ['pista', 'ranura'] } },
   { name: 'ajustar_eq', description: 'Ajusta una banda del EQ del canal. Bandas: 0 corte de graves, 1 estante de graves, 2 y 3 campana, 4 estante de agudos, 5 corte de agudos. f en Hz, g en dB (-18 a 18), q (0.3 a 10).', input_schema: { type: 'object', properties: { pista: { type: 'string' }, banda: { type: 'integer' }, f: { type: 'number' }, g: { type: 'number' }, q: { type: 'number' }, activa: { type: 'boolean' } }, required: ['pista', 'banda'] } },
   { name: 'escribir_notas', description: 'Crea un evento MIDI con notas en una pista de instrumento. inicio y duracion del evento en negras desde el principio del proyecto. Cada nota: t (inicio en negras desde el inicio del evento), d (duración en negras), n (nota MIDI 0-127; 60 = do central), v (fuerza 1-127). Batería General MIDI: 36 bombo, 38 caja, 42 charles cerrado, 46 charles abierto, 49 plato, 51 ride, 41-50 timbales.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, inicio: { type: 'number' }, duracion: { type: 'number' }, notas: { type: 'array', items: { type: 'object', properties: { t: { type: 'number' }, d: { type: 'number' }, n: { type: 'integer' }, v: { type: 'integer' } }, required: ['t', 'd', 'n'] } } }, required: ['pista', 'inicio', 'notas'] } },
+  { name: 'leer_notas', description: 'Devuelve las notas de un evento MIDI de una pista de instrumento (t y d en negras desde el inicio del evento, n nota MIDI, v fuerza) y, aparte, las teclas de articulación ya puestas. Úsalo antes de articular o de retocar una línea. evento: índice por orden de tiempo; sin él, el evento seleccionado o el último.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, evento: { type: 'integer' } }, required: ['pista'] } },
+  { name: 'ver_ficha_plugin', description: 'Lee la ficha de un instrumento VST: qué nota activa cada articulación (slide, legato, nota fantasma…), cómo usarla y notas sobre su sonido. Da el nombre del plugin o el de una pista que lo tenga cargado. Léela siempre antes de articular.', input_schema: { type: 'object', properties: { plugin: { type: 'string' }, pista: { type: 'string' } } } },
+  { name: 'guardar_ficha_plugin', description: 'Crea o corrige la ficha de un plugin con lo que el usuario enseña o lo que compruebes. Solo cambia lo que mandes: «articulaciones» sustituye o añade por nombre (pon nota: null para quitar una); «notas» y «sonido» sustituyen el texto; «receta» añade un ajuste con nombre. La ficha se guarda para todos los proyectos.', input_schema: { type: 'object', properties: { plugin: { type: 'string' }, fabricante: { type: 'string' }, notas: { type: 'string' }, sonido: { type: 'string' }, articulaciones: { type: 'array', items: { type: 'object', properties: { nombre: { type: 'string' }, nota: { type: ['integer', 'null'] }, modo: { type: 'string', enum: ['pulsar', 'mantener'] }, uso: { type: 'string' } }, required: ['nombre'] } }, receta: { type: 'object', properties: { nombre: { type: 'string' }, texto: { type: 'string' } }, required: ['nombre', 'texto'] } }, required: ['plugin'] } },
+  { name: 'articular', description: 'Pone articulaciones en una línea MIDI: añade al evento las teclas de articulación de la ficha del instrumento. Cada marca lleva «articulacion» (nombre de la ficha), «t» (negras desde el inicio del evento) y «d» (duración en negras; obligatoria en las de modo «mantener»). limpiar: true quita antes las articulaciones que ya hubiera. Lee antes la ficha (ver_ficha_plugin) y las notas (leer_notas), y coloca cada marca según el «uso» de la ficha.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, evento: { type: 'integer' }, limpiar: { type: 'boolean' }, marcas: { type: 'array', items: { type: 'object', properties: { articulacion: { type: 'string' }, t: { type: 'number' }, d: { type: 'number' } }, required: ['articulacion', 't'] } } }, required: ['pista', 'marcas'] } },
   { name: 'poner_tempo', description: 'Cambia el tempo del proyecto (BPM) y, si se da, el compás.', input_schema: { type: 'object', properties: { bpm: { type: 'number' }, numerador: { type: 'integer' }, denominador: { type: 'integer' } }, required: ['bpm'] } },
   { name: 'borrar_pista', description: 'Suprime una pista con sus eventos. Úsala solo si el usuario lo pide de forma clara.', input_schema: { type: 'object', properties: { pista: { type: 'string' } }, required: ['pista'] } },
   { name: 'grabar', description: 'Empieza o para una grabación. Al empezar, arma la pista indicada (audio: graba la entrada de la tarjeta; instrumento: graba el teclado MIDI) y graba desde el cursor.', input_schema: { type: 'object', properties: { accion: { type: 'string', enum: ['empezar', 'parar'] }, pista: { type: 'string' } }, required: ['accion'] } },
@@ -59,6 +63,44 @@ function iaResumen() {
     eventos: (t.clips || []).map((c) => (t.tipo === 'audio' ? { inicio: +c.ini.toFixed(2), segundos: +(+c.dur).toFixed(2), archivo: c.archivo } : { inicio: c.ini, negras: c.len, notas: c.notas?.length || 0 })).slice(0, 24) });
   return { nombre: P.nombre, bpm: P.bpm, compas: P.compas.join('/'), negrasPorCompas: P.compas[0] * 4 / P.compas[1], cursorEnNegras: +(+A.cursor || 0).toFixed(2), pistaSeleccionada: A.selPista || null, ...(iaSel() ? { seleccionMagica: iaSel() } : {}), motor: motorEsNativo() ? 'nativo' : 'interno', pistas: P.pistas.filter((t) => t.tipo !== 'carpeta').map(pista), rack: (P.rack || []).map(pista), masterVol: P.master.vol };
 }
+// ---------- fichas de plugin: lo que el asistente sabe de cada instrumento ----------
+// Una ficha dice cómo se toca un instrumento (qué nota activa cada articulación) y qué conviene saber de su sonido.
+// Las de serie van aquí; lo que el usuario enseña se guarda en los ajustes y manda sobre lo de serie.
+const IA_FICHAS_BASE = {
+  ezbass: { plugin: 'EZbass', fabricante: 'Toontrack',
+    notas: 'Bajo eléctrico. Las articulaciones se activan con notas graves (teclas de articulación) puestas en el mismo evento MIDI. Números de nota MIDI con do central = 60. '
+      + 'Fuente: ayuda de EZbass 1.0.8 («Key switch layout»). En versiones posteriores algunas teclas pueden cambiar: si una articulación no suena, pide al usuario que mire Help > Key switch layout y corrige la ficha. '
+      + 'Un usuario de la versión 1.2 anotó estas otras, sin confirmar: 14 dedo índice, 15 mano percusiva, 16 nota fantasma, 17 slide abajo, 19 slide arriba, 20 tapping, 22 armónico, 23 slap (pop con fuerza de 120 o más), 25 dedo medio. '
+      + 'Controladores sin confirmar: CC64 dejar sonar, CC67 cantidad de apagado. Studio aún no escribe controladores dentro de un evento.',
+    articulaciones: [
+      { nombre: 'legato', nota: 32, modo: 'mantener', uso: 'Hammer-on y pull-off. Mantén la tecla durante el pasaje; las notas deben solaparse un poco o ir pegadas. Suena bien entre notas vecinas de la misma cuerda (1 o 2 semitonos).' },
+      { nombre: 'slide', nota: 30, modo: 'mantener', uso: 'Desliza la nota que suena hasta la siguiente nota. Pulsa la tecla mientras suena la nota de salida y mantenla hasta que empiece la de llegada. Las dos notas deben ir pegadas o solapadas.' },
+      { nombre: 'slide arriba', nota: 31, modo: 'pulsar', uso: 'Desliza hacia arriba la nota que está sonando. Ponla hacia el final de una nota larga.' },
+      { nombre: 'slide abajo', nota: 29, modo: 'pulsar', uso: 'Desliza hacia abajo la nota que está sonando. Típico al final de una frase.' },
+      { nombre: 'nota fantasma', nota: 28, modo: 'pulsar', uso: 'Repite la última nota como nota fantasma (muy suave). La tecla hace sonar la nota: no pongas otra nota normal en ese instante.' },
+      { nombre: 'apagado', nota: 27, modo: 'pulsar', uso: 'Repite la última nota como golpe apagado percusivo. La tecla hace sonar el golpe.' },
+      { nombre: 'repetir', nota: 26, modo: 'pulsar', uso: 'Repite la última nota tocada. Sirve para corcheas o semicorcheas repetidas con ataque natural.' },
+      { nombre: 'polifonia', nota: 21, modo: 'mantener', uso: 'Permite varias notas a la vez (acordes, dobles cuerdas) y desactiva el legato.' },
+    ] },
+};
+const iaClaveFicha = (n) => String(n || '').toLowerCase().replace(/\.(dll|vst3?)$/i, '').replace(/[^a-z0-9]+/g, '');
+function iaFicha(nombre) {
+  const k = iaClaveFicha(nombre); if (!k) return null; const propias = A.aj.fichasPlugin || {};
+  const cual = (o) => o[k] || Object.entries(o).find(([c]) => c.length > 2 && (k.includes(c) || c.includes(k)))?.[1];
+  return cual(propias) || cual(IA_FICHAS_BASE) || null;
+}
+/** El plugin de instrumento de una pista (o de su hueco del rack), o nulo. */
+function iaVstDePista(t) { if (t.rack) t = (A.P.rack || []).find((r) => r.id === t.rack) || t; return t.vsti?.nombre || null; }
+function iaTextoFicha(f) {
+  return `${f.plugin}${f.fabricante ? ' (' + f.fabricante + ')' : ''}\n${f.notas || ''}\nArticulaciones:\n` + (f.articulaciones || []).map((a) => `- ${a.nombre}: nota ${a.nota}, ${a.modo}. ${a.uso || ''}`).join('\n')
+    + (f.sonido ? `\nSonido: ${f.sonido}` : '') + ((f.recetas || []).length ? '\nRecetas:\n' + f.recetas.map((r) => `- ${r.nombre}: ${r.texto}`).join('\n') : '');
+}
+/** El evento MIDI de una pista: por índice, el seleccionado, o el último. */
+function iaEventoMidi(t, indice) {
+  if (t.tipo !== 'inst') throw new Error('Esa pista no es de instrumento.'); const l = [...t.clips].sort((a, b) => a.ini - b.ini); if (!l.length) throw new Error(`«${t.nombre}» no tiene eventos MIDI.`);
+  if (Number.isInteger(indice)) { if (!l[indice]) throw new Error(`«${t.nombre}» tiene ${l.length} eventos (índices de 0 a ${l.length - 1}).`); return l[indice]; }
+  return l.find((c) => A.selClips.has(c.id)) || l[l.length - 1];
+}
 function iaPista(ref) {
   const todas = [...A.P.pistas, ...(A.P.rack || [])], r = String(ref ?? '').trim(), m = r.toLowerCase();
   const t = todas.find((x) => x.id === r) || todas.find((x) => (x.nombre || '').toLowerCase() === m) || todas.find((x) => (x.nombre || '').toLowerCase().includes(m) && m.length > 1);
@@ -101,6 +143,40 @@ async function iaEjecutar(nombre, e) {
       const fin = Math.max(...notas.map((n) => n.t + n.d)), len = Math.max(num(e.duracion, 0.25, 100000, 0), Math.ceil(fin)), ini = num(e.inicio, 0, 100000, 0);
       t.clips.push({ id: uid(), ini, len, notas, mute: false }); A.selPista = t.id;
       return `«${t.nombre}»: evento con ${notas.length} notas, de la negra ${ini} a la ${ini + len}.`; }
+    case 'leer_notas': {
+      const t = iaPista(e.pista), c = iaEventoMidi(t, e.evento), r = (x) => +(+x).toFixed(3), ns = [...(c.notas || [])].sort((a, b) => a.t - b.t);
+      const normales = ns.filter((n) => !n.art), arts = ns.filter((n) => n.art), vst = iaVstDePista(t);
+      return `«${t.nombre}»${vst ? ' (' + vst + ')' : ''}: evento que empieza en la negra ${c.ini} y dura ${c.len}. ${normales.length} notas [t, d, n, v]: ` + JSON.stringify(normales.slice(0, 500).map((n) => [r(n.t), r(n.d), n.n, n.v]))
+        + (normales.length > 500 ? ' (solo las 500 primeras)' : '') + (arts.length ? `. Articulaciones ya puestas [nombre, t, d]: ` + JSON.stringify(arts.map((n) => [n.art, r(n.t), r(n.d)])) : '. Sin articulaciones.'); }
+    case 'ver_ficha_plugin': {
+      const nombrePlug = e.plugin || (e.pista ? iaVstDePista(iaPista(e.pista)) : null); if (!nombrePlug) throw new Error(e.pista ? 'Esa pista no tiene un instrumento VST cargado.' : 'Di el plugin o la pista.');
+      const f = iaFicha(nombrePlug); if (!f) return `No hay ficha de «${nombrePlug}». Fichas: ${[...new Set([...Object.values(IA_FICHAS_BASE), ...Object.values(A.aj.fichasPlugin || {})].map((x) => x.plugin))].join(', ') || 'ninguna'}. Puedes crear una con guardar_ficha_plugin si el usuario te dice sus teclas de articulación.`;
+      return iaTextoFicha(f); }
+    case 'guardar_ficha_plugin': {
+      const k = iaClaveFicha(e.plugin); if (!k) throw new Error('Falta el nombre del plugin.');
+      const base = iaFicha(e.plugin), f = JSON.parse(JSON.stringify(base || { plugin: String(e.plugin).slice(0, 60), articulaciones: [] })); f.articulaciones ||= []; f.recetas ||= [];
+      if (typeof e.fabricante === 'string') f.fabricante = e.fabricante.slice(0, 60); if (typeof e.notas === 'string') f.notas = e.notas.slice(0, 3000); if (typeof e.sonido === 'string') f.sonido = e.sonido.slice(0, 3000);
+      for (const a of Array.isArray(e.articulaciones) ? e.articulaciones.slice(0, 60) : []) { const n = String(a.nombre || '').trim().toLowerCase().slice(0, 40); if (!n) continue; const i = f.articulaciones.findIndex((x) => x.nombre === n);
+        if (a.nota === null) { if (i >= 0) f.articulaciones.splice(i, 1); continue; }
+        const nota = Number.isFinite(+a.nota) && a.nota !== undefined ? clamp(Math.round(+a.nota), 0, 127) : f.articulaciones[i]?.nota; if (nota === undefined) continue;   // una articulación nueva necesita su nota
+        const nueva = { nombre: n, nota, modo: a.modo === 'mantener' || a.modo === 'pulsar' ? a.modo : f.articulaciones[i]?.modo || 'pulsar', uso: typeof a.uso === 'string' ? a.uso.slice(0, 400) : f.articulaciones[i]?.uso || '' };
+        if (i >= 0) f.articulaciones[i] = nueva; else f.articulaciones.push(nueva); }
+      if (e.receta?.nombre) { const r = { nombre: String(e.receta.nombre).slice(0, 60), texto: String(e.receta.texto || '').slice(0, 1500) }, i = f.recetas.findIndex((x) => x.nombre === r.nombre); if (i >= 0) f.recetas[i] = r; else f.recetas.push(r); f.recetas = f.recetas.slice(-30); }
+      A.aj = await window.est.ajustes({ fichasPlugin: { ...(A.aj.fichasPlugin || {}), [iaClaveFicha(f.plugin)]: f } });
+      return `Ficha de ${f.plugin} guardada: ${f.articulaciones.length} articulaciones, ${f.recetas.length} recetas.`; }
+    case 'articular': {
+      const t = iaPista(e.pista), c = iaEventoMidi(t, e.evento), vst = iaVstDePista(t); if (!vst) throw new Error(`«${t.nombre}» no tiene un instrumento VST cargado: las articulaciones son del plugin.`);
+      const f = iaFicha(vst); if (!f) throw new Error(`No hay ficha de «${vst}». Pide al usuario sus teclas de articulación y créala con guardar_ficha_plugin.`);
+      const marcas = Array.isArray(e.marcas) ? e.marcas.slice(0, 800) : [], nuevas = [], fallos = [];
+      for (const m of marcas) { const n = String(m.articulacion || '').trim().toLowerCase(), a = f.articulaciones.find((x) => x.nombre === n) || f.articulaciones.find((x) => x.nombre.includes(n) || n.includes(x.nombre));
+        if (!a) { if (!fallos.includes(n)) fallos.push(n); continue; }
+        if (a.modo === 'mantener' && !(+m.d > 0)) throw new Error(`«${a.nombre}» se mantiene: cada marca necesita su duración «d».`);
+        nuevas.push({ t: num(m.t, 0, 100000, 0), d: a.modo === 'mantener' ? num(m.d, 0.03, 1000, 0.5) : num(m.d, 0.03, 4, 0.12), n: a.nota, v: 100, art: a.nombre }); }
+      if (!nuevas.length) throw new Error(`Ninguna articulación válida. Las de ${f.plugin}: ${f.articulaciones.map((x) => x.nombre).join(', ')}.`);
+      const antesN = (c.notas || []).filter((n) => n.art).length; if (e.limpiar) c.notas = (c.notas || []).filter((n) => !n.art);
+      c.notas = [...(c.notas || []), ...nuevas]; c.len = Math.max(c.len, Math.ceil(Math.max(...c.notas.map((n) => n.t + n.d)))); A.selPista = t.id; A.selClips = new Set([c.id]);
+      const cuenta = {}; for (const n of nuevas) cuenta[n.art] = (cuenta[n.art] || 0) + 1;
+      return `«${t.nombre}» (${f.plugin}): ${Object.entries(cuenta).map(([k, v]) => `${v} × ${k}`).join(', ')}` + (e.limpiar && antesN ? `. Quitadas ${antesN} anteriores` : '') + (fallos.length ? `. No existen en la ficha: ${fallos.join(', ')}` : '') + '. Pide al usuario que lo escuche y diga cuál no suena bien.'; }
     case 'poner_tempo': {
       A.P.bpm = num(e.bpm, 20, 400, A.P.bpm); if (e.numerador && [2, 4, 8, 16].includes(+e.denominador || 4)) A.P.compas = [clamp(Math.round(e.numerador), 1, 16), +e.denominador || 4];
       return `Tempo ${A.P.bpm} BPM, compás ${A.P.compas.join('/')}.`; }
@@ -322,6 +398,7 @@ Selección mágica: si «seleccionMagica» aparece en el estado, el usuario marc
 Borra pistas solo con una petición clara. Para importar y exportar, el usuario elige el archivo en un diálogo de Studio. No puedes ajustar los parámetros internos de un plugin VST: abre su ventana.
 Tiempo en negras: la negra 0 es el inicio. Un compás tiene «negrasPorCompas» negras. Volumen en dB. Panorama de -1 a 1.
 Al terminar, resume en una o dos frases qué cambiaste. El usuario deshace cada turno con Ctrl+Z.
+Articulaciones: cada instrumento VST puede tener una ficha con sus teclas de articulación. Para dar expresión a una línea: ver_ficha_plugin, leer_notas y después articular, con pocas marcas bien elegidas (no en todas las notas). Si el usuario te enseña o corrige una tecla, guárdala con guardar_ficha_plugin.
 Plugins VST: listar_plugins y cargar_vst para ponerlos; ver_parametros_vst y ajustar_vst para manejarlos. Lee siempre los parámetros antes de cambiarlos y comprueba el valor devuelto.
 El estado del proyecto llega en cada mensaje del usuario, dentro de <estado_del_proyecto> (JSON). Vale el del último mensaje.`;
 // Las instrucciones del sistema son fijas. La API ata cada bloque de razonamiento («thinking») a las instrucciones y a los mensajes anteriores:
