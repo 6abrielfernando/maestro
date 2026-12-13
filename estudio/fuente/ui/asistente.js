@@ -12,7 +12,7 @@ const IA_HERRAMIENTAS = [
   { name: 'ajustar_eq', description: 'Ajusta una banda del EQ del canal. Bandas: 0 corte de graves, 1 estante de graves, 2 y 3 campana, 4 estante de agudos, 5 corte de agudos. f en Hz, g en dB (-18 a 18), q (0.3 a 10).', input_schema: { type: 'object', properties: { pista: { type: 'string' }, banda: { type: 'integer' }, f: { type: 'number' }, g: { type: 'number' }, q: { type: 'number' }, activa: { type: 'boolean' } }, required: ['pista', 'banda'] } },
   { name: 'escribir_notas', description: 'Crea un evento MIDI con notas en una pista de instrumento. inicio y duracion del evento en negras desde el principio del proyecto. Cada nota: t (inicio en negras desde el inicio del evento), d (duración en negras), n (nota MIDI 0-127; 60 = do central), v (fuerza 1-127). Batería General MIDI: 36 bombo, 38 caja, 42 charles cerrado, 46 charles abierto, 49 plato, 51 ride, 41-50 timbales.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, inicio: { type: 'number' }, duracion: { type: 'number' }, notas: { type: 'array', items: { type: 'object', properties: { t: { type: 'number' }, d: { type: 'number' }, n: { type: 'integer' }, v: { type: 'integer' } }, required: ['t', 'd', 'n'] } } }, required: ['pista', 'inicio', 'notas'] } },
   { name: 'leer_notas', description: 'Devuelve las notas de un evento MIDI de una pista de instrumento (t y d en negras desde el inicio del evento, n nota MIDI, v fuerza) y, aparte, las teclas de articulación ya puestas. Úsalo antes de articular o de retocar una línea. evento: índice por orden de tiempo; sin él, el evento seleccionado o el último.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, evento: { type: 'integer' } }, required: ['pista'] } },
-  { name: 'limpiar_midi', description: 'Corrige errores típicos de una transcripción de audio a MIDI en un evento, sin tocar las teclas de articulación. monofonico: true deja una sola nota a la vez (bajo, voz, vientos): recorta cada nota donde empieza la siguiente y, si dos empiezan a la vez, se queda con una según «prioridad» (grave, aguda o fuerte; en un bajo, grave). duracion_minima (negras) y fuerza_minima quitan notas basura. rango [min, max] quita notas fuera del registro del instrumento. unir: une notas iguales separadas por menos de ese hueco (negras). cuantizar: ajusta los inicios a esa rejilla (negras; 0.25 = semicorchea). Devuelve cuántas notas cambió.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, evento: { type: 'integer' }, monofonico: { type: 'boolean' }, prioridad: { type: 'string', enum: ['grave', 'aguda', 'fuerte'] }, duracion_minima: { type: 'number' }, fuerza_minima: { type: 'integer' }, rango: { type: 'array', items: { type: 'integer' } }, unir: { type: 'number' }, cuantizar: { type: 'number' } }, required: ['pista'] } },
+  { name: 'limpiar_midi', description: 'Corrige errores típicos de una transcripción de audio a MIDI en un evento, sin tocar las teclas de articulación. monofonico: true deja una sola nota a la vez (bajo, voz, vientos): recorta cada nota donde empieza la siguiente y, si dos empiezan a la vez, se queda con una según «prioridad» (grave, aguda o fuerte; en un bajo, grave). duracion_minima (negras) y fuerza_minima quitan notas basura. rango [min, max] quita notas fuera del registro del instrumento. unir: une notas iguales separadas por menos de ese hueco (negras). cuantizar: ajusta los inicios a esa rejilla (negras; 0.25 = semicorchea). transportar: sube o baja todas las notas esos semitonos ANTES de todo lo demás (12 = una octava arriba); úsalo cuando la ficha del instrumento diga que se toca en otra octava. Devuelve cuántas notas cambió.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, evento: { type: 'integer' }, transportar: { type: 'integer' }, monofonico: { type: 'boolean' }, prioridad: { type: 'string', enum: ['grave', 'aguda', 'fuerte'] }, duracion_minima: { type: 'number' }, fuerza_minima: { type: 'integer' }, rango: { type: 'array', items: { type: 'integer' } }, unir: { type: 'number' }, cuantizar: { type: 'number' } }, required: ['pista'] } },
   { name: 'reemplazar_notas', description: 'Sustituye las notas de un evento MIDI existente por las que mandes (mismo formato que escribir_notas), conservando las teclas de articulación. Para correcciones a mano: una nota equivocada, un ritmo mal transcrito. Lee antes las notas con leer_notas y devuelve la lista completa corregida.', input_schema: { type: 'object', properties: { pista: { type: 'string' }, evento: { type: 'integer' }, notas: { type: 'array', items: { type: 'object', properties: { t: { type: 'number' }, d: { type: 'number' }, n: { type: 'integer' }, v: { type: 'integer' } }, required: ['t', 'd', 'n'] } } }, required: ['pista', 'notas'] } },
   { name: 'ver_ficha_plugin', description: 'Lee la ficha de un instrumento VST: qué nota activa cada articulación (slide, legato, nota fantasma…), cómo usarla y notas sobre su sonido. Da el nombre del plugin o el de una pista que lo tenga cargado. Léela siempre antes de articular.', input_schema: { type: 'object', properties: { plugin: { type: 'string' }, pista: { type: 'string' } } } },
   { name: 'guardar_ficha_plugin', description: 'Crea o corrige la ficha de un plugin con lo que el usuario enseña o lo que compruebes. Solo cambia lo que mandes: «articulaciones» sustituye o añade por nombre (pon nota: null para quitar una); «notas» y «sonido» sustituyen el texto; «receta» añade un ajuste con nombre. La ficha se guarda para todos los proyectos.', input_schema: { type: 'object', properties: { plugin: { type: 'string' }, fabricante: { type: 'string' }, notas: { type: 'string' }, sonido: { type: 'string' }, articulaciones: { type: 'array', items: { type: 'object', properties: { nombre: { type: 'string' }, nota: { type: ['integer', 'null'] }, modo: { type: 'string', enum: ['pulsar', 'mantener'] }, uso: { type: 'string' } }, required: ['nombre'] } }, receta: { type: 'object', properties: { nombre: { type: 'string' }, texto: { type: 'string' } }, required: ['nombre', 'texto'] } }, required: ['plugin'] } },
@@ -71,6 +71,8 @@ function iaResumen() {
 const IA_FICHAS_BASE = {
   ezbass: { plugin: 'EZbass', fabricante: 'Toontrack',
     notas: 'Bajo eléctrico. Las articulaciones se activan con notas graves (teclas de articulación) puestas en el mismo evento MIDI. Números de nota MIDI con do central = 60. '
+      + 'REGISTRO, MUY IMPORTANTE: las teclas de articulación ocupan las notas 14 a 32, justo donde cae la altura real de un bajo (Mi grave real = nota 28). Como muchos bajos virtuales, EZbass se toca una octava por encima de como suena: el Mi grave de la cuarta cuerda es la nota 40, y las notas que se tocan van de la 35 hacia arriba. '
+      + 'Una transcripción de audio (audio_a_midi) da alturas reales: sus notas graves caen sobre las teclas de articulación y disparan slides, legatos o notas fantasma falsos. NO las borres: súbelas una octava con limpiar_midi (transportar: 12) antes de limpiar o articular. Si el usuario dice que así suena una octava alta, avísale de que compruebe la octava en EZbass y corrige esta ficha. Este dato del registro está sin confirmar en la versión del usuario. '
       + 'Fuente: ayuda de EZbass 1.0.8 («Key switch layout»). En versiones posteriores algunas teclas pueden cambiar: si una articulación no suena, pide al usuario que mire Help > Key switch layout y corrige la ficha. '
       + 'Un usuario de la versión 1.2 anotó estas otras, sin confirmar: 14 dedo índice, 15 mano percusiva, 16 nota fantasma, 17 slide abajo, 19 slide arriba, 20 tapping, 22 armónico, 23 slap (pop con fuerza de 120 o más), 25 dedo medio. '
       + 'Controladores sin confirmar: CC64 dejar sonar, CC67 cantidad de apagado. Studio aún no escribe controladores dentro de un evento.',
@@ -94,7 +96,8 @@ function iaFicha(nombre) {
 /** El plugin de instrumento de una pista (o de su hueco del rack), o nulo. */
 function iaVstDePista(t) { if (t.rack) t = (A.P.rack || []).find((r) => r.id === t.rack) || t; return t.vsti?.nombre || null; }
 function iaTextoFicha(f) {
-  return `${f.plugin}${f.fabricante ? ' (' + f.fabricante + ')' : ''}\n${f.notas || ''}\nArticulaciones:\n` + (f.articulaciones || []).map((a) => `- ${a.nombre}: nota ${a.nota}, ${a.modo}. ${a.uso || ''}`).join('\n')
+  const base = IA_FICHAS_BASE[iaClaveFicha(f.plugin)], extra = base && base !== f && base.notas && base.notas !== f.notas ? `\nNotas de serie: ${base.notas}` : '';
+  return `${f.plugin}${f.fabricante ? ' (' + f.fabricante + ')' : ''}\n${f.notas || ''}${extra}\nArticulaciones:\n` + (f.articulaciones || []).map((a) => `- ${a.nombre}: nota ${a.nota}, ${a.modo}. ${a.uso || ''}`).join('\n')
     + (f.sonido ? `\nSonido: ${f.sonido}` : '') + ((f.recetas || []).length ? '\nRecetas:\n' + f.recetas.map((r) => `- ${r.nombre}: ${r.texto}`).join('\n') : '');
 }
 /** El evento MIDI de una pista: por índice, el seleccionado, o el último. */
@@ -152,7 +155,8 @@ async function iaEjecutar(nombre, e) {
         + (normales.length > 500 ? ' (solo las 500 primeras)' : '') + (arts.length ? `. Articulaciones ya puestas [nombre, t, d]: ` + JSON.stringify(arts.map((n) => [n.art, r(n.t), r(n.d)])) : '. Sin articulaciones.'); }
     case 'limpiar_midi': {
       const t = iaPista(e.pista), c = iaEventoMidi(t, e.evento), arts = (c.notas || []).filter((n) => n.art); let ns = (c.notas || []).filter((n) => !n.art).map((n) => ({ ...n })).sort((a, b) => a.t - b.t || a.n - b.n);
-      const antesN = ns.length, st = { basura: 0, rango: 0, unidas: 0, simultaneas: 0, recortadas: 0, cuantizadas: 0 };
+      const antesN = ns.length, st = { basura: 0, rango: 0, unidas: 0, simultaneas: 0, recortadas: 0, cuantizadas: 0 }, tr = Math.round(num(e.transportar, -48, 48, 0));
+      if (tr) for (const n of ns) n.n = clamp(n.n + tr, 0, 127);
       const dMin = num(e.duracion_minima, 0, 4, 0), vMin = Math.round(num(e.fuerza_minima, 0, 127, 0)), rg = Array.isArray(e.rango) && e.rango.length === 2 ? [Math.min(...e.rango), Math.max(...e.rango)] : null;
       if (rg) { const k = ns.length; ns = ns.filter((n) => n.n >= rg[0] && n.n <= rg[1]); st.rango = k - ns.length; }
       if (dMin || vMin) { const k = ns.length; ns = ns.filter((n) => n.d >= dMin && n.v >= vMin); st.basura = k - ns.length; }
@@ -164,11 +168,11 @@ async function iaEjecutar(nombre, e) {
         for (let i = 0; i < ns.length;) { let j = i; const grupo = []; while (j < ns.length && ns[j].t - ns[i].t < 0.04) grupo.push(ns[j++]); grupo.sort(pri); const g = grupo[0]; g.d = Math.max(...grupo.map((x) => x.t + x.d)) - g.t; st.simultaneas += grupo.length - 1; sal.push(g); i = j; }
         // dentro de un legato o un slide las notas deben ir pegadas; fuera, se deja un respiro mínimo
         const ligado = (x) => arts.some((a) => (a.art === 'legato' || a.art === 'slide') && a.t <= x + 0.02 && a.t + a.d >= x - 0.02);
-        for (let i = 0; i < sal.length - 1; i++) { const a = sal[i], b = sal[i + 1], tope = b.t - (ligado(b.t) ? 0 : 0.01); if (a.t + a.d > tope) { a.d = Math.max(0.03, tope - a.t); st.recortadas++; } }
+        for (let i = 0; i < sal.length - 1; i++) { const a = sal[i], b = sal[i + 1], tope = b.t - (ligado(b.t) ? 0 : 0.01); if (a.t + a.d > b.t + 1e-6) { a.d = Math.max(0.03, tope - a.t); st.recortadas++; } }   // solo si se pisan de verdad; las que ya van pegadas se quedan como están
         ns = sal;
       }
       c.notas = [...ns, ...arts]; A.selPista = t.id; A.selClips = new Set([c.id]);
-      const partes = [st.simultaneas && `${st.simultaneas} simultáneas quitadas`, st.recortadas && `${st.recortadas} recortadas para no solaparse`, st.basura && `${st.basura} demasiado cortas o flojas quitadas`, st.rango && `${st.rango} fuera de rango quitadas`, st.unidas && `${st.unidas} unidas`, st.cuantizadas && `${st.cuantizadas} cuantizadas`].filter(Boolean);
+      const partes = [tr && `todo transportado ${tr > 0 ? '+' : ''}${tr} semitonos`, st.simultaneas && `${st.simultaneas} simultáneas quitadas`, st.recortadas && `${st.recortadas} recortadas para no solaparse`, st.basura && `${st.basura} demasiado cortas o flojas quitadas`, st.rango && `${st.rango} fuera de rango quitadas`, st.unidas && `${st.unidas} unidas`, st.cuantizadas && `${st.cuantizadas} cuantizadas`].filter(Boolean);
       let solapes = 0; { const o = [...ns].sort((a, b) => a.t - b.t); for (let i = 0; i < o.length - 1; i++) if (o[i].t + o[i].d > o[i + 1].t + 1e-6) solapes++; }
       return `«${t.nombre}»: de ${antesN} a ${ns.length} notas. ${partes.join(', ') || 'Nada que corregir'}. Solapes que quedan: ${solapes}.`; }
     case 'reemplazar_notas': {
@@ -349,6 +353,37 @@ async function iaPlugins() {
   if (!PLUG.lista.length) { await window.est.motorOrden({ cmd: 'lista' }); await new Promise((q) => setTimeout(q, 700)); }
   if (!PLUG.lista.length) throw new Error('La lista de plugins está vacía. El usuario debe abrir Estudio → Plugins VST y pulsar «Buscar plugins instalados».'); return PLUG.lista;
 }
+// Lo que el asistente hizo por dentro (leer notas, medir, ajustar) va plegado: una línea con los pasos y, al abrirla, el detalle.
+const IA_NOMBRES = { crear_pista: 'crear pista', ajustar_pista: 'ajustar pista', poner_efecto: 'poner efecto', quitar_efecto: 'quitar efecto', ajustar_eq: 'ajustar EQ', escribir_notas: 'escribir notas', leer_notas: 'leer notas', limpiar_midi: 'limpiar MIDI', reemplazar_notas: 'corregir notas',
+  ver_ficha_plugin: 'leer ficha', guardar_ficha_plugin: 'guardar ficha', articular: 'articular', poner_tempo: 'tempo', borrar_pista: 'borrar pista', grabar: 'grabar', listar_plugins: 'listar plugins', cargar_vst: 'cargar plugin', ver_parametros_vst: 'leer parámetros', ajustar_vst: 'ajustar plugin',
+  exportar_mezcla: 'exportar', importar: 'importar', analizar_sonido: 'medir sonido', cargar_referencia: 'cargar referencia', comparar_con_referencia: 'comparar con referencia', separar_pistas: 'separar pistas', audio_a_midi: 'audio a MIDI', generar_audio: 'generar audio', generar_con_yue2: 'generar con YuE2', transporte: 'transporte' };
+// Formato sencillo de los mensajes del asistente: **negrita**, *cursiva*, `código`, listas con guion o número y títulos con #.
+// Se construye con nodos, nunca con HTML: el texto del modelo no puede meter etiquetas.
+function iaLinea(texto) {
+  const f = document.createDocumentFragment(), re = /(\*\*[^*\n]+?\*\*|`[^`\n]+?`|(?<![\w*])\*[^*\s][^*\n]*?\*(?![\w*]))/g; let i = 0, m;
+  while ((m = re.exec(texto))) { if (m.index > i) f.append(texto.slice(i, m.index)); const t = m[0];
+    f.append(t.startsWith('**') ? el('b', { text: t.slice(2, -2) }) : t.startsWith('`') ? el('code', { text: t.slice(1, -1) }) : el('i', { text: t.slice(1, -1) })); i = m.index + t.length; }
+  if (i < texto.length) f.append(texto.slice(i)); return f;
+}
+function iaMd(texto) {
+  const caja = el('div', { class: 'iaMsg bot iaMd' }); let lista = null, tipo = '';
+  for (const linea of String(texto || '').split('\n')) {
+    const li = linea.match(/^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$/), h = linea.match(/^\s*#{1,4}\s+(.*)$/);
+    if (li) { const t = li[1] ? 'ol' : 'ul'; if (!lista || tipo !== t) { lista = el(t); tipo = t; caja.append(lista); } const item = el('li'); item.append(iaLinea(li[2])); lista.append(item); continue; }
+    lista = null;
+    if (h) { const b = el('div', { class: 'iaTit' }); b.append(iaLinea(h[1])); caja.append(b); }
+    else if (!linea.trim()) caja.append(el('div', { class: 'iaHueco' }));
+    else { const d = el('div'); d.append(iaLinea(linea)); caja.append(d); }
+  }
+  return caja;
+}
+function iaPasos(pasos) {
+  const fallos = pasos.filter((p) => p.error).length, nombres = pasos.map((p) => (p.error ? '✕ ' : '') + (IA_NOMBRES[p.nombre] || p.nombre));
+  const d = el('details', { class: 'iaMsg hecho iaPasos' + (fallos ? ' conFallo' : '') }, el('summary', { text: `${fallos ? '⚠' : '✓'} ${pasos.length === 1 ? '1 paso' : pasos.length + ' pasos'}: ${nombres.join(' · ')}` }));
+  for (const p of pasos) d.append(el('div', { class: 'iaPaso' + (p.error ? ' error' : '') }, el('b', { text: IA_NOMBRES[p.nombre] || p.nombre }), el('span', { text: p.texto.length > 1500 ? p.texto.slice(0, 1500) + '… (' + p.texto.length + ' caracteres)' : p.texto })));
+  if (fallos) d.open = true;   // un fallo sí se enseña
+  return d;
+}
 // ---------- análisis del sonido: mezcla a un búfer (una pista sola o todo) y mide niveles, estéreo y espectro ----------
 function iaFft(re, im) {   // FFT en el sitio, tamaño potencia de 2
   const n = re.length; for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
@@ -427,7 +462,7 @@ Selección mágica: si «seleccionMagica» aparece en el estado, el usuario marc
 Borra pistas solo con una petición clara. Para importar y exportar, el usuario elige el archivo en un diálogo de Studio. No puedes ajustar los parámetros internos de un plugin VST: abre su ventana.
 Tiempo en negras: la negra 0 es el inicio. Un compás tiene «negrasPorCompas» negras. Volumen en dB. Panorama de -1 a 1.
 Al terminar, resume en una o dos frases qué cambiaste. El usuario deshace cada turno con Ctrl+Z.
-Limpieza de MIDI: tras audio_a_midi, o si el usuario lo pide, corrige con limpiar_midi (en bajo, voz o vientos: monofonico true; en bajo, prioridad grave) y usa reemplazar_notas solo para errores concretos. Limpia antes de articular.
+Limpieza de MIDI: lee antes la ficha del instrumento (ver_ficha_plugin) por si pide otra octava. Tras audio_a_midi, o si el usuario lo pide, corrige con limpiar_midi (en bajo, voz o vientos: monofonico true; en bajo, prioridad grave) y usa reemplazar_notas solo para errores concretos. Limpia antes de articular.
 Articulaciones: cada instrumento VST puede tener una ficha con sus teclas de articulación. Para dar expresión a una línea: ver_ficha_plugin, leer_notas y después articular, con pocas marcas bien elegidas (no en todas las notas). Si el usuario te enseña o corrige una tecla, guárdala con guardar_ficha_plugin.
 Plugins VST: listar_plugins y cargar_vst para ponerlos; ver_parametros_vst y ajustar_vst para manejarlos. Lee siempre los parámetros antes de cambiarlos y comprueba el valor devuelto.
 El estado del proyecto llega en cada mensaje del usuario, dentro de <estado_del_proyecto> (JSON). Vale el del último mensaje.`;
@@ -457,10 +492,10 @@ async function iaEnviar(texto, pintar) {
       const usos = bloques.filter((b) => b.type === 'tool_use'); if (!usos.length || r.stop_reason !== 'tool_use') break;
       const resultados = [];
       for (const u of usos) {
-        try { if (!tocado && !IA_SIN_CAMBIO.has(u.name)) { antes(); tocado = true; } const res = await iaEjecutar(u.name, u.input || {}); if (!IA_SIN_CAMBIO.has(u.name)) cambios = true; hecho.push(res); resultados.push({ type: 'tool_result', tool_use_id: u.id, content: res }); }
-        catch (err) { resultados.push({ type: 'tool_result', tool_use_id: u.id, content: 'Error: ' + err.message, is_error: true }); hecho.push('✕ ' + err.message); }
+        try { if (!tocado && !IA_SIN_CAMBIO.has(u.name)) { antes(); tocado = true; } const res = await iaEjecutar(u.name, u.input || {}); if (!IA_SIN_CAMBIO.has(u.name)) cambios = true; hecho.push({ nombre: u.name, texto: String(res) }); resultados.push({ type: 'tool_result', tool_use_id: u.id, content: res }); }
+        catch (err) { resultados.push({ type: 'tool_result', tool_use_id: u.id, content: 'Error: ' + err.message, is_error: true }); hecho.push({ nombre: u.name, texto: err.message, error: true }); }
       }
-      IA.mensajes.push({ role: 'user', content: resultados }); if (cambios) estructura(); IA.vista.push({ de: 'hecho', texto: hecho.splice(0).join('\n') }); pintar(true);
+      IA.mensajes.push({ role: 'user', content: resultados }); if (cambios) estructura(); IA.vista.push({ de: 'hecho', pasos: hecho.splice(0) }); pintar(true);
     }
   } catch (err) {
     // La conversación no puede quedar con una herramienta sin resultado: se retira el turno a medias
@@ -477,7 +512,7 @@ async function abrirAsistente() {
   const pintar = (pensando) => {
     lista.innerHTML = '';
     if (!IA.vista.length) lista.append(el('div', { class: 'iaVacio', text: 'Soy tu asistente. Veo el proyecto y puedo cambiar pistas, mezcla, efectos, EQ, notas y tempo. También grabo, importo, exporto, cargo plugins VST, lanzo el Separador, mido el espectro, comparo la mezcla con una canción de referencia y genero audio con IA local. Con la herramienta mágica (9) marcas un tramo y me dices qué quieres ahí. Cada cambio se deshace con Ctrl+Z.' }));
-    IA.vista.forEach((m, i) => { lista.append(el('div', { class: 'iaMsg ' + m.de, text: m.texto })); if (m.opciones && i === IA.vista.length - 1 && !pensando) lista.append(el('div', { class: 'iaOpciones' }, m.opciones.map((o) => el('button', { text: o.replace(/: $/, '…'), onclick: () => { if (o.endsWith(': ')) { entrada.value = o; entrada.focus(); } else { entrada.value = o; mandar(); } } })))); });
+    IA.vista.forEach((m, i) => { lista.append(m.pasos ? iaPasos(m.pasos) : m.de === 'bot' ? iaMd(m.texto) : el('div', { class: 'iaMsg ' + m.de, text: m.texto })); if (m.opciones && i === IA.vista.length - 1 && !pensando) lista.append(el('div', { class: 'iaOpciones' }, m.opciones.map((o) => el('button', { text: o.replace(/: $/, '…'), onclick: () => { if (o.endsWith(': ')) { entrada.value = o; entrada.focus(); } else { entrada.value = o; mandar(); } } })))); });
     if (pensando) lista.append(el('div', { class: 'iaMsg bot pensando', text: 'Pensando…' }));
     lista.scrollTop = lista.scrollHeight; enviar.disabled = !!pensando;
   };
