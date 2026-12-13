@@ -478,25 +478,43 @@ function iaLimpiarAnteriores() {
 }
 // Recorta la conversación sin separar una herramienta de su resultado: solo corta en mensajes de texto del usuario
 function iaRecortar() { while (IA.mensajes.length > 40) { let i = 1; while (i < IA.mensajes.length && !(IA.mensajes[i].role === 'user' && typeof IA.mensajes[i].content === 'string')) i++; if (i >= IA.mensajes.length) break; IA.mensajes.splice(0, i); } }
+// La API exige que cada orden de herramienta («tool_use») tenga su resultado en el mensaje siguiente. Si un turno se cortó a medias, se completa aquí.
+function iaReparar() {
+  for (let i = 0; i < IA.mensajes.length; i++) {
+    const m = IA.mensajes[i]; if (m.role !== 'assistant' || !Array.isArray(m.content)) continue;
+    const ids = m.content.filter((b) => b.type === 'tool_use').map((b) => b.id); if (!ids.length) continue;
+    const sig = IA.mensajes[i + 1], hay = sig && sig.role === 'user' && Array.isArray(sig.content) ? new Set(sig.content.filter((b) => b.type === 'tool_result').map((b) => b.tool_use_id)) : new Set();
+    const faltan = ids.filter((id) => !hay.has(id)).map((id) => ({ type: 'tool_result', tool_use_id: id, content: 'Error: la orden se cortó y no se ejecutó.', is_error: true })); if (!faltan.length) continue;
+    if (sig && sig.role === 'user' && Array.isArray(sig.content)) sig.content.unshift(...faltan);
+    else if (sig && sig.role === 'user') IA.mensajes.splice(i + 1, 1, { role: 'user', content: [...faltan, { type: 'text', text: String(sig.content) }] });
+    else IA.mensajes.splice(i + 1, 0, { role: 'user', content: faltan });
+  }
+}
 async function iaEnviar(texto, pintar) {
   if (IA.ocupado || !texto.trim()) return; IA.ocupado = true;
-  iaLimpiarAnteriores(); iaRecortar();
+  iaReparar(); iaLimpiarAnteriores(); iaRecortar();
   IA.mensajes.push({ role: 'user', content: texto.trim() + `\n\n<estado_del_proyecto>${JSON.stringify(iaResumen())}</estado_del_proyecto>` }); IA.vista.push({ de: 'yo', texto: texto.trim() }); pintar(true);
   let tocado = false, cambios = false; const hecho = [], base = A.deshacer.length;
   try {
-    for (let vuelta = 0; vuelta < 10; vuelta++) {
+    let vuelta = 0; const VUELTAS = 16;
+    for (; vuelta < VUELTAS; vuelta++) {
       const r = await window.est.iaMensaje({ system: IA_SISTEMA(), messages: IA.mensajes, tools: IA_HERRAMIENTAS });   // IA_SISTEMA() da siempre el mismo texto
       if (!r.ok) throw new Error(r.error || 'Sin respuesta.');
       const bloques = r.content || []; IA.mensajes.push({ role: 'assistant', content: bloques });
       const dicho = bloques.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim(); if (dicho) IA.vista.push({ de: 'bot', texto: dicho });
-      const usos = bloques.filter((b) => b.type === 'tool_use'); if (!usos.length || r.stop_reason !== 'tool_use') break;
+      const usos = bloques.filter((b) => b.type === 'tool_use'); if (!usos.length) { if (r.stop_reason === 'max_tokens') IA.vista.push({ de: 'error', texto: 'La respuesta se cortó por larga. Pide «sigue».' }); break; }
       const resultados = [];
+      if (r.stop_reason === 'max_tokens') {   // la orden llegó cortada: no se ejecuta, y se le dice que la parta
+        for (const u of usos) { resultados.push({ type: 'tool_result', tool_use_id: u.id, content: 'Error: la orden se cortó por ser demasiado larga y NO se ejecutó. Repítela en partes más pequeñas (por ejemplo por tramos de compases) o usa una herramienta que no exija escribir todas las notas.', is_error: true }); hecho.push({ nombre: u.name, texto: 'La orden era demasiado larga. La divide en partes.', error: true }); }
+        IA.mensajes.push({ role: 'user', content: resultados }); IA.vista.push({ de: 'hecho', pasos: hecho.splice(0) }); pintar(true); continue;
+      }
       for (const u of usos) {
         try { if (!tocado && !IA_SIN_CAMBIO.has(u.name)) { antes(); tocado = true; } const res = await iaEjecutar(u.name, u.input || {}); if (!IA_SIN_CAMBIO.has(u.name)) cambios = true; hecho.push({ nombre: u.name, texto: String(res) }); resultados.push({ type: 'tool_result', tool_use_id: u.id, content: res }); }
         catch (err) { resultados.push({ type: 'tool_result', tool_use_id: u.id, content: 'Error: ' + err.message, is_error: true }); hecho.push({ nombre: u.name, texto: err.message, error: true }); }
       }
       IA.mensajes.push({ role: 'user', content: resultados }); if (cambios) estructura(); IA.vista.push({ de: 'hecho', pasos: hecho.splice(0) }); pintar(true);
     }
+    if (vuelta >= VUELTAS) IA.vista.push({ de: 'bot', texto: 'He parado tras muchos pasos seguidos. Lo hecho hasta aquí está aplicado. Escribe «sigue» para continuar.' });
   } catch (err) {
     // La conversación no puede quedar con una herramienta sin resultado: se retira el turno a medias
     while (IA.mensajes.length && !(IA.mensajes[IA.mensajes.length - 1].role === 'user' && typeof IA.mensajes[IA.mensajes.length - 1].content === 'string')) IA.mensajes.pop(); IA.mensajes.pop();
