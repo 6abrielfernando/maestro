@@ -5,7 +5,7 @@ function crearEditorTeclas(cont, t, c) {
   const cv = el('canvas', { class: 'edLienzo' }), g = cv.getContext('2d');
   const selCuant = el('select', { title: 'Cuantización y rejilla', onchange: (e) => { ed.cuant = +e.target.value; e.target.blur(); ed.dibujar(); } }); for (const [v, n] of [[1, '1/4'], [0.5, '1/8'], [0.25, '1/16'], [0.125, '1/32'], [1 / 3, '1/8 T'], [1 / 6, '1/16 T']]) selCuant.append(el('option', { value: v, text: n })); selCuant.value = 0.25;
   const bh = {}; const herr = el('div', { class: 'grupo' }); for (const [id, ic, tit] of [['sel', '➤', 'Seleccionar'], ['dib', '✎', 'Dibujar'], ['bor', '⌫', 'Borrar']]) herr.append(bh[id] = el('button', { text: ic, title: tit, class: id === 'sel' ? 'on' : '', onclick: () => { ed.herr = id; for (const k in bh) bh[k].classList.toggle('on', k === id); } }));
-  cont.append(el('div', { class: 'edBarra' }, herr, el('label', {}, 'Rejilla ', selCuant), el('button', { text: 'Cuantizar (Q)', onclick: () => ed.cuantizar() }), el('button', { text: 'Transponer…', onclick: () => ed.transponer() }), el('button', { text: 'Legato', title: 'Alargar cada nota hasta la siguiente', onclick: () => ed.legato() }),
+  cont.append(el('div', { class: 'edBarra' }, herr, el('label', {}, 'Rejilla ', selCuant), el('button', { text: 'Cuantizar (Q)', onclick: () => ed.cuantizar() }), el('button', { text: 'Transponer…', onclick: () => ed.transponer() }), el('button', { text: 'Legato', title: 'Alargar cada nota hasta la siguiente', onclick: () => ed.legato() }), botonSeguir(),
     el('span', { class: 'nota', text: 'Doble clic: crear nota · arrastra el borde: duración · abajo: velocidad · ↑↓ transponer' })), cv);
   const notas = () => c.notas, aj = (b) => Math.round(b / ed.cuant) * ed.cuant;
   // Vista inicial: centrada en las notas que haya
@@ -41,6 +41,8 @@ function crearEditorTeclas(cont, t, c) {
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const notaEn = (x, y) => { if (y < REG || y > altoNotas() || x < TEC) return null; const n = nDeY(y), b = bDeX(x); for (let i = c.notas.length - 1; i >= 0; i--) { const q = c.notas[i]; if (q.n === n && b >= q.t && b <= q.t + Math.max(q.d, 3 / ed.zoom)) return q; } return null; };
   cv.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+  // Trae la línea de reproducción a la vista si está dentro de esta parte y se salió de la pantalla
+  ed.seguir = () => { const b = A.cursor - c.ini; if (b < 0 || b > largoClip(t, c)) return false; const ancho = ((cv.clientWidth || cont.clientWidth || 800) - TEC) / ed.zoom; if (b >= ed.sx && b <= ed.sx + ancho * 0.95) return false; ed.sx = Math.max(-0.5, b - ancho * 0.1); return true; };
   ed.zoomTecla = (f) => { const w = cv.clientWidth || 800, xm = TEC + (w - TEC) / 2, b = bDeX(xm); ed.zoom = clamp(ed.zoom * f, 8, 600); ed.sx = Math.max(-0.5, b - (xm - TEC) / ed.zoom); ed.dibujar(); return true; };
   cv.addEventListener('pointerdown', (e) => {
     if (e.button === 1) { e.preventDefault(); A.focoEditor = true; const p = pos(e); cv.setPointerCapture(e.pointerId); ed.arr = { tipo: 'mano', x0: p.x, y0: p.y, sx: ed.sx, sy: ed.sy }; cv.style.cursor = 'grabbing'; return; }

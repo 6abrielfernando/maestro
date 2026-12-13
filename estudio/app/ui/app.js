@@ -51,7 +51,12 @@ function rehacer() { if (!A.rehacer.length) return; A.deshacer.push(JSON.stringi
 
 // ---------- refresco ----------
 let pendiente = false;
-function pintar() { if (pendiente) return; pendiente = true; requestAnimationFrame(() => { pendiente = false; dibujarArreglo(); if (A.editor) A.editor.dibujar(); }); }
+// Seguimiento de la línea de reproducción (tecla F): con él activo, el arreglo y el editor abierto mantienen la línea a la vista.
+const seguirOn = () => A.aj?.seguir !== false;
+async function alternarSeguir() { const v = !seguirOn(); A.aj = { ...(A.aj || {}), seguir: v }; document.querySelectorAll('.btSeguir').forEach((b) => b.classList.toggle('on', v)); if (v) { A.editor?.seguir?.(); pintar(); } try { A.aj = await window.est.ajustes({ seguir: v }); } catch {} }
+const botonSeguir = () => el('button', { class: 'btSeguir' + (seguirOn() ? ' on' : ''), text: '⇥ Seguir', title: 'Seguir la línea de reproducción (F): la vista se mueve con ella', onclick: (e) => { e.currentTarget.blur(); alternarSeguir(); } });
+let curVisto = -1;
+function pintar() { if (pendiente) return; pendiente = true; requestAnimationFrame(() => { pendiente = false; dibujarArreglo(); if (A.editor) { if (A.cursor !== curVisto) { curVisto = A.cursor; if (seguirOn() && !A.editor.arr) A.editor.seguir?.(); } A.editor.dibujar(); } }); }
 /** Cambió la estructura (pistas, ruteo, inserts): se rehace el grafo de audio y la interfaz. */
 function estructura() { const s = A.motor.sonando, p = A.motor.posBeat(); if (s) A.motor.stop(); A.motor.construir(); if (s) A.motor.play(p); conectarMonitores(); todo(); }
 function todo() { pintarCabeceras(); pintarInspector(); pintarMezclador(); pintarTransporte(); pintar(); titulo(); }
@@ -265,7 +270,7 @@ function bucle() {
     let p = A.motor.posBeat();
     if (A.loc.ciclo && !A.grab && A.loc.r > A.loc.l && p >= A.loc.r) { A.motor.play(A.loc.l); p = A.loc.l; }
     A.cursor = p; escribirAuto(p);
-    const ancho = $('lienzo').clientWidth / A.zoom; if (p > A.scrollX + ancho * 0.95 || p < A.scrollX) A.scrollX = Math.max(0, p - ancho * 0.1);   // la vista sigue al cursor
+    const ancho = $('lienzo').clientWidth / A.zoom; if (seguirOn() && (p > A.scrollX + ancho * 0.95 || p < A.scrollX)) A.scrollX = Math.max(0, p - ancho * 0.1);   // la vista sigue al cursor
     if (!A.grab && !A.loc.ciclo && p > finProyecto(A.P) + compas() * 8) { stop(); return; }
     pintarTransporte(true); pintarMedidores(); seguirAuto(p); pintar(); rafBucle = requestAnimationFrame(paso);
   };
@@ -594,7 +599,7 @@ const ATAJOS = [
   ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []],
   ['Edición', 'deshacer', 'Deshacer', ['Ctrl+Z']], ['Edición', 'rehacer', 'Rehacer', ['Ctrl+Shift+Z', 'Ctrl+Y']], ['Edición', 'cortar', 'Cortar', ['Ctrl+X']], ['Edición', 'copiar', 'Copiar', ['Ctrl+C']], ['Edición', 'pegar', 'Pegar', ['Ctrl+V']], ['Edición', 'duplicar', 'Duplicar', ['Ctrl+D']], ['Edición', 'suprimir', 'Suprimir', ['Delete', 'Backspace']],
   ['Edición', 'dividir', 'Dividir en el cursor', ['Alt+X']], ['Edición', 'silenciarEv', 'Enmudecer eventos', ['Shift+M']], ['Edición', 'todo', 'Seleccionar todo', ['Ctrl+A']], ['Edición', 'nada', 'Deseleccionar', ['Ctrl+Shift+A']], ['Edición', 'cuantizar', 'Cuantizar', ['Q']], ['Edición', 'transponer', 'Transponer…', []], ['Audio', 'bounce', 'Bouncear la pista seleccionada', ['Ctrl+B']], ['Edición', 'edGrupo', 'Edición en grupo', ['K']],
-  ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMagia', 'Selección mágica (IA)', ['9']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Ajuste a la rejilla', ['J']],
+  ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMagia', 'Selección mágica (IA)', ['9']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Ajuste a la rejilla', ['J']], ['Herramientas', 'seguirAlt', 'Seguir la línea de reproducción', ['F']],
   ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
   ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
   ['Audio', 'editorAudio', 'Abrir editor de muestras', []], ['Audio', 'hitpoints', 'Hitpoints', []], ['Audio', 'variaudio', 'VariAudio', []], ['Audio', 'detectarTempo', 'Detectar tempo', []], ['Audio', 'separar', 'Separar en pistas (IA)', []], ['Audio', 'aMidi', 'Audio a MIDI (IA)', []], ['Audio', 'editorTeclas', 'Abrir editor de teclas', []],
@@ -605,6 +610,7 @@ const ACC = {
   herrMagia: () => { A.herramienta = 'magia'; pintarHerramientas(); },
   herrSel: () => { A.herramienta = 'sel'; pintarHerramientas(); }, herrDiv: () => { A.herramienta = 'div'; pintarHerramientas(); }, herrBor: () => { A.herramienta = 'bor'; pintarHerramientas(); }, herrDib: () => { A.herramienta = 'dib'; pintarHerramientas(); }, herrMut: () => { A.herramienta = 'mut'; pintarHerramientas(); },
   rejillaAlt: () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); },
+  seguirAlt: () => alternarSeguir(),
   zoomMas: () => zoomTeclado(1.3), zoomMenos: () => zoomTeclado(1 / 1.3),
   pistaMute: () => { const t = pista(A.selPista); if (!t) return; antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); },
   pistaSolo: () => { const t = pista(A.selPista); if (!t) return; antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); },
