@@ -270,7 +270,13 @@
   .sb.ia{background:linear-gradient(135deg,rgba(244,114,182,.22),rgba(251,191,36,.18),rgba(52,211,153,.18),rgba(96,165,250,.22))}
   .sb.doble{grid-column:span 2;flex-direction:row;gap:0;padding:0;overflow:hidden}.sb.doble span{flex:1;font-size:12px;color:var(--apagado)}.sb.doble button{border:0;background:transparent;color:var(--texto);font:700 15px/1 inherit;height:100%;flex:1;min-width:0;padding:0 2px}.sb.doble.ancho{grid-column:1/-1}.sb.doble button:active{background:#26262e}
   .sHerr{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.sHerr button{flex:1;border:1px solid var(--borde);background:#18181d;color:var(--texto);border-radius:12px;height:46px;font:600 12px/1 inherit}.sHerr button.on{background:var(--morado);border-color:var(--morado)}
-  .sMezcla{scrollbar-width:none;display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;flex:0 0 auto;-webkit-overflow-scrolling:touch}
+  /* La mezcla: las tiras se desplazan de lado. Hay flechas en los bordes y también se puede arrastrar de lado sobre cualquier tira. */
+  .sMezcla{position:relative;flex:0 0 auto;min-width:0}
+  .sTiras{scrollbar-width:none;display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;-webkit-overflow-scrolling:touch;scroll-behavior:auto}.sTiras::-webkit-scrollbar{display:none}
+  .sNav{position:absolute;top:0;bottom:2px;width:38px;border:0;color:#fff;font:700 26px/1 inherit;padding:0;z-index:2;touch-action:manipulation}
+  .sNav.izq{left:0;border-radius:14px 0 0 14px;background:linear-gradient(90deg,rgba(11,11,15,.96),rgba(11,11,15,.6) 60%,transparent)}
+  .sNav.der{right:0;border-radius:0 14px 14px 0;background:linear-gradient(270deg,rgba(11,11,15,.96),rgba(11,11,15,.6) 60%,transparent)}
+  .sCuenta{position:absolute;right:44px;top:-9px;font-size:10px;font-weight:700;color:var(--apagado);background:var(--fondo);border:1px solid var(--borde);border-radius:999px;padding:1px 8px;z-index:3;font-variant-numeric:tabular-nums}
   .sTira{flex:0 0 74px;background:var(--panel);border:1px solid var(--borde);border-radius:14px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:6px}
   .sTira.sel{border-color:var(--morado)}.sTira.master{flex-basis:80px;background:#1b1b22}
   .sTira .nom{font-size:11px;font-weight:700;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-top:3px solid var(--c,#888);padding-top:4px;width:100%;text-align:center}
@@ -408,7 +414,7 @@
     <div class="sBotones" id="sBotones"></div>
   </div>
   <div id="sEscribir"></div>
-  <div class="sMezcla" id="sMezcla"></div>
+  <div class="sMezcla" id="sMezcla"><div class="sTiras" id="sTiras"></div><button class="sNav izq" id="sIzq" hidden aria-label="Canales anteriores">‹</button><button class="sNav der" id="sDer" hidden aria-label="Canales siguientes">›</button><div class="sCuenta" id="sCuenta" hidden></div></div>
 </div>
 <div class="sCanal" id="sPadsV" hidden>
   <div class="sSup"><b id="sPadsTit">Pads</b><span class="sInfo">Toca los pads. Arriba suena más fuerte que abajo.</span><button class="tk x" id="sPadsRec" title="Grabar en Studio">● Rec</button><button class="tk x" id="sPadsPlay">▶</button><button class="tk x" id="sPadsCerrar">✕</button></div>
@@ -1287,8 +1293,15 @@ function sRecorrer(b, dir) {
 // Mesa pequeña: un canal por pista, con fader táctil, vúmetro y botones M, S, R (grabar) y O (monitor)
 const dbAPos = (db) => Math.max(0, Math.min(1, db <= -60 ? 0 : db >= 0 ? 0.78 + (db / 6) * 0.22 : 0.78 * Math.pow((db + 60) / 60, 1.9)));
 const posADb = (p) => (p <= 0 ? -60 : p >= 0.78 ? ((p - 0.78) / 0.22) * 6 : -60 + 60 * Math.pow(p / 0.78, 1 / 1.9));
+// Flechas y contador de la mezcla: solo cuando hay más canales de los que caben
+function sNavAct() {
+  const M = $('sTiras'), sobra = M.scrollWidth - M.clientWidth, n = M.children.length; $('sIzq').hidden = !(sobra > 4 && M.scrollLeft > 4); $('sDer').hidden = !(sobra > 4 && M.scrollLeft < sobra - 4);
+  if (sobra > 4 && n) { const paso = M.scrollWidth / n, a = Math.floor(M.scrollLeft / paso + 0.2) + 1, b = Math.min(n, Math.round((M.scrollLeft + M.clientWidth) / paso)); $('sCuenta').textContent = `${a}–${b} de ${n}`; $('sCuenta').hidden = false; } else $('sCuenta').hidden = true;
+}
+{ const M = $('sTiras'), pagina = (d) => M.scrollTo({ left: M.scrollLeft + d * Math.max(82, M.clientWidth - 82), behavior: 'smooth' });
+  $('sIzq').onclick = () => pagina(-1); $('sDer').onclick = () => pagina(1); M.addEventListener('scroll', sNavAct, { passive: true }); addEventListener('resize', sNavAct); try { new ResizeObserver(sNavAct).observe(M); } catch {} }
 function sMezcla() {
-  const M = $('sMezcla'), e = ST.e; if (!e) return;
+  const M = $('sTiras'), e = ST.e; if (!e) return;
   const ids = e.pistas.map((p) => p.id).join(',');
   if (M.dataset.ids !== ids) {
     M.dataset.ids = ids; M.innerHTML = '';
@@ -1301,15 +1314,21 @@ function sMezcla() {
       pulsa('.m', 'mute'); pulsa('.s', 'solo'); pulsa('.r', 'arm'); pulsa('.o', 'monitor');
       if (p.tipo !== 'audio' && p.tipo !== 'inst') t.querySelector('.r').style.visibility = 'hidden'; if (p.tipo !== 'audio') t.querySelector('.o').style.visibility = 'hidden';
       // Fader: se arrastra; mientras se mueve manda el volumen como mucho cada 60 ms
-      const carril = t.querySelector('.carril'); let ultimo = 0;
-      const mover = (ev) => { const r = carril.getBoundingClientRect(), pos = 1 - (ev.clientY - r.top) / r.height, db = +posADb(Math.max(0, Math.min(1, pos))).toFixed(1); ST.arrastrando = { id: p.id, db }; sPintarTira(t, { ...p, vol: db }, true); const ah = Date.now(); if (ah - ultimo > 60) { ultimo = ah; studio('pista', { id: p.id, vol: db }); } };
-      carril.onpointerdown = (ev) => { carril.setPointerCapture(ev.pointerId); mover(ev); carril.onpointermove = mover; };
-      carril.onpointerup = carril.onpointercancel = () => { carril.onpointermove = null; if (ST.arrastrando) studio('pista', { id: p.id, vol: ST.arrastrando.db }); setTimeout(() => { ST.arrastrando = null; }, 250); };
+      // Fader. El gesto se decide con el primer movimiento: hacia arriba o abajo mueve el fader; de lado desplaza la mezcla.
+      // Un toque sin mover no cambia el volumen (antes saltaba al punto tocado).
+      const carril = t.querySelector('.carril'), zona = t.querySelector('.fad'); let ultimo = 0, g = null;
+      const mover = (y) => { const r = carril.getBoundingClientRect(), pos = g.pos0 - (y - g.y0) / r.height, db = +posADb(Math.max(0, Math.min(1, pos))).toFixed(1); ST.arrastrando = { id: p.id, db }; sPintarTira(t, { ...p, vol: db }, true); const ah = Date.now(); if (ah - ultimo > 60) { ultimo = ah; studio('pista', { id: p.id, vol: db }); } };
+      zona.onpointerdown = (ev) => { try { zona.setPointerCapture(ev.pointerId); } catch {} const a = ST.e.pistas.find((x) => x.id === p.id); g = { x0: ev.clientX, y0: ev.clientY, modo: null, pos0: dbAPos(a ? a.vol : 0), sl0: M.scrollLeft }; };
+      zona.onpointermove = (ev) => { if (!g) return; const dx = ev.clientX - g.x0, dy = ev.clientY - g.y0;
+        if (!g.modo) { if (Math.hypot(dx, dy) < 7) return; g.modo = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'lado' : 'fader'; }
+        if (g.modo === 'lado') M.scrollLeft = g.sl0 - dx; else mover(ev.clientY); };
+      zona.onpointerup = zona.onpointercancel = () => { const era = g; g = null; if (era?.modo === 'fader' && ST.arrastrando) studio('pista', { id: p.id, vol: ST.arrastrando.db }); setTimeout(() => { ST.arrastrando = null; }, 250); };
       carril.ondblclick = () => sOrden('pista', { id: p.id, vol: 0 });
       M.append(t);
     }
   }
   for (const p of e.pistas) { const t = M.querySelector(`.sTira[data-id="${p.id}"]`); if (t) sPintarTira(t, p, false); }
+  sNavAct();
 }
 function sPintarTira(t, p, soloFader) {
   if (!(ST.arrastrando && ST.arrastrando.id === p.id && !soloFader)) { t.querySelector('.tapa').style.bottom = (dbAPos(p.vol) * 100) + '%'; t.querySelector('.db').textContent = p.vol <= -60 ? '−∞' : (p.vol > 0 ? '+' : '') + (+p.vol).toFixed(1); }

@@ -1,6 +1,6 @@
 {
- "version": "1.8.4",
- "notas": "Consola de Studio: en tableta caben todos los botones sin desplazar. Botón Imán.",
+ "version": "1.8.5",
+ "notas": "Consola de Studio: la mezcla se desplaza de lado con flechas o arrastrando; el fader ya no salta al tocarlo.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -14,7 +14,7 @@
   "consola/tailscale.js": "ad96ff2bbdb35686f7ce344f8f25e59ac223ca91284a2baa6198cbe10530bf73",
   "consola/teclas.js": "f5a72eda7517052f061e35404dec48a79eb93db30c9d311c88abd0b7d2092dee",
   "main.js": "76e40db9d86b0ade6d03533816a617497ab0e8f76879493798eb1fc868d30da8",
-  "package.json": "e1f92ab9a1815df3925440e3e976b4c7c3d6e41a4a97d7dfd97460f4c138cf5e",
+  "package.json": "1861df33c990c95d5f873c52c24c6f9522fd78d9100679aa3ca0a740d104aac0",
   "preload.js": "2c18494db36f9dc3eb3a9c4c996c846982a5669b0bd67b1d172b359cbf52fb58",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
@@ -22,7 +22,7 @@
   "ui/ajustes.html": "cfdb5acc525eda5a2a8e2e4d19e5c7e03a841dbda6b3b72ea219c266d3e1af4b",
   "ui/consola-conectar.html": "25aef5b1b249c189e2218053d8c24f75ca6aba8b560fad105a3ec21c5556891a",
   "ui/consola-jsqr.js": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859",
-  "ui/consola.html": "588f506eb86d2a2c1ece6ccffa080246fc45974fa8d27b6bc8a282b8aede4f2b",
+  "ui/consola.html": "5de5e1b00da954f8e78fd028d902a9bc68c579ec2aa94e079c107c08061061b7",
   "ui/consola.webmanifest": "d89f06fdbf461ac6776313c0db1d28bf80915ba2a716299637cec8b8cb23751f",
   "ui/escucha.html": "ccf32b1df79e8ca51d857966bcb3f39278447fe15569b9ad748afd64640e9923",
   "ui/icono-consola-180.png": "12fdc63bbd72a858b995896a94e29d72f625ec784c09e4f6f80b74359a0363ed",
