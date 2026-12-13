@@ -14,6 +14,7 @@
 //   {"cmd":"play","beat":0}  {"cmd":"stop"}
 //   {"cmd":"mezcla","id":"…","vol":-6,"pan":0,"mute":false,"solo":false}   cambia una pista en caliente
 //   {"cmd":"editor","pista":"…","ranura":-1}    abre la ventana de un plugin (-1: el instrumento)
+//   {"cmd":"parametros","pista":"…","ranura":-1,"filtro":"…","cambios":[{"i":3,"valor":0.5},{"nombre":"Mix","texto":"30 %"}]}   lee (y antes cambia) los parámetros de un plugin; valor de 0 a 1
 //   {"cmd":"estados"}                           devuelve el estado de cada plugin, para guardarlo con el proyecto
 //   {"cmd":"midi","pista":"…","on":true,"n":60,"v":100}   nota en directo al instrumento de una pista (teclado MIDI)
 //   {"cmd":"entradas"}                    abre las entradas de la tarjeta y dice qué canales tiene
@@ -222,6 +223,7 @@ private:
     else if (cmd == "mezcla") mezclaEnCaliente(v);
     else if (cmd == "editor") abrirEditor(v["pista"].toString(), (int) v.getProperty("ranura", -1));
     else if (cmd == "estados") estados();
+    else if (cmd == "parametros") parametros(v["pista"].toString(), (int) v.getProperty("ranura", -1), v["cambios"], v["filtro"].toString());
     else if (cmd == "bounce") bounce((double) v.getProperty("desde", 0.0), (double) v.getProperty("hasta", 8.0), v["archivo"].toString());
     else if (cmd == "salir") quit();
     else emitir(obj({ { "ev", "error" }, { "texto", "Orden desconocida: " + cmd } }));
@@ -391,6 +393,23 @@ private:
     const String clave = pista + "/" + String(ranura); if (ventanas.count(clave)) { ventanas[clave]->toFront(true); return; }
     auto* ed = plug->hasEditor() ? plug->createEditorIfNeeded() : nullptr; if (! ed) ed = new GenericAudioProcessorEditor(*plug);
     pluginDeVentana[clave] = plug; ventanas[clave] = std::make_unique<VentanaPlugin>(plug->getName(), ed, [this, clave] { MessageManager::callAsync([this, clave] { ventanas.erase(clave); pluginDeVentana.erase(clave); }); });
+  }
+  // Parámetros de un plugin: primero aplica los cambios pedidos y después informa de cómo quedan. Así el asistente de Studio puede manejar cualquier VST.
+  void parametros(const String& pista, int ranura, const var& cambios, const String& filtro) {
+    auto* plug = pluginDe(pista, ranura); if (! plug) { emitir(obj({ { "ev", "parametros" }, { "pista", pista }, { "ranura", ranura }, { "error", String::fromUTF8("Ese plugin no est\xc3\xa1 cargado en el motor.") } })); return; }
+    auto& ps = plug->getParameters(); StringArray fallos; Array<var> tocados;
+    if (auto* cs = cambios.getArray()) for (auto& c : *cs) {
+      AudioProcessorParameter* q = nullptr; int cual = -1;
+      if (c.hasProperty("i")) { cual = (int) c["i"]; if (cual >= 0 && cual < ps.size()) q = ps[cual]; }
+      else { const String n = c["nombre"].toString().trim(); if (n.isNotEmpty()) { for (int i = 0; i < ps.size() && ! q; ++i) if (ps[i]->getName(128).equalsIgnoreCase(n)) { q = ps[i]; cual = i; } for (int i = 0; i < ps.size() && ! q; ++i) if (ps[i]->getName(128).containsIgnoreCase(n)) { q = ps[i]; cual = i; } } }
+      if (! q) { fallos.add(String::fromUTF8("No existe el par\xc3\xa1metro ") + (c.hasProperty("i") ? String((int) c["i"]) : c["nombre"].toString())); continue; }
+      const float val = jlimit(0.0f, 1.0f, c.hasProperty("texto") ? q->getValueForText(c["texto"].toString()) : (float) (double) c.getProperty("valor", 0.0));
+      q->beginChangeGesture(); q->setValueNotifyingHost(val); q->endChangeGesture(); tocados.add(cual);
+    }
+    Array<var> l; int total = 0;
+    for (int i = 0; i < ps.size(); ++i) { auto* q = ps[i]; const String n = q->getName(128); if (n.isEmpty()) continue; if (filtro.isNotEmpty() && ! n.containsIgnoreCase(filtro) && ! tocados.contains(i)) continue; ++total; if (l.size() >= 300) continue;
+      l.add(obj({ { "i", i }, { "nombre", n }, { "valor", q->getValue() }, { "texto", q->getText(q->getValue(), 64) }, { "unidad", q->getLabel() }, { "pasos", q->isDiscrete() ? q->getNumSteps() : 0 } })); }
+    emitir(obj({ { "ev", "parametros" }, { "pista", pista }, { "ranura", ranura }, { "plugin", plug->getName() }, { "total", total }, { "lista", l }, { "tocados", tocados }, { "fallos", fallos.joinIntoString("; ") } }));
   }
   void estados() {
     Array<var> l;

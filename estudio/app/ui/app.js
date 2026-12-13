@@ -398,29 +398,45 @@ async function ordenIA(orden) {
 async function lanzarSeparador(c, t, orden, extra = {}) {
   if (trabajoIA) return { ok: false, error: 'Ya hay un proceso de IA en marcha.' };
   const r = await window.est.sepOrden({ orden, dir: A.dir, archivo: c.archivo, ...extra }); if (!r.ok) return r;
-  trabajoIA = { orden, clip: c.id, pista: t.id, virtual: c.id ? null : c }; estado(orden === 'separar' ? 'IA: separando en pistas…' : 'IA: convirtiendo a MIDI…'); return { ok: true };
+  trabajoIA = { orden, clip: c.id, pista: t.id, virtual: c.id ? null : c }; iaProgreso(orden === 'separar' ? 'Separando en pistas' : 'Convirtiendo a MIDI'); return { ok: true };
 }
+// Cartel fijo mientras trabaja la IA: qué hace, el porcentaje y el tiempo que lleva. Así se ve que sigue viva.
+const IAP = { el: null, t0: 0, iv: 0, texto: '', pct: null };
+function iaProgreso(texto, pct) {
+  if (!IAP.el) { IAP.el = el('div', { class: 'iaProg' }, el('div', { class: 'iaProgT' }), el('div', { class: 'iaProgB' }, el('i')), el('button', { text: 'Cancelar', title: 'Detiene el motor de separación', onclick: () => window.est.sepOrden({ orden: 'cancelar' }) })); document.body.append(IAP.el); IAP.t0 = Date.now(); IAP.iv = setInterval(() => iaProgreso(), 1000); }
+  if (texto != null) { IAP.texto = texto; IAP.pct = null; } if (pct != null) IAP.pct = pct;
+  const s = Math.floor((Date.now() - IAP.t0) / 1000); IAP.el.firstChild.textContent = `IA: ${IAP.texto}${IAP.pct != null ? ` · ${IAP.pct} %` : ''} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  IAP.el.children[1].firstChild.style.width = (IAP.pct ?? 0) + '%'; IAP.el.children[1].classList.toggle('sinPct', IAP.pct == null);
+}
+function iaProgresoFin() { clearInterval(IAP.iv); IAP.el?.remove(); IAP.el = null; estado(''); }
 window.est.al('sep', async (e) => {
   if (!trabajoIA) return; const c = trabajoIA.virtual || clip(trabajoIA.clip);   // virtual: un tramo mezclado a un archivo, sin evento propio
-  if (e.evento === 'progreso') estado('IA: ' + e.texto + '…');
-  else if (e.evento === 'porcentaje') estado($('estado').textContent.replace(/ \d+ %$/, '') + ` ${e.valor} %`);
+  if (e.evento === 'progreso') { if (e.texto) iaProgreso(e.texto + (e.pasos > 1 ? ` (paso ${e.paso} de ${e.pasos})` : '')); }
+  else if (e.evento === 'porcentaje') iaProgreso(null, e.valor);
   else if (e.evento === 'hecho' && c) {
-    antes(); const carpeta = e.carpeta.split(/[\\/]/).pop(), origen = pista(trabajoIA.pista);
-    const g = nuevaPista('grupo', 'Stems ' + c.nombre.slice(0, 24)); A.P.pistas.push(g);
-    const cp = nuevaPista('carpeta', 'Stems ' + c.nombre.slice(0, 24), { color: '#8b8b99' }); cp.alto = 40; A.P.pistas.splice(A.P.pistas.indexOf(g), 0, cp); g.carpeta = cp.id;
-    const COL = { Voz: '#f472b6', Bateria: '#fbbf24', Bajo: '#60a5fa', Guitarra: '#fb923c', Piano: '#a78bfa', Otros: '#34d399' };
-    for (const p of e.pistas) {
-      const rel = carpeta + '/' + p.archivo.split(/[\\/]/).pop(), d = await window.est.leerAudio(A.dir, rel); if (!d) continue;
-      const buf = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); A.bufs.set(rel, buf);
-      const base = p.nombre.startsWith('Bateria') ? 'Bateria' : p.nombre === 'Voz principal' || p.nombre === 'Coros' ? 'Voz' : p.nombre;
-      const t = nuevaPista('audio', p.nombre.replace('Bateria', 'Batería'), { out: g.id, color: COL[base] || '#94a3b8' });
-      t.clips.push({ id: uid(), archivo: rel, nombre: t.nombre, ini: c.ini, off: c.off, dur: Math.min(c.dur, buf.duration - c.off), gan: 0 });
-      t.carpeta = cp.id; A.P.pistas.splice(A.P.pistas.indexOf(g), 0, t);
-    }
-    if (origen) origen.mute = true; trabajoIA = null; estado(''); aviso(`Separado en ${e.pistas.length} pistas (${Math.round(e.segundos)} s). La pista original queda enmudecida.`); estructura();
+    const tr = trabajoIA; trabajoIA = null; iaProgreso('Colocando las pistas en el proyecto');
+    try {
+      antes(); const carpeta = e.carpeta.split(/[\\/]/).pop(), origen = pista(tr.pista), nombre = (origen?.nombre || c.nombre || 'Audio').slice(0, 28);
+      // Las pistas nuevas van en una carpeta con el nombre del canal separado, justo debajo de ese canal, y salen por un grupo con el mismo nombre
+      const cp = nuevaPista('carpeta', nombre + ' · pistas', { color: origen?.color || '#8b8b99' }); cp.alto = 40; const g = nuevaPista('grupo', nombre + ' · pistas'); g.carpeta = cp.id;
+      const COL = { Voz: '#f472b6', Bateria: '#fbbf24', Bajo: '#60a5fa', Guitarra: '#fb923c', Piano: '#a78bfa', Otros: '#34d399' }, nuevas = [], fallos = [];
+      for (const p of e.pistas) {
+        const rel = carpeta + '/' + p.archivo.split(/[\\/]/).pop(), d = await window.est.leerAudio(A.dir, rel); if (!d) { fallos.push(p.nombre); continue; }
+        const buf = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); A.bufs.set(rel, buf);
+        const base = p.nombre.startsWith('Bateria') ? 'Bateria' : p.nombre === 'Voz principal' || p.nombre === 'Coros' ? 'Voz' : p.nombre;
+        const t = nuevaPista('audio', p.nombre.replace('Bateria', 'Batería'), { out: g.id, color: COL[base] || '#94a3b8' });
+        t.clips.push({ id: uid(), archivo: rel, nombre: t.nombre, ini: c.ini, off: c.off, dur: Math.min(c.dur, buf.duration - c.off), gan: 0 }); t.carpeta = cp.id; nuevas.push(t);
+      }
+      if (!nuevas.length) throw new Error('el motor terminó, pero no encuentro los archivos separados en la carpeta del proyecto.');
+      let en = origen ? A.P.pistas.indexOf(origen) + 1 : A.P.pistas.length; if (origen?.tipo === 'carpeta') en = A.P.pistas.length;
+      A.P.pistas.splice(en, 0, cp, ...nuevas, g);
+      if (origen) origen.mute = true; A.motor.aplicarMute?.(); iaProgresoFin(); estructura();
+      aviso(`Separado en ${nuevas.length} pistas (${Math.round(e.segundos)} s), dentro de la carpeta «${cp.nombre}». La pista original queda enmudecida.` + (fallos.length ? ' No se pudo leer: ' + fallos.join(', ') + '.' : ''), 9000);
+    } catch (x) { iaProgresoFin(); aviso('IA: no se pudieron colocar las pistas: ' + x.message, 12000); }
   }
-  else if (e.evento === 'midi' && e.estado === 'hecho' && c) { antes(); await importarMidi(e.midi, c.ini - beat(c.off), e.bpm); trabajoIA = null; estado(''); aviso(`MIDI creado: ${e.notas} notas.`); estructura(); }
-  else if (e.evento === 'error' || (e.evento === 'midi' && e.estado === 'error') || e.evento === 'caido') { if (e.evento !== 'caido' || trabajoIA) aviso('IA: ' + (e.texto || 'el motor se ha cerrado.'), 9000); trabajoIA = null; estado(''); }
+  else if (e.evento === 'midi' && e.estado === 'hecho' && c) { trabajoIA = null; try { antes(); await importarMidi(e.midi, c.ini - beat(c.off), e.bpm); iaProgresoFin(); aviso(`MIDI creado: ${e.notas} notas.`); estructura(); } catch (x) { iaProgresoFin(); aviso('IA: no se pudo importar el MIDI: ' + x.message, 12000); } }
+  else if (e.evento === 'midi' && e.estado === 'procesando') { if (e.texto) iaProgreso(e.texto); }
+  else if (e.evento === 'error' || (e.evento === 'midi' && e.estado === 'error') || e.evento === 'caido') { trabajoIA = null; iaProgresoFin(); aviso('IA: ' + (e.texto || 'el motor se ha cerrado.'), 15000); }
 });
 
 // ---------- edición de eventos (comunes al arreglo y a los menús) ----------
