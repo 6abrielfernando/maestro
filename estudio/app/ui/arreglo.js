@@ -151,6 +151,36 @@ function dibujarOnda(g, p, x, y, w, h, t0, t1, color) {
     const al = Math.max(0.5, Math.sqrt(m) * (h / 2 - 1)); g.fillRect(px, mid - al, 1, al * 2);
   }
 }
+// ---------- fundidos de los eventos de audio ----------
+// Cada evento tiene un triángulo en cada esquina de arriba. Al arrastrarlo cambia el largo del fundido. Con el botón derecho se elige la curva.
+const FUND = { alto: 11, ancho: 10 };
+const fundPx = (c, r) => ({ xi: r.x + beat(c.fin || 0) * A.zoom, xo: r.x + r.w - beat(c.fout || 0) * A.zoom });
+function fundidoEn(c, r, x, y) {
+  if (r.w < 34 || y < r.y || y > r.y + FUND.alto + 2) return null; const { xi, xo } = fundPx(c, r);
+  // si los dos triángulos se tocan, gana el más cercano
+  const di = x >= xi - 3 && x <= xi + FUND.ancho + 2 ? Math.abs(x - xi - 4) : Infinity, dn = x <= xo + 3 && x >= xo - FUND.ancho - 2 ? Math.abs(x - xo + 4) : Infinity;
+  return di === Infinity && dn === Infinity ? null : di <= dn ? 'in' : 'out';
+}
+function dibujarFundidos(g, c, r, activo) {
+  const { xi, xo } = fundPx(c, r), y0 = r.y, y1 = r.y + r.h, N = 24;
+  const zona = (xa, xb, tipo, sube) => {   // xa: borde del evento; xb: fin del fundido
+    if (Math.abs(xb - xa) < 2) return; const pts = []; for (let i = 0; i <= N; i++) { const u = i / N, v = curvaFundido(tipo | 0, sube ? u : 1 - u); pts.push([sube ? xa + (xb - xa) * u : xb + (xa - xb) * u, y1 - v * (y1 - y0)]); }
+    g.fillStyle = 'rgba(0,0,0,.42)'; g.beginPath(); g.moveTo(xa, y0); g.lineTo(xb, y0); if (sube) for (let i = N; i >= 0; i--) g.lineTo(pts[i][0], pts[i][1]); else for (let i = 0; i <= N; i++) g.lineTo(pts[i][0], pts[i][1]); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.2; g.beginPath(); pts.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.stroke(); g.lineWidth = 1;
+  };
+  zona(r.x, xi, c.cin, true); zona(r.x + r.w, xo, c.cout, false);
+  if (!activo || r.w < 34) return; const a = FUND.ancho - 1;
+  g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.6)';
+  g.beginPath(); g.moveTo(xi, y0 + 1); g.lineTo(xi + a, y0 + 1); g.lineTo(xi, y0 + 1 + a); g.closePath(); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(xo, y0 + 1); g.lineTo(xo - a, y0 + 1); g.lineTo(xo, y0 + 1 + a); g.closePath(); g.fill(); g.stroke();
+}
+const fmtFundido = (s) => (s < 1 ? Math.round(s * 1000) + ' ms' : s.toFixed(2) + ' s');
+function menuFundido(e, c, lado) {
+  const k = lado === 'in' ? 'cin' : 'cout', largo = lado === 'in' ? 'fin' : 'fout', poner = (f) => { antes(); for (const q of clipsFundido(c)) f(q); reiniciarSiSuena(); pintar(); };
+  menuFlotante(e, [...CURVAS_FUNDIDO.map((n, i) => [n, () => poner((q) => { q[k] = i; }), (c[k] | 0) === i]), ['-'], [lado === 'in' ? 'Quitar el fundido de entrada' : 'Quitar el fundido de salida', () => poner((q) => { q[largo] = 0; })]]);
+}
+/** El evento y, si está seleccionado, los demás eventos de audio seleccionados: el fundido se aplica a todos. */
+function clipsFundido(c) { if (!A.selClips.has(c.id)) return [c]; const l = []; for (const t of A.P.pistas) if (t.tipo === 'audio') for (const q of t.clips) if (A.selClips.has(q.id)) l.push(q); return l.length ? l : [c]; }
 function rectClip(t, c, f) { return { x: xDe(c.ini), y: REGLA + f.y - A.scrollY + 1, w: Math.max(2, largoClip(t, c) * A.zoom), h: f.h - 2 }; }
 function dibujarArreglo() {
   if (!A.P) return;
@@ -169,12 +199,14 @@ function dibujarArreglo() {
         const r = rectClip(t, c, f); if (r.x > w || r.x + r.w < 0) continue; const sel = A.selClips.has(c.id);
         g.globalAlpha = c.mute ? 0.35 : 1; g.fillStyle = t.color + (sel ? '55' : '30'); g.beginPath(); g.roundRect(r.x, r.y, r.w, r.h, 4); g.fill();
         g.save(); g.beginPath(); g.rect(Math.max(0, r.x), r.y, Math.min(w, r.w), r.h); g.clip();
-        if (t.tipo === 'audio') { const b = bufDe(c); if (b) dibujarOnda(g, picosDe(c), r.x, r.y + 12, r.w, r.h - 13, c.off, c.off + c.dur, t.color); else { g.fillStyle = '#f87171'; g.fillText('Falta el audio', r.x + 5, r.y + 16); } if (tieneProceso(c)) { g.fillStyle = '#fff'; g.globalAlpha = 0.7; g.fillText((c.warp?.length ? '⇔' : '') + (c.afin?.notas.some((n) => n.des || n.recto) ? ' ♯' : ''), r.x + r.w - 26, r.y + 2); g.globalAlpha = c.mute ? 0.35 : 1; } }
+        if (t.tipo === 'audio') { const b = bufDe(c); if (b) dibujarOnda(g, picosDe(c), r.x, r.y + 12, r.w, r.h - 13, c.off, c.off + c.dur, t.color); else { g.fillStyle = '#f87171'; g.fillText('Falta el audio', r.x + 5, r.y + 16); } dibujarFundidos(g, c, r, A.herramienta === 'sel' && (sel || arr.sobre === c.id)); if (tieneProceso(c)) { g.fillStyle = '#fff'; g.globalAlpha = 0.7; g.fillText((c.warp?.length ? '⇔' : '') + (c.afin?.notas.some((n) => n.des || n.recto) ? ' ♯' : ''), r.x + r.w - 26, r.y + 2); g.globalAlpha = c.mute ? 0.35 : 1; } }
         else if (c.notas.length) { let lo = 127, hi = 0; for (const n of c.notas) { if (n.n < lo) lo = n.n; if (n.n > hi) hi = n.n; } const rango = Math.max(12, hi - lo + 1), ah = Math.max(1.5, (r.h - 16) / rango); g.fillStyle = t.color; for (const n of c.notas) g.fillRect(r.x + n.t * A.zoom, r.y + 13 + (r.h - 16) - (n.n - lo + 1) / rango * (r.h - 16), Math.max(1.5, n.d * A.zoom - 0.5), ah); }
-        g.fillStyle = sel ? '#fff' : '#d4d4dc'; g.fillText(c.nombre || '', Math.max(r.x, 0) + 5, r.y + 2); g.restore();
+        g.fillStyle = sel ? '#fff' : '#d4d4dc'; g.fillText(c.nombre || '', Math.max(r.x, 0) + 5 + (t.tipo === 'audio' ? Math.max(FUND.ancho, beat(c.fin || 0) * A.zoom - Math.max(0, -r.x)) + 2 : 0), r.y + 2); g.restore();
         g.strokeStyle = sel ? '#fff' : t.color; g.lineWidth = sel ? 1.5 : 1; g.beginPath(); g.roundRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 4); g.stroke(); g.lineWidth = 1; g.globalAlpha = 1;
       }
-      if (A.grab && (A.grab.audio.includes(t) || A.grab.inst.includes(t))) { const x = xDe(A.grab.b0), ww = Math.max(2, (A.cursor - A.grab.b0) * A.zoom); g.fillStyle = 'rgba(239,68,68,.3)'; g.fillRect(x, y + 1, ww, f.h - 2); g.strokeStyle = '#ef4444'; g.strokeRect(x + 0.5, y + 1.5, ww, f.h - 3); }
+      if (A.grab && (A.grab.audio.includes(t) || A.grab.inst.includes(t))) { const x = xDe(A.grab.b0), ww = Math.max(2, (A.cursor - A.grab.b0) * A.zoom); g.fillStyle = 'rgba(239,68,68,.3)'; g.fillRect(x, y + 1, ww, f.h - 2); g.strokeStyle = '#ef4444'; g.strokeRect(x + 0.5, y + 1.5, ww, f.h - 3);
+        // la onda de lo que se va grabando (100 picos por segundo)
+        const pc = A.grab.picos; if (t.tipo === 'audio' && pc.length > 1) { const s = pc.length / 100; g.save(); g.beginPath(); g.rect(x, y + 1, ww, f.h - 2); g.clip(); dibujarOnda(g, { datos: pc, porSeg: 100 }, x, y + 4, beat(s) * A.zoom, f.h - 8, 0, s, '#fecaca'); g.restore(); } }
     } else {
       const a = t.auto[f.param], pts = a?.puntos || [], yDe = (v) => y + f.h - 5 - fracAuto(f.param, v) * (f.h - 10), est = AUTO[f.param]?.inst ? AUTO[f.param].def : f.param === 'vol' ? t.vol : f.param === 'pan' ? t.pan : t.envios[+f.param.slice(3)]?.nivel ?? -60;
       g.strokeStyle = t.color; g.globalAlpha = a?.leer ? 1 : 0.4; g.lineWidth = 1.5; g.beginPath();
@@ -197,17 +229,20 @@ function dibujarArreglo() {
 }
 
 // ---------- interacción ----------
-const arr = { arrastre: null, caja: null, punto: null };
+const arr = { arrastre: null, caja: null, punto: null, sobre: null };
 function filaEn(y) { const yy = y - REGLA + A.scrollY; return filas().find((f) => yy >= f.y && yy < f.y + f.h) || null; }
 function clipEn(x, y) {
   const f = filaEn(y); if (!f || f.tipo !== 'pista') return { f };
-  for (let i = f.t.clips.length - 1; i >= 0; i--) { const c = f.t.clips[i], r = rectClip(f.t, c, f); if (x >= r.x && x <= r.x + r.w) return { f, c, borde: r.w > 16 && x - r.x < 6 ? 'izq' : r.w > 16 && r.x + r.w - x < 6 ? 'der' : null }; }
+  for (let i = f.t.clips.length - 1; i >= 0; i--) { const c = f.t.clips[i], r = rectClip(f.t, c, f); if (x >= r.x && x <= r.x + r.w) { const fund = f.t.tipo === 'audio' && A.herramienta === 'sel' ? fundidoEn(c, r, x, y) : null; return { f, c, fund, borde: fund ? null : r.w > 16 && x - r.x < 6 ? 'izq' : r.w > 16 && r.x + r.w - x < 6 ? 'der' : null }; } }
   return { f };
 }
 function puntoEn(f, x, y) { const a = f.t.auto[f.param]; if (!a) return null; const y0 = REGLA + f.y - A.scrollY; return a.puntos.find((p) => Math.abs(xDe(p.t) - x) < 7 && Math.abs(y0 + f.h - 5 - fracAuto(f.param, p.v) * (f.h - 10) - y) < 8) || null; }
 const pos = (e) => { const r = lienzo.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
 
+// Botón central (clic de la rueda): arrastrar la vista del arreglo, como con una mano
+lienzo.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
 lienzo.addEventListener('pointerdown', (e) => {
+  if (e.button === 1) { e.preventDefault(); cerrarFlotantes(); lienzo.setPointerCapture(e.pointerId); const p = pos(e); arr.arrastre = { tipo: 'mano', x0: p.x, y0: p.y, sx: A.scrollX, sy: A.scrollY }; lienzo.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return; cerrarFlotantes(); document.activeElement?.blur?.(); A.ctx?.resume(); A.focoEditor = false;
   const { x, y } = pos(e), b = bDe(x); lienzo.setPointerCapture(e.pointerId);
   if (y < REGLA) {
@@ -231,6 +266,7 @@ lienzo.addEventListener('pointerdown', (e) => {
     if (A.herramienta === 'mut') { A.selClips = new Set([c.id]); enmudecerEventos(); return; }
     if (e.shiftKey) { if (A.selClips.has(c.id)) A.selClips.delete(c.id); else A.selClips.add(c.id); pintar(); return; }
     if (!A.selClips.has(c.id)) A.selClips = new Set([c.id]);
+    if (h.fund) { arr.arrastre = { tipo: 'fundido', lado: h.fund, c, movido: false, x0: x }; pintar(); return; }
     const ids = [...conGrupo(A.selClips)];
     arr.arrastre = { tipo: h.borde ? 'borde' : 'mover', borde: h.borde, c, t, b0: b, x0: x, y0: y, movido: false, copia: e.altKey && !h.borde, orig: ids.map((id) => { const cc = clip(id), tt = pistaDeClip(id); return { c: cc, t: tt, ini: cc.ini, off: cc.off, dur: cc.dur, len: cc.len, fila: A.P.pistas.indexOf(tt) }; }) };
     pintar(); return;
@@ -241,11 +277,21 @@ lienzo.addEventListener('pointerdown', (e) => {
 lienzo.addEventListener('pointermove', (e) => {
   const { x, y } = pos(e), b = bDe(x), d = arr.arrastre;
   if (!d) { // cursor según lo que hay debajo
-    if (A.herramienta !== 'sel') return; const h = y > REGLA ? clipEn(x, y) : {}; lienzo.style.cursor = h.borde ? 'ew-resize' : h.f?.tipo === 'auto' ? 'crosshair' : 'default'; return;
+    if (A.herramienta !== 'sel') return; const h = y > REGLA ? clipEn(x, y) : {}; lienzo.style.cursor = h.fund ? 'col-resize' : h.borde ? 'ew-resize' : h.f?.tipo === 'auto' ? 'crosshair' : 'default';
+    const sobre = h.c && h.f.t.tipo === 'audio' ? h.c.id : null; if (sobre !== arr.sobre) { arr.sobre = sobre; pintar(); }
+    estado(h.fund ? `${h.fund === 'in' ? 'Fundido de entrada' : 'Fundido de salida'}: ${fmtFundido(h.c[h.fund === 'in' ? 'fin' : 'fout'] || 0)} · ${CURVAS_FUNDIDO[h.c[h.fund === 'in' ? 'cin' : 'cout'] | 0]} · arrastra para cambiarlo, botón derecho para la curva` : ''); return;
   }
+  if (d.tipo === 'mano') { A.scrollX = Math.max(0, d.sx - (x - d.x0) / A.zoom); A.scrollY = Math.max(0, d.sy - (y - d.y0)); pintar(); return; }
+  A.rejilla.inv = e.shiftKey && (d.tipo === 'mover' || d.tipo === 'borde');
   if (d.tipo === 'cursor') { irA(ajustar(Math.max(0, b))); return; }
   if (d.tipo === 'magia') { const b1 = Math.max(0, ajustar(b)); A.magia.ini = Math.min(d.b0, b1); A.magia.fin = Math.max(d.b0, b1); pintar(); return; }
   if (d.tipo === 'punto') { const y0 = REGLA + d.f.y - A.scrollY, i = d.a.puntos.indexOf(d.p), min = i > 0 ? d.a.puntos[i - 1].t : 0, max = i < d.a.puntos.length - 1 ? d.a.puntos[i + 1].t : Infinity; d.p.t = clamp(ajustar(b), min, max); d.p.v = valAuto(d.f.param, (y0 + d.f.h - 5 - y) / (d.f.h - 10)); estado(`${autoInfo(d.f.param).nombre}: ${d.f.param === 'pan' ? (d.p.v * 100).toFixed(0) : fmtDb(d.p.v) + ' dB'}`); pintar(); return; }
+  if (d.tipo === 'fundido') {
+    if (!d.movido) { if (Math.abs(x - d.x0) < 2) return; d.movido = true; antes(); }
+    const s = d.lado === 'in' ? seg(b - d.c.ini) : seg(d.c.ini + beat(d.c.dur) - b);
+    for (const q of clipsFundido(d.c)) { if (d.lado === 'in') q.fin = clamp(s, 0, Math.max(0, q.dur - (q.fout || 0))); else q.fout = clamp(s, 0, Math.max(0, q.dur - (q.fin || 0))); }
+    estado(`${d.lado === 'in' ? 'Fundido de entrada' : 'Fundido de salida'}: ${fmtFundido(d.c[d.lado === 'in' ? 'fin' : 'fout'])}`); pintar(); return;
+  }
   if (d.tipo === 'crear') { d.c.len = Math.max(A.rejilla.div, ajustar(b, true) - d.c.ini); pintar(); return; }
   if (d.tipo === 'caja') { arr.caja = { x0: Math.min(d.x0, x), y0: Math.min(d.y0, y), x1: Math.max(d.x0, x), y1: Math.max(d.y0, y) }; A.selClips.clear(); for (const f of filas()) if (f.tipo === 'pista') for (const c of f.t.clips) { const r = rectClip(f.t, c, f); if (r.x < arr.caja.x1 && r.x + r.w > arr.caja.x0 && r.y < arr.caja.y1 && r.y + r.h > arr.caja.y0) A.selClips.add(c.id); } pintar(); return; }
   if (!d.movido) { if (Math.abs(x - d.x0) < 3 && Math.abs(y - d.y0) < 3) return; d.movido = true; antes();
@@ -264,9 +310,11 @@ lienzo.addEventListener('pointermove', (e) => {
   pintar();
 });
 lienzo.addEventListener('pointerup', (e) => {
-  const d = arr.arrastre; arr.arrastre = null; arr.caja = null; arr.punto = null; if (!d) return;
+  const d = arr.arrastre; arr.arrastre = null; arr.caja = null; arr.punto = null; A.rejilla.inv = false; if (!d) return;
+  if (d.tipo === 'mano') { pintarHerramientas(); return; }
   if (d.tipo === 'magia') { if (!A.magia || A.magia.fin - A.magia.ini < 0.24) { A.magia = null; pintar(); return; } pintar(); iaSeleccion(A.magia); return; }
   if (d.tipo === 'punto') { estado(''); reiniciarSiSuena(); }
+  if (d.tipo === 'fundido') { estado(''); if (d.movido) reiniciarSiSuena(); pintar(); return; }
   if (d.tipo === 'caja' && !A.selClips.size && Math.abs(pos(e).x - d.x0) < 3) irA(ajustar(d.b));
   // Soltar un evento de audio sobre un pad: el evento vuelve a su sitio y el pad captura su tramo
   if (d.tipo === 'mover' && d.orig) { const pd = padBajo(e.clientX, e.clientY); if (pd) { for (const o of d.orig) { o.c.ini = o.ini; const act = pistaDeClip(o.c.id); if (act && act !== o.t) { act.clips = act.clips.filter((q) => q !== o.c); o.t.clips.push(o.c); } } const c = d.orig.map((o) => o.c).find((c) => c.archivo); pintar(); if (c) padDesdeClip(pd.t, pd.i, c).then(() => paneles.pads?.el?.padSoltado?.(pd.i)); else aviso('Solo se pueden soltar eventos de audio en un pad.'); return; } }
@@ -277,11 +325,13 @@ lienzo.addEventListener('pointerup', (e) => {
 lienzo.addEventListener('dblclick', (e) => {
   const { x, y } = pos(e), h = clipEn(x, y); if (y < REGLA || !h.f) return;
   if (h.f.tipo === 'auto') { const p = puntoEn(h.f, x, y); if (p) { antes(); const a = h.f.t.auto[h.f.param]; a.puntos = a.puntos.filter((q) => q !== p); reiniciarSiSuena(); pintar(); } return; }
+  if (h.fund) return;
   if (h.c) return abrirEditor(h.c);
   if (h.f.t.tipo === 'inst') { antes(); const c = compas(), ini = Math.floor(bDe(x) / c) * c, n = { id: uid(), nombre: h.f.t.nombre, ini, len: c, notas: [] }; h.f.t.clips.push(n); A.selClips = new Set([n.id]); pintar(); abrirEditor(n); }
 });
 lienzo.addEventListener('contextmenu', (e) => {
   e.preventDefault(); const { x, y } = pos(e), h = clipEn(x, y); if (!h.c) return; if (!A.selClips.has(h.c.id)) A.selClips = new Set([h.c.id]); pintar();
+  if (h.fund) return menuFundido(e, h.c, h.fund);
   const au = h.f.t.tipo === 'audio';
   menuFlotante(e, [['Abrir editor', () => abrirEditor(h.c)], ['Dividir en el cursor', () => dividirEn(ajustar(A.cursor))], ['Duplicar', duplicar], ['Enmudecer', enmudecerEventos], ['Renombrar…', async () => { const v = await dialogo('Renombrar evento', [{ id: 'n', etiqueta: 'Nombre', valor: h.c.nombre }]); if (v?.n) { antes(); h.c.nombre = v.n; pintar(); } }],
     ...(au ? [['-'], ['Hitpoints…', () => conEditorAudio((ed) => ed.modo('hit'))], ['AudioWarp…', () => conEditorAudio((ed) => ed.modo('warp'))], ['VariAudio…', () => conEditorAudio((ed) => ed.modo('afin'))], ['Detectar tempo…', detectarTempoSel], ['-'], ['Separar en pistas (IA)…', () => ordenIA('separar')], ['Convertir a MIDI (IA)…', () => ordenIA('midi')]] : []), ['-'], ['Suprimir', suprimir]]);

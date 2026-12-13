@@ -22,7 +22,8 @@ const clip = (id) => { for (const t of A.P.pistas) { const c = t.clips.find((x) 
 const seg = (b) => b * 60 / A.P.bpm, beat = (s) => s * A.P.bpm / 60;
 const largoClip = (t, c) => (t.tipo === 'audio' ? beat(c.dur) : c.len);
 const compas = () => A.P.compas[0] * 4 / A.P.compas[1];
-const ajustar = (b, forzar) => (A.rejilla.on || forzar ? Math.round(b / A.rejilla.div) * A.rejilla.div : b);
+// Imán de la rejilla. `inv` (Mayús mientras se arrastra) lo invierte un momento.
+const ajustar = (b, forzar) => (A.rejilla.on !== !!A.rejilla.inv || forzar ? Math.round(b / A.rejilla.div) * A.rejilla.div : b);
 const bufDe = (c) => A.proc.get(c.id) || A.bufs.get(c.archivo);
 function picosDe(c) {
   const k = A.proc.has(c.id) ? 'p:' + c.id : c.archivo; let p = A.picos.get(k);
@@ -305,6 +306,17 @@ async function conectarMonitores() {
   if (!(await abrirEntrada())) return;
   for (const t of con) { const s = A.motor.tiras.get(t.id); if (!s) continue; const g = A.ctx.createGain(); if (t.entrada === 'st') fuenteEntrada.connect(g); else { const sp = A.ctx.createChannelSplitter(2); fuenteEntrada.connect(sp); sp.connect(g, t.entrada === 'r' ? 1 : 0); monitores.push(sp); } g.connect(s.in); monitores.push(g); }
 }
+// Motor interno: nivel de la entrada y picos de la toma (100 por segundo), sacados de cada bloque capturado
+function medirTrozo(g, ch) {
+  const [l, r] = ch, paso = Math.max(1, Math.round(A.ctx.sampleRate / 100)); let ml = 0, mr = 0, ac = g.picoAc || 0, n = g.picoN || 0;
+  for (let i = 0; i < l.length; i++) { const a = l[i] < 0 ? -l[i] : l[i], b = r[i] < 0 ? -r[i] : r[i]; if (a > ml) ml = a; if (b > mr) mr = b; const m = a > b ? a : b; if (m > ac) ac = m; if (++n >= paso) { g.picos.push(ac); ac = 0; n = 0; } }
+  g.picoAc = ac; g.picoN = n; g.nivel = [Math.max(ml, g.nivel[0] * 0.5), Math.max(mr, g.nivel[1] * 0.5)];
+}
+/** Nivel de la entrada que se graba en una pista ([izq, der]), o nulo si esa pista no graba audio. */
+function nivelGrabando(id) {
+  const g = A.grab, t = g && g.audio.find((q) => q.id === id); if (!t) return null; const [l, r] = g.nivel;
+  return motorEsNativo() || t.entrada === 'st' ? [l, r] : t.entrada === 'r' ? [r, r] : [l, l];
+}
 async function grabar() {
   if (A.grab) return pararGrabacion();
   let armadas = A.P.pistas.filter((t) => t.arm && (t.tipo === 'audio' || t.tipo === 'inst'));
@@ -315,8 +327,8 @@ async function grabar() {
   if (audio.length && !nat && !(await abrirEntrada())) return;
   if (A.motor.sonando) A.motor.stop();
   if (audio.length && nat) { await A.motor.enviarYa(); const r = await window.est.motorOrden({ cmd: 'grabar', dir: A.dir, nombre: `${audio[0].nombre}_${String(audio[0].clips.length + 1).padStart(2, '0')}.wav`, canales: audio[0].entrada || 'st' }); if (!r.ok) return aviso('No se pudo preparar la grabación: ' + (r.error || '')); tomaNativa = r.archivo; }
-  A.grab = { b0: A.cursor, trozos: [], audio, inst: armadas.filter((t) => t.tipo === 'inst'), notas: [], abiertas: {}, tomaNativa };
-  if (audio.length && !nat) { nodoGrab.port.onmessage = (e) => { if (e.data.fin) A.grab?.fin?.(); else A.grab?.trozos.push(e.data); }; nodoGrab.port.postMessage('on'); }
+  A.grab = { b0: A.cursor, trozos: [], picos: [], nivel: [0, 0], audio, inst: armadas.filter((t) => t.tipo === 'inst'), notas: [], abiertas: {}, tomaNativa };
+  if (audio.length && !nat) { nodoGrab.port.onmessage = (e) => { if (e.data.fin) A.grab?.fin?.(); else if (A.grab) { A.grab.trozos.push(e.data); medirTrozo(A.grab, e.data.ch); } }; nodoGrab.port.postMessage('on'); }
   play(A.cursor); A.grab.t0 = A.motor.t0; pintarTransporte();
 }
 async function pararGrabacion() {

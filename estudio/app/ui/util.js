@@ -26,6 +26,10 @@ const NOTAS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const nombreNota = (n) => NOTAS[((n % 12) + 12) % 12] + (Math.floor(n / 12) - 2);   // C3 = 60, como en Cubase
 const hzANota = (hz) => 69 + 12 * Math.log2(hz / 440);
 
+/** Curva de un fundido. x: avance de 0 a 1. Igual que en el motor nativo. */
+const CURVAS_FUNDIDO = ['Lineal', 'Lenta (exponencial)', 'Rápida (logarítmica)', 'En S'];
+const curvaFundido = (tipo, x) => { x = x < 0 ? 0 : x > 1 ? 1 : x; return tipo === 1 ? x * x : tipo === 2 ? 1 - (1 - x) * (1 - x) : tipo === 3 ? x * x * (3 - 2 * x) : x; };
+
 /** Picos para dibujar una forma de onda: `porSeg` valores por segundo (máximo absoluto de todos los canales). */
 function calcularPicos(buf, porSeg = 200) {
   const paso = Math.max(1, Math.floor(buf.sampleRate / porSeg)), n = Math.ceil(buf.length / paso), p = new Float32Array(n);

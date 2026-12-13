@@ -30,7 +30,7 @@ const PUENTE_ORDENES = {
     const P = A.P; if (!P) return { abierto: true, proyecto: null, pistas: [] };
     const cmp = compas(), b = A.motor.sonando ? A.motor.posBeat() : A.cursor, niv = (id) => { const v = A.motor.nivel?.(id); return Array.isArray(v) ? Math.max(v[0] || 0, v[1] || 0) : +v || 0; };
     const una = (t) => ({ id: t.id, nombre: t.nombre, tipo: t.tipo, color: t.color, vol: +(+t.vol).toFixed(1), pan: +(+t.pan).toFixed(2), mute: !!t.mute, solo: !!t.solo, arm: !!t.arm, monitor: !!t.monitor, nivel: +niv(t.id).toFixed(3) });
-    return { abierto: true, proyecto: P.nombre, sonando: !!A.motor.sonando, grabando: !!A.grab, bpm: P.bpm, compas: P.compas.join('/'), posicion: `${Math.floor(b / cmp) + 1}.${Math.floor(b % cmp) + 1}`, ciclo: !!A.loc.ciclo, metronomo: !!P.metronomo,
+    return { abierto: true, proyecto: P.nombre, sonando: !!A.motor.sonando, grabando: !!A.grab, bpm: P.bpm, compas: P.compas.join('/'), posicion: `${Math.floor(b / cmp) + 1}.${Math.floor(b % cmp) + 1}`, ciclo: !!A.loc.ciclo, metronomo: !!P.metronomo, iman: !!A.rejilla.on,
       herramienta: A.herramienta, sel: A.selPista, canal: PUENTE.canal, pads: PUENTE.pads && esPads(pista(PUENTE.pads)) ? PUENTE.pads : null, hayPads: P.pistas.filter(esPads).map((t) => ({ id: t.id, nombre: t.nombre })), asistente: !!paneles.asistente, nativo: motorEsNativo(),
       pistas: [...P.pistas.filter((t) => t.tipo !== 'carpeta').map(una), ...(P.rack || []).map(una), { ...una(P.master), nombre: 'Salida', tipo: 'master' }] };
   },
