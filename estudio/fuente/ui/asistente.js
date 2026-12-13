@@ -129,7 +129,7 @@ async function iaEjecutar(nombre, e) {
       return `«${t.nombre}»: ${p.instrumento ? 'instrumento' : 'efecto en la ranura ' + ranura} ${p.nombre} (${p.fabricante}).`; }
     case 'ver_parametros_vst': case 'ajustar_vst': {
       if (!motorEsNativo()) throw new Error('Los plugins VST solo funcionan con el motor nativo, y ahora no está activo.');
-      if (verMenor(A.motorVersion, '0.6.0')) throw new Error(`El motor nativo instalado (${A.motorVersion}) no sabe manejar parámetros de plugins. Hace falta el 0.6.0.`);
+      if (verMenor(A.motorVersion, '0.6.1')) throw new Error(`El motor nativo instalado (${A.motorVersion}) no sabe manejar parámetros de plugins. Hace falta el 0.6.1.`);
       let t = iaPista(e.pista), ranura = Number.isInteger(e.ranura) ? e.ranura : (t.vsti || t.rack) ? -1 : t.inserts.findIndex((x) => x && x.tipo === 'vst');
       if (ranura >= 0 && t.inserts[ranura]?.tipo !== 'vst') throw new Error(ranura > 3 ? 'La ranura va de 0 a 3.' : `«${t.nombre}» no tiene un plugin VST en la ranura ${ranura}.`);
       if (ranura < 0) { if (t.rack) t = (A.P.rack || []).find((r) => r.id === t.rack) || t; if (!t.vsti) throw new Error(`«${t.nombre}» no tiene ningún plugin VST cargado. Usa cargar_vst.`); }

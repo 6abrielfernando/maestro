@@ -1,6 +1,6 @@
 {
  "version": "0.8.8",
- "notas": "El asistente maneja los parámetros de los plugins VST (con el motor 0.6.0). Separar en pistas: cartel de progreso con Cancelar, avisos de error y carpeta con el nombre del canal.",
+ "notas": "El asistente maneja los parámetros de los plugins VST (con el motor 0.6.1). Separar en pistas: cartel de progreso con Cancelar, avisos de error y carpeta con el nombre del canal.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -14,7 +14,7 @@
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
   "ui/app.js": "ecf4a3d0fc6c0639ddcee04029d6eb495684d2bd27fa883ad5fe057806eaa03d",
   "ui/arreglo.js": "fe9087b088bf7ffbb59f2c0ff37e3c873d75a10d4f82f837d1d0c29fa15b8224",
-  "ui/asistente.js": "af03d4bcfb13e577c8ea757bed94fd14611f4ec856f52d546c53a7a6900010d1",
+  "ui/asistente.js": "6676140fc3f7f5e7e64deb5f479a4baf56a9efe14bac99a1a10c7f3b11a9bca4",
   "ui/editor-audio.js": "951da8308e33613317f76376badd10392d37fb652e838b7aaab4f359c6251174",
   "ui/estilo.css": "17ca2ce12324ac71a4adbc5bc69246fe7d547f36679819a2621ca0f6f6ce381b",
   "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
@@ -23,7 +23,7 @@
   "ui/inicio.js": "ba5253e862897b9928fb085228a06331382f4b9070f5d5b30da97cc31ea62f39",
   "ui/mezcla.js": "fd50ab0cd10105556497c278a2b41bfe297cc2fbd507d558328f213db66949d3",
   "ui/motor-audio.js": "9972592b769821849deeaf997a6dd2e93a035666531cb0fee858f34fd13e7390",
-  "ui/motor-nativo.js": "28d2a76ba843f379bdc10f1dd9af62382b9fb456097f27c2db02ba2e26d63184",
+  "ui/motor-nativo.js": "74ab80d369c553e8fbbfed66412d881350c247801b00de3cf72a7b1e64219b10",
   "ui/pads.js": "a60450687eb7afa50f153e93ca5c0a860a6c0ac3b02e81d8b85164a65d68677f",
   "ui/proceso.js": "547a8d4ae1942a5d5ced881f32ed600e2ec31d8abca428d74ea641f5f916ab9c",
   "ui/puente.js": "7f49d7fb53b0000d7605e860fcd7dcd9510b8d29d4d3c56d328e678caf17b866",
