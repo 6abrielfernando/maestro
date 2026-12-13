@@ -1,6 +1,6 @@
 {
- "version": "0.8.9",
- "notas": "Separar en pistas: guarda un diagnóstico en Descargas (Studio-separador-diagnostico.txt).",
+ "version": "0.8.10",
+ "notas": "Separar en pistas: arreglado el bloqueo en «Preparando el motor».",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -8,8 +8,8 @@
   "main.js": "70667a521e3c8694fbf9314734b73c7eac3999ab8918de1cbfa2a23303b11a20",
   "preload.js": "634513fd30e5889dde020f4b72390aeff3ada3f152e46ebb0ae8ac2e56fa5de1",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "f6a6a32d1c435a397eca693b60156c013e819cac36bfbda60daa0c69280b73ca",
-  "motor/motor.py": "5b8c876b9b962389a74f5573c6f24f0d84d00a2c7ca66dc8492ad96d08679f28",
+  "package.json": "dffad0979ddd32834f85ba683d9b43e9a6eca74a79c775b9ac1966033bedb8a7",
+  "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
   "ui/app.js": "ecf4a3d0fc6c0639ddcee04029d6eb495684d2bd27fa883ad5fe057806eaa03d",
