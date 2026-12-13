@@ -183,7 +183,9 @@ async function ordenMotor(o) {
   return true;
 }
 // Busca plugins en las carpetas normales del sistema y en las que el usuario añadió (Carpetas…)
-const buscarPlugins = () => { PLUG.fallidos = []; return ordenMotor({ cmd: 'escanear', carpetas: A.aj.carpetasVst || [] }); };
+const buscarPlugins = (reintentar) => { PLUG.fallidos = []; return ordenMotor({ cmd: 'escanear', carpetas: A.aj.carpetasVst || [], reintentar: !!reintentar }); };
+// El formato antiguo de plugins (.dll) se carga desde el motor 0.7.0
+const motorCargaDll = () => !!A.motorVersion && !verMenor(A.motorVersion, '0.7.0');
 function carpetasPlugins() {
   const caja = el('div', { class: 'plLista', style: 'max-height:240px' }), cerrar = () => velo.remove();
   const guardar = async (l) => { A.aj = await window.est.ajustes({ carpetasVst: l }); pintarC(); };
@@ -192,17 +194,17 @@ function carpetasPlugins() {
     for (const c of l) { const info = el('div', { class: 'nota', text: 'Mirando la carpeta…' });
       caja.append(el('div', { class: 'plFila' }, icono('carpeta'), el('b', { text: c, title: c, style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }), el('span'), el('span'), el('button', { text: '✕', title: 'Quitar esta carpeta', onclick: () => guardar(l.filter((x) => x !== c)) })), info);
       // Qué hay dentro: los VST3 valen; los VST2 (.dll) no
-      window.est.contarPlugins(c).then((r) => { info.style.cssText = 'padding:0 8px 8px 30px' + (r.existe && r.vst3.length ? '' : ';color:#fca5a5'); info.textContent = !r.existe ? 'Esta carpeta ya no existe.' : `${r.vst3.length} plugins VST3${r.vst3.length ? ': ' + r.vst3.slice(0, 12).join(', ') + (r.vst3.length > 12 ? '…' : '') : ''}${r.vst2 ? ` · ${r.vst2} archivos VST2 (.dll), que Studio no carga` : ''}${!r.vst3.length ? '. Aquí no hay nada que Studio pueda cargar.' : ''}`; }); } };
+      window.est.contarPlugins(c).then((r) => { info.style.cssText = 'padding:0 8px 8px 30px' + (r.existe && r.vst3.length ? '' : ';color:#fca5a5'); info.textContent = !r.existe ? 'Esta carpeta ya no existe.' : `${r.vst3.length} plugins VST3${r.vst3.length ? ': ' + r.vst3.slice(0, 12).join(', ') + (r.vst3.length > 12 ? '…' : '') : ''}${r.vst2 ? ` · ${r.vst2} archivos .dll${motorCargaDll() ? ' (Studio probará si son plugins del formato antiguo)' : ', que este motor no carga'}` : ''}${!r.vst3.length && !(r.vst2 && motorCargaDll()) ? '. Aquí no hay nada que Studio pueda cargar.' : ''}`; if (r.existe && r.vst2 && motorCargaDll()) info.style.color = ''; }); } };
   const velo = el('div', { class: 'velo', onclick: (e) => { if (e.target === velo) cerrar(); } }, el('div', { class: 'dlg' }, el('h3', { text: 'Carpetas de plugins' }),
-    el('div', { class: 'nota', text: 'Studio busca plugins VST3 dentro de estas carpetas y de sus subcarpetas. Los plugins VST2 (.dll) no se cargan.' }), caja,
+    el('div', { class: 'nota', text: motorCargaDll() ? 'Studio busca plugins dentro de estas carpetas y de sus subcarpetas: VST3 y también los del formato antiguo (.dll). Añade solo carpetas de plugins: en una carpeta con otros archivos .dll la búsqueda tarda y puede fallar.' : 'Studio busca plugins VST3 dentro de estas carpetas y de sus subcarpetas. Los del formato antiguo (.dll) necesitan el motor 0.7.0.' }), caja,
     el('div', { class: 'bots' }, el('button', { text: '＋ Añadir carpeta…', onclick: async () => { const c = await window.est.elegirCarpeta('Carpeta con plugins VST3'); if (c && !(A.aj.carpetasVst || []).includes(c)) guardar([...(A.aj.carpetasVst || []), c].slice(0, 20)); } }),
-      el('button', { text: 'Cerrar', onclick: cerrar }), el('button', { class: 'prim', text: 'Buscar ahora', onclick: () => { cerrar(); buscarPlugins(); } }))));
+      el('button', { text: 'Cerrar', onclick: cerrar }), el('button', { class: 'prim', text: 'Buscar ahora', onclick: () => { cerrar(); buscarPlugins(false); } }))));
   velo.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') cerrar(); };
   docActivo().body.append(velo); pintarC();
 }
 async function abrirPlugins() {
   const estado = el('div', { class: 'nota plEstado' }), lista = el('div', { class: 'plLista' }), pie = el('div', { class: 'plPie' }), filtro = el('input', { type: 'text', placeholder: 'Filtrar…', oninput: () => PLUG.pintar() });
-  const cuerpo = el('div', { class: 'plugins' }, el('div', { class: 'plBarra' }, el('button', { class: 'prim', text: 'Buscar plugins instalados', onclick: () => buscarPlugins() }), el('button', { text: 'Carpetas…', title: 'Añade carpetas donde buscar plugins, además de las normales del sistema', onclick: () => carpetasPlugins() }), filtro), estado, lista, pie);
+  const cuerpo = el('div', { class: 'plugins' }, el('div', { class: 'plBarra' }, el('button', { class: 'prim', text: 'Buscar plugins instalados', onclick: () => buscarPlugins(false) }), el('button', { text: 'Carpetas…', title: 'Añade carpetas donde buscar plugins, además de las normales del sistema', onclick: () => carpetasPlugins() }), filtro), estado, lista, pie);
   PLUG.pintar = () => {
     if (PLUG.estado === 'falta') { estado.textContent = ''; lista.innerHTML = ''; lista.append(el('div', { class: 'vacio', text: 'El motor nativo no está instalado y no se pudo descargar. Comprueba la conexión a internet y vuelve a abrir este panel. Si todavía no hay motor publicado para este sistema, hay que compilarlo una vez.' })); pie.innerHTML = ''; return; }
     estado.textContent = PLUG.estado; lista.innerHTML = ''; const q = filtro.value.trim().toLowerCase();
@@ -210,7 +212,7 @@ async function abrirPlugins() {
       lista.append(el('div', { class: 'plFila' + (PLUG.cargado?.nombre === p.nombre ? ' on' : '') }, icono(p.instrumento ? 'inst' : 'fx'), el('b', { text: p.nombre }), el('span', { class: 'nota', text: p.fabricante }), el('span', { class: 'plFmt', text: p.formato }), el('button', { text: 'Probar', title: 'Carga el plugin y abre su ventana', onclick: () => ordenMotor({ cmd: 'cargar', id: p.id }) }))); }
     pie.innerHTML = '';
     // Lo que la búsqueda encontró pero no pudo cargar, y dónde buscó: así se ve por qué falta un plugin
-    if (PLUG.fallidos.length) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%;color:#fca5a5', text: `No se pudieron cargar (${PLUG.fallidos.length}): ${PLUG.fallidos.slice(0, 40).join(', ')}. Suele ser por licencia sin activar, por un plugin que solo funciona en su programa, o porque se cerró al analizarlo.` }));
+    if (PLUG.fallidos.length) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%;color:#fca5a5', text: `No se pudieron cargar (${PLUG.fallidos.length}): ${PLUG.fallidos.slice(0, 40).join(', ')}. Suele ser por licencia sin activar, por un plugin que solo funciona en su programa, o porque cerró el motor al analizarlo. Los que cerraron el motor quedan apartados y no se vuelven a probar.` }), el('button', { text: 'Reintentar los que fallaron', title: 'Vuelve a probar los plugins apartados. Si uno cierra el motor otra vez, Studio lo arranca de nuevo y lo aparta.', onclick: () => buscarPlugins(true) }));
     if (PLUG.carpetas) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%', text: 'Buscó en: ' + PLUG.carpetas.split(';').filter(Boolean).join(' · ') }));
     if (PLUG.cargado) pie.append(el('span', { text: PLUG.cargado.nombre + (PLUG.cargado.ventana ? '' : ' (sin ventana propia)') }), el('button', { text: 'Tocar nota', onclick: () => ordenMotor({ cmd: 'nota', n: 60, vel: 100, ms: 700 }) }), el('button', { text: 'Cerrar plugin', onclick: () => ordenMotor({ cmd: 'descargar' }) }));
   };

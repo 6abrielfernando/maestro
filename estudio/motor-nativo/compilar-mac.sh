@@ -10,6 +10,8 @@ FUENTE="$HOME/Library/Application Support/Studio/motor-fuente"; DEST="$HOME/Libr
 BASE="https://raw.githubusercontent.com/6abrielfernando/maestro/main/estudio/motor-nativo"
 mkdir -p "$FUENTE" "$DEST"; cd "$FUENTE" || exit 1
 curl -fsSL "$BASE/CMakeLists.txt" -o CMakeLists.txt && curl -fsSL "$BASE/Main.cpp" -o Main.cpp && curl -fsSL "$BASE/Internos.h" -o Internos.h || { echo "No se pudo descargar el código."; exit 1; }
+# Cabeceras FST, para cargar también los plugins del formato antiguo. Si no se pueden bajar, el motor se compila sin ese formato.
+mkdir -p vst2/pluginterfaces/vst2.x && for f in aeffect.h aeffectx.h fst.h; do curl -fsSL "$BASE/vst2/pluginterfaces/vst2.x/$f" -o "vst2/pluginterfaces/vst2.x/$f" || rm -rf vst2; done
 CMAKE="$(command -v cmake || true)"
 if [ -z "$CMAKE" ]; then
   echo "Instalando CMake…"
