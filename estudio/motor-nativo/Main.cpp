@@ -1,6 +1,6 @@
 // studio-motor — motor nativo de Studio.
 // Habla con Studio por la entrada y la salida estándar: una orden JSON por línea, un suceso JSON por línea.
-//   {"cmd":"escanear","carpetas":["…"]}   busca los plugins instalados (VST3 y, en Mac, Audio Units), también en las carpetas dadas
+//   {"cmd":"escanear","carpetas":["…"],"reintentar":true}   busca los plugins instalados (VST3 y, en Mac, Audio Units), también en las carpetas dadas
 //   {"cmd":"lista"}                       devuelve los plugins ya conocidos
 //   {"cmd":"dispositivos"}                tarjetas de sonido disponibles y la que está en uso
 //   {"cmd":"audio","tipo":"ASIO","salida":"…","entrada":"…","frecuencia":48000,"bloque":256}   elige la tarjeta (campo vacío: la predeterminada)
@@ -205,7 +205,9 @@ private:
 
   void orden(const String& texto) {
     auto v = JSON::parse(texto); auto cmd = v["cmd"].toString();
-    if (cmd == "escanear") { carpetasExtra.clear(); if (auto* cs = v["carpetas"].getArray()) for (auto& c : *cs) carpetasExtra.addIfNotAlreadyThere(c.toString()); conocidos.clear(); formatoEnCurso = -1; encontrados = 0; siguienteFormato(); }
+    if (cmd == "escanear") { carpetasExtra.clear(); if (auto* cs = v["carpetas"].getArray()) for (auto& c : *cs) carpetasExtra.addIfNotAlreadyThere(c.toString());
+      if ((bool) v.getProperty("reintentar", false)) { conocidos.clearBlacklistedFiles(); archivoLista.getSiblingFile("escaneo-en-curso.txt").deleteFile(); }   // vuelve a probar los plugins apartados por fallar
+      conocidos.clear(); formatoEnCurso = -1; encontrados = 0; siguienteFormato(); }
     else if (cmd == "lista") lista();
     else if (cmd == "dispositivos") { abrirAudio(); informarAudio(); }
     else if (cmd == "audio") ponerAudio(v);
@@ -232,7 +234,10 @@ private:
   // ---------- plugins ----------
   void siguienteFormato() {
     escaner.reset(); ++formatoEnCurso;
-    if (formatoEnCurso >= formatos.getNumFormats()) { guardarLista(); emitir(obj({ { "ev", "escaneo-fin" }, { "plugins", conocidos.getNumTypes() } })); lista(); return; }
+    if (formatoEnCurso >= formatos.getNumFormats()) { guardarLista();
+      // Los plugins que cerraron el motor en una búsqueda anterior quedan apartados y no se vuelven a probar: se avisa, para que se sepa por qué faltan
+      for (auto& a : conocidos.getBlacklistedFiles()) emitir(obj({ { "ev", "plugin-fallido" }, { "archivo", a }, { "apartado", true } }));
+      emitir(obj({ { "ev", "escaneo-fin" }, { "plugins", conocidos.getNumTypes() } })); lista(); return; }
     auto* f = formatos.getFormat(formatoEnCurso);
     auto muerto = archivoLista.getSiblingFile("escaneo-en-curso.txt");
     FileSearchPath rutas = f->getDefaultLocationsToSearch(); for (auto& c : carpetasExtra) { const File d(c); if (File::isAbsolutePath(c) && d.isDirectory()) rutas.addIfNotAlreadyThere(d); }

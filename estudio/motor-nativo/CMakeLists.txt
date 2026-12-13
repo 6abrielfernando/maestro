@@ -1,6 +1,6 @@
 # Motor nativo de Studio: carga plugins VST3 (y AU en Mac) y saca el audio por la tarjeta.
 cmake_minimum_required(VERSION 3.22)
-project(StudioMotor VERSION 0.6.2 LANGUAGES C CXX)
+project(StudioMotor VERSION 0.7.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
@@ -51,6 +51,12 @@ target_compile_definitions(StudioMotor PRIVATE
   JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_APPLICATION_NAME_STRING="studio-motor" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}")
 if(STUDIO_ASIO)
   target_include_directories(StudioMotor PRIVATE "${ASIO_COMUN}")
+endif()
+# Plugins del formato antiguo (.dll): solo si están las cabeceras FST en la carpeta vst2 (ver vst2/LEEME.txt)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vst2/pluginterfaces/vst2.x/aeffectx.h")
+  target_compile_definitions(StudioMotor PRIVATE JUCE_PLUGINHOST_VST=1)
+  target_include_directories(StudioMotor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/vst2")
+  message(STATUS "Studio: formato antiguo de plugins activado (cabeceras FST)")
 endif()
 target_link_libraries(StudioMotor PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_audio_devices juce::juce_gui_basics
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
