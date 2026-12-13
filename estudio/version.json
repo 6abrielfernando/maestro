@@ -1,6 +1,6 @@
 {
- "version": "0.8.11",
- "notas": "Plugins: se pueden añadir carpetas donde buscar (con el motor 0.6.2). Separar en pistas: arreglado el bloqueo en «Preparando el motor».",
+ "version": "0.8.12",
+ "notas": "EQ: la curva vuelve a dibujarse con el motor nativo.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -8,7 +8,7 @@
   "main.js": "e85e112b1f3127c9362afd1773e60c2c0f34f018d1d8026134ab959d558dee69",
   "preload.js": "d65f08985a5c3c45fd0c5271972bd44069117efbce723e435c2a0b534aac980e",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "030a3052307cf7d3050b799271cbb052dd58920eccd7aae8f9b00a1b82d08f84",
+  "package.json": "cc8744c088cbd41f006901348d8e97c38f3432507afc23b2f636c78e3b0555da",
   "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
@@ -21,7 +21,7 @@
   "ui/icono.png": "d60a561227377304824d0cd1afc9a2ea6f13e6a9393819dc15fa85638e132683",
   "ui/index.html": "077d101a073d37f2300feaef8cebf1d7eb1d97933d28b909be10ed349940f75a",
   "ui/inicio.js": "ba5253e862897b9928fb085228a06331382f4b9070f5d5b30da97cc31ea62f39",
-  "ui/mezcla.js": "0df333bce000f3582da5d3f3519eb3b010650b1dec5186f37558a6167796b518",
+  "ui/mezcla.js": "0917b3c69bd8038e020404da43e5bbb0d9fa22dd65b80cb886b82b94f82dd53a",
   "ui/motor-audio.js": "9972592b769821849deeaf997a6dd2e93a035666531cb0fee858f34fd13e7390",
   "ui/motor-nativo.js": "74ab80d369c553e8fbbfed66412d881350c247801b00de3cf72a7b1e64219b10",
   "ui/pads.js": "a60450687eb7afa50f153e93ca5c0a860a6c0ac3b02e81d8b85164a65d68677f",

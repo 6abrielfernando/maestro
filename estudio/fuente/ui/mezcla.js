@@ -287,9 +287,25 @@ function abrirCompresor(t, i) {
 
 // ---------- configuraciones de canal: EQ con analizador, inserts y envíos ----------
 const F_MIN = 20, F_MAX = 20000, G_MAX = 24;
+// Respuesta del EQ en dB, calculada con las mismas fórmulas que usan los dos motores (filtros bicuadráticos del «cookbook»).
+// No depende del motor: antes se pedía a los filtros de Web Audio, que con el motor nativo no existen, y la curva salía plana.
+function coefBanda(b, sr) {
+  const w = 2 * Math.PI * clamp(b.f, 10, sr * 0.49) / sr, cw = Math.cos(w), sw = Math.sin(w), tipo = b.tipo, g = b.g || 0, q = b.q ?? 1; let B0 = 1, B1 = 0, B2 = 0, A0 = 1, A1 = 0, A2 = 0;
+  if (tipo === 'lowpass' || tipo === 'highpass') { const al = sw / (2 * Math.pow(10, q / 20)); if (tipo === 'lowpass') { B0 = (1 - cw) / 2; B1 = 1 - cw; B2 = B0; } else { B0 = (1 + cw) / 2; B1 = -(1 + cw); B2 = B0; } A0 = 1 + al; A1 = -2 * cw; A2 = 1 - al; }
+  else if (tipo === 'bandpass') { const al = sw / (2 * Math.max(0.05, q)); B0 = al; B1 = 0; B2 = -al; A0 = 1 + al; A1 = -2 * cw; A2 = 1 - al; }
+  else if (tipo === 'notch') { const al = sw / (2 * Math.max(0.05, q)); B0 = 1; B1 = -2 * cw; B2 = 1; A0 = 1 + al; A1 = -2 * cw; A2 = 1 - al; }
+  else if (tipo === 'lowshelf' || tipo === 'highshelf') { const Am = Math.pow(10, g / 40), al = sw / 2 * Math.SQRT2, r = 2 * Math.sqrt(Am) * al;
+    if (tipo === 'lowshelf') { B0 = Am * ((Am + 1) - (Am - 1) * cw + r); B1 = 2 * Am * ((Am - 1) - (Am + 1) * cw); B2 = Am * ((Am + 1) - (Am - 1) * cw - r); A0 = (Am + 1) + (Am - 1) * cw + r; A1 = -2 * ((Am - 1) + (Am + 1) * cw); A2 = (Am + 1) + (Am - 1) * cw - r; }
+    else { B0 = Am * ((Am + 1) + (Am - 1) * cw + r); B1 = -2 * Am * ((Am - 1) + (Am + 1) * cw); B2 = Am * ((Am + 1) + (Am - 1) * cw - r); A0 = (Am + 1) - (Am - 1) * cw + r; A1 = 2 * ((Am - 1) - (Am + 1) * cw); A2 = (Am + 1) - (Am - 1) * cw - r; } }
+  else { const Am = Math.pow(10, g / 40), al = sw / (2 * Math.max(0.05, q)); B0 = 1 + al * Am; B1 = -2 * cw; B2 = 1 - al * Am; A0 = 1 + al / Am; A1 = -2 * cw; A2 = 1 - al / Am; }   // peaking
+  return [B0 / A0, B1 / A0, B2 / A0, A1 / A0, A2 / A0];
+}
 function respuestaEq(t, frecs) {
-  const s = A.motor.tiras.get(t.id), total = new Float32Array(frecs.length); if (!s) return total; const mag = new Float32Array(frecs.length), fase = new Float32Array(frecs.length);
-  for (const f of s.eq) { f.getFrequencyResponse(frecs, mag, fase); for (let i = 0; i < mag.length; i++) total[i] += 20 * Math.log10(mag[i] || 1e-6); }
+  const total = new Float32Array(frecs.length), eq = t.eq; if (!eq || !eq.on) return total; const sr = A.ctx?.sampleRate || 48000;
+  for (const b of eq.bandas || []) { if (!b.on) continue; const [b0, b1, b2, a1, a2] = coefBanda(b, sr);
+    for (let i = 0; i < frecs.length; i++) { const w = 2 * Math.PI * frecs[i] / sr, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+      const nr = b0 + b1 * c1 + b2 * c2, ni = -(b1 * s1 + b2 * s2), dr = 1 + a1 * c1 + a2 * c2, di = -(a1 * s1 + a2 * s2);
+      total[i] += 10 * Math.log10(Math.max(1e-12, (nr * nr + ni * ni) / (dr * dr + di * di))); } }
   return total;
 }
 function dibujarCurvaEq(cv, t, espectro, sel) {
