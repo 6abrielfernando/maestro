@@ -182,9 +182,24 @@ async function ordenMotor(o) {
   if (!r.ok) { aviso('Motor nativo: ' + (r.error || 'no arranca'), 8000); return false; }
   return true;
 }
+// Busca plugins en las carpetas normales del sistema y en las que el usuario añadió (Carpetas…)
+const buscarPlugins = () => ordenMotor({ cmd: 'escanear', carpetas: A.aj.carpetasVst || [] });
+function carpetasPlugins() {
+  const caja = el('div', { class: 'plLista', style: 'max-height:240px' }), cerrar = () => velo.remove();
+  const guardar = async (l) => { A.aj = await window.est.ajustes({ carpetasVst: l }); pintarC(); };
+  const pintarC = () => { caja.innerHTML = ''; const l = A.aj.carpetasVst || [];
+    if (!l.length) caja.append(el('div', { class: 'vacio', text: 'Sin carpetas añadidas. Studio busca siempre en las carpetas normales de VST3 del sistema.' }));
+    for (const c of l) caja.append(el('div', { class: 'plFila' }, icono('carpeta'), el('b', { text: c, title: c, style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }), el('span'), el('span'), el('button', { text: '✕', title: 'Quitar esta carpeta', onclick: () => guardar(l.filter((x) => x !== c)) }))); };
+  const velo = el('div', { class: 'velo', onclick: (e) => { if (e.target === velo) cerrar(); } }, el('div', { class: 'dlg' }, el('h3', { text: 'Carpetas de plugins' }),
+    el('div', { class: 'nota', text: 'Studio busca plugins VST3 dentro de estas carpetas y de sus subcarpetas. Los plugins VST2 (.dll) no se cargan.' }), caja,
+    el('div', { class: 'bots' }, el('button', { text: '＋ Añadir carpeta…', onclick: async () => { const c = await window.est.elegirCarpeta('Carpeta con plugins VST3'); if (c && !(A.aj.carpetasVst || []).includes(c)) guardar([...(A.aj.carpetasVst || []), c].slice(0, 20)); } }),
+      el('button', { text: 'Cerrar', onclick: cerrar }), el('button', { class: 'prim', text: 'Buscar ahora', onclick: () => { cerrar(); buscarPlugins(); } }))));
+  velo.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') cerrar(); };
+  docActivo().body.append(velo); pintarC();
+}
 async function abrirPlugins() {
   const estado = el('div', { class: 'nota plEstado' }), lista = el('div', { class: 'plLista' }), pie = el('div', { class: 'plPie' }), filtro = el('input', { type: 'text', placeholder: 'Filtrar…', oninput: () => PLUG.pintar() });
-  const cuerpo = el('div', { class: 'plugins' }, el('div', { class: 'plBarra' }, el('button', { class: 'prim', text: 'Buscar plugins instalados', onclick: () => ordenMotor({ cmd: 'escanear' }) }), filtro), estado, lista, pie);
+  const cuerpo = el('div', { class: 'plugins' }, el('div', { class: 'plBarra' }, el('button', { class: 'prim', text: 'Buscar plugins instalados', onclick: () => buscarPlugins() }), el('button', { text: 'Carpetas…', title: 'Añade carpetas donde buscar plugins, además de las normales del sistema', onclick: () => carpetasPlugins() }), filtro), estado, lista, pie);
   PLUG.pintar = () => {
     if (PLUG.estado === 'falta') { estado.textContent = ''; lista.innerHTML = ''; lista.append(el('div', { class: 'vacio', text: 'El motor nativo no está instalado y no se pudo descargar. Comprueba la conexión a internet y vuelve a abrir este panel. Si todavía no hay motor publicado para este sistema, hay que compilarlo una vez.' })); pie.innerHTML = ''; return; }
     estado.textContent = PLUG.estado; lista.innerHTML = ''; const q = filtro.value.trim().toLowerCase();
