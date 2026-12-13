@@ -386,13 +386,15 @@ ipcMain.handle('actualizar', async () => {
 });
 
 // ---------- Separador integrado: usa el motor de IA que instala la app Separador ----------
-let motorSep = null, restoSep = '';
+let motorSep = null, restoSep = '', erroresSep = '';   // erroresSep: el final de lo que el motor escribe por el canal de errores, para decir por qué se cerró
 function rutasSeparador() {
   const base = path.join(app.getPath('appData'), 'Separador', 'motor');
   return { base, py: WIN ? path.join(base, 'venv', 'Scripts', 'python.exe') : path.join(base, 'venv', 'bin', 'python') };
 }
 ipcMain.handle('sep:disponible', () => fs.existsSync(rutasSeparador().py));
+let sepCancelado = false;
 ipcMain.handle('sep:orden', (_e, o) => {
+  if (o?.orden === 'cancelar') { if (motorSep) { sepCancelado = true; motorSep.kill(); } return { ok: true }; }
   const { base, py } = rutasSeparador();
   if (!fs.existsSync(py)) return { ok: false, error: 'Para usar la IA instala antes la app Separador y pulsa «Instalar» en ella (comparten el motor).' };
   if (o.archivo) o.archivo = enDir(o.dir, o.archivo);
@@ -400,8 +402,9 @@ ipcMain.handle('sep:orden', (_e, o) => {
   if (!motorSep) {
     motorSep = spawn(py, ['-u', path.join(__dirname, 'motor', 'motor.py')], { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', SEPARADOR_MODELOS: path.join(base, 'modelos') } });
     motorSep.stdout.on('data', (d) => { restoSep += d.toString('utf8'); let i; while ((i = restoSep.indexOf('\n')) >= 0) { const l = restoSep.slice(0, i).trim(); restoSep = restoSep.slice(i + 1); if (l) try { enviar('sep', JSON.parse(l)); } catch {} } });
-    motorSep.stderr.on('data', (d) => { const m = d.toString().match(/(\d+)%\|/g); if (m) enviar('sep', { evento: 'porcentaje', valor: parseInt(m[m.length - 1]) }); });
-    motorSep.on('exit', () => { motorSep = null; enviar('sep', { evento: 'caido' }); });
+    motorSep.stderr.on('data', (d) => { const txt = d.toString(), m = txt.match(/(\d+)%\|/g); if (m) enviar('sep', { evento: 'porcentaje', valor: parseInt(m[m.length - 1]) }); else erroresSep = (erroresSep + txt).slice(-4000); });
+    motorSep.on('exit', (cod) => { motorSep = null; const lineas = erroresSep.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^(Thread|File|Current thread|Timeout)/.test(l)); erroresSep = ''; if (sepCancelado) { sepCancelado = false; enviar('sep', { evento: 'caido', texto: 'proceso cancelado.' }); return; } enviar('sep', { evento: 'caido', texto: 'el motor de separación se ha cerrado' + (cod ? ` (código ${cod})` : '') + (lineas.length ? ': ' + lineas[lineas.length - 1].slice(0, 300) : '.') }); });
+    motorSep.on('error', (e) => { motorSep = null; enviar('sep', { evento: 'caido', texto: 'no se pudo arrancar el motor de separación: ' + e.message }); });
   }
   delete o.dir; motorSep.stdin.write(JSON.stringify(o) + '\n'); return { ok: true };
 });

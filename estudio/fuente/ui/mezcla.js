@@ -167,6 +167,7 @@ window.est.al('motor', (e) => {
   else if (e.ev === 'plugin-fallido') console.warn('Plugin que no carga:', e.archivo);
   else if (e.ev === 'pos') { if (A.motor?.nativo) A.motor.alPos(e); return; }
   else if (e.ev === 'estados') { MotorNativo.alEstados?.(e.plugins); return; }
+  else if (e.ev === 'parametros') { MotorNativo.alParametros?.(e); return; }
   else if (e.ev === 'bounce') { MotorNativo.alBounce?.(e); return; }
   else if (e.ev === 'grabado') { MotorNativo.alGrabado?.(e); return; }
   else if (e.ev === 'grabando') return;
