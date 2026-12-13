@@ -171,18 +171,45 @@ ipcMain.handle('ia:clave', async (_e, d) => {
     return { ok: true, hay: fs.existsSync(RUTA_IA()), modelo: modeloIA() };
   } catch (e) { return { ok: false, hay: false, modelo: modeloIA(), error: e.message }; }
 });
-ipcMain.handle('ia:mensaje', async (_e, d) => {
+// La respuesta llega en directo (SSE). Así no hay un tope de tiempo total: solo se corta si Claude deja de enviar datos un buen rato.
+const IA_SILENCIO_MS = 120000, IA_TOTAL_MS = 20 * 60000;
+ipcMain.handle('ia:mensaje', async (e, d) => {
   const { safeStorage, net } = require('electron');
   let clave = ''; try { const r = await safeStorage.decryptStringAsync(fs.readFileSync(RUTA_IA())); clave = typeof r === 'string' ? r : r?.result || ''; } catch {}
   if (!clave) return { ok: false, error: 'Falta la clave de API. Pulsa ⚙ en el asistente.' };
+  const corte = new AbortController(); let motivo = '', perro = null; const t0 = Date.now();
+  const vigilar = () => { clearTimeout(perro); perro = setTimeout(() => { motivo = 'silencio'; corte.abort(); }, IA_SILENCIO_MS); };
+  const total = setTimeout(() => { motivo = 'total'; corte.abort(); }, IA_TOTAL_MS);
+  const avisar = (x) => { try { if (!e.sender.isDestroyed()) e.sender.send('ia:progreso', x); } catch {} };
   try {
-    const r = await net.fetch(process.env.ESTUDIO_IA_URL || 'https://api.anthropic.com/v1/messages', { method: 'POST', signal: AbortSignal.timeout(120000),
+    vigilar();
+    const r = await net.fetch(process.env.ESTUDIO_IA_URL || 'https://api.anthropic.com/v1/messages', { method: 'POST', signal: corte.signal,
       headers: { 'x-api-key': clave, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: modeloIA(), max_tokens: 16000, system: String(d?.system || '').slice(0, 200000), messages: Array.isArray(d?.messages) ? d.messages : [], tools: Array.isArray(d?.tools) ? d.tools : [] }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) return { ok: false, error: r.status === 401 ? 'La clave de API no es válida. Cámbiala en ⚙.' : r.status === 429 ? 'Límite de uso alcanzado. Espera un momento.' : r.status === 400 && /credit/i.test(j?.error?.message || '') ? 'La cuenta de la API no tiene crédito.' : `Error ${r.status}: ${j?.error?.message || 'sin detalle'}` };
-    return { ok: true, content: j.content || [], stop_reason: j.stop_reason };
-  } catch (e) { return { ok: false, error: /timeout|aborted/i.test(e.message) ? 'Claude tarda demasiado. Prueba otra vez.' : 'Sin conexión con Claude: ' + e.message }; }
+      body: JSON.stringify({ model: modeloIA(), max_tokens: 16000, stream: true, system: String(d?.system || '').slice(0, 200000), messages: Array.isArray(d?.messages) ? d.messages : [], tools: Array.isArray(d?.tools) ? d.tools : [] }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({}));
+      return { ok: false, error: r.status === 401 ? 'La clave de API no es válida. Cámbiala en ⚙.' : r.status === 429 ? 'Límite de uso alcanzado. Espera un momento.' : r.status === 529 ? 'Claude está saturado ahora mismo. Prueba en un minuto.' : r.status === 400 && /credit/i.test(j?.error?.message || '') ? 'La cuenta de la API no tiene crédito.' : `Error ${r.status}: ${j?.error?.message || 'sin detalle'}` }; }
+    const bloques = [], json = {}; let parada = null, resto = '', letras = 0, ultimo = 0, fallo = '';
+    const tratar = (ev) => {
+      if (ev.type === 'content_block_start') { bloques[ev.index] = { ...ev.content_block }; if (ev.content_block.type === 'tool_use') { json[ev.index] = ''; bloques[ev.index].input = {}; } }
+      else if (ev.type === 'content_block_delta') { const b = bloques[ev.index], x = ev.delta || {}; if (!b) return;
+        if (x.type === 'text_delta') { b.text = (b.text || '') + x.text; letras += x.text.length; }
+        else if (x.type === 'input_json_delta') { json[ev.index] += x.partial_json; letras += x.partial_json.length; }
+        else if (x.type === 'thinking_delta') { b.thinking = (b.thinking || '') + x.thinking; letras += x.thinking.length; }
+        else if (x.type === 'signature_delta') b.signature = (b.signature || '') + x.signature; }
+      else if (ev.type === 'content_block_stop') { const b = bloques[ev.index]; if (b?.type === 'tool_use') { try { b.input = json[ev.index] ? JSON.parse(json[ev.index]) : {}; } catch { b.input = {}; b._cortada = true; } } }
+      else if (ev.type === 'message_delta') { if (ev.delta?.stop_reason) parada = ev.delta.stop_reason; }
+      else if (ev.type === 'error') fallo = ev.error?.message || 'error';
+      if (Date.now() - ultimo > 400) { ultimo = Date.now(); const b = bloques[bloques.length - 1]; avisar({ fase: b?.type === 'tool_use' ? 'orden' : b?.type === 'thinking' ? 'pensando' : 'texto', herramienta: b?.name || '', letras, seg: Math.round((Date.now() - t0) / 1000) }); }
+    };
+    const lector = r.body.getReader(), dec = new TextDecoder();
+    for (;;) { const { done, value } = await lector.read(); if (done) break; vigilar(); resto += dec.decode(value, { stream: true });
+      let k; while ((k = resto.indexOf('\n')) >= 0) { const linea = resto.slice(0, k).replace(/\r$/, ''); resto = resto.slice(k + 1); if (linea.startsWith('data:')) { try { tratar(JSON.parse(linea.slice(5).trim())); } catch {} } } }
+    if (fallo) return { ok: false, error: /overloaded/i.test(fallo) ? 'Claude está saturado ahora mismo. Prueba en un minuto.' : 'Error de Claude: ' + fallo };
+    const content = bloques.filter(Boolean); if (content.some((b) => b._cortada)) parada = 'max_tokens'; for (const b of content) delete b._cortada;
+    if (!parada) parada = 'max_tokens';   // el flujo terminó sin cierre: se trata como cortado
+    return { ok: true, content, stop_reason: parada };
+  } catch (err) { return { ok: false, error: motivo === 'silencio' ? 'Claude dejó de responder a mitad. Escribe «sigue».' : motivo === 'total' ? 'La respuesta pasó de 20 minutos y la corté. Pide un tramo más corto.' : 'Sin conexión con Claude: ' + err.message }; }
+  finally { clearTimeout(perro); clearTimeout(total); }
 });
 
 // ---------- generador de instrumentos: ACE-Step 1.5, un modelo local que se instala aparte ----------

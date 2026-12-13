@@ -478,6 +478,10 @@ function iaLimpiarAnteriores() {
 }
 // Recorta la conversación sin separar una herramienta de su resultado: solo corta en mensajes de texto del usuario
 function iaRecortar() { while (IA.mensajes.length > 40) { let i = 1; while (i < IA.mensajes.length && !(IA.mensajes[i].role === 'user' && typeof IA.mensajes[i].content === 'string')) i++; if (i >= IA.mensajes.length) break; IA.mensajes.splice(0, i); } }
+// Mientras Claude responde, la burbuja «Pensando…» cuenta qué hace y cuánto lleva: así se ve que sigue vivo.
+window.est?.alIaProgreso?.((x) => { const b = document.getElementById('iaPensando'); if (!b) return;
+  const que = x.fase === 'orden' ? 'Preparando: ' + (IA_NOMBRES[x.herramienta] || x.herramienta) : x.fase === 'pensando' ? 'Pensando' : 'Escribiendo';
+  b.textContent = `${que}… ${x.seg} s` + (x.fase === 'orden' && x.letras > 800 ? ` · ${Math.round(x.letras / 100) / 10} mil letras` : ''); });
 // La API exige que cada orden de herramienta («tool_use») tenga su resultado en el mensaje siguiente. Si un turno se cortó a medias, se completa aquí.
 function iaReparar() {
   for (let i = 0; i < IA.mensajes.length; i++) {
@@ -531,7 +535,7 @@ async function abrirAsistente() {
     lista.innerHTML = '';
     if (!IA.vista.length) lista.append(el('div', { class: 'iaVacio', text: 'Soy tu asistente. Veo el proyecto y puedo cambiar pistas, mezcla, efectos, EQ, notas y tempo. También grabo, importo, exporto, cargo plugins VST, lanzo el Separador, mido el espectro, comparo la mezcla con una canción de referencia y genero audio con IA local. Con la herramienta mágica (9) marcas un tramo y me dices qué quieres ahí. Cada cambio se deshace con Ctrl+Z.' }));
     IA.vista.forEach((m, i) => { lista.append(m.pasos ? iaPasos(m.pasos) : m.de === 'bot' ? iaMd(m.texto) : el('div', { class: 'iaMsg ' + m.de, text: m.texto })); if (m.opciones && i === IA.vista.length - 1 && !pensando) lista.append(el('div', { class: 'iaOpciones' }, m.opciones.map((o) => el('button', { text: o.replace(/: $/, '…'), onclick: () => { if (o.endsWith(': ')) { entrada.value = o; entrada.focus(); } else { entrada.value = o; mandar(); } } })))); });
-    if (pensando) lista.append(el('div', { class: 'iaMsg bot pensando', text: 'Pensando…' }));
+    if (pensando) lista.append(el('div', { class: 'iaMsg bot pensando', id: 'iaPensando', text: 'Pensando…' }));
     lista.scrollTop = lista.scrollHeight; enviar.disabled = !!pensando;
   };
   const mandar = () => { const t = entrada.value; if (!t.trim() || IA.ocupado) return; entrada.value = ''; iaEnviar(t, pintar); };
