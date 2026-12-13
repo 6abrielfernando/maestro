@@ -40,8 +40,10 @@ async function restaurar(json) {
   const sonaba = A.motor.sonando, pos = A.motor.posBeat(); A.motor.stop();
   A.P = JSON.parse(json); A.motor.P = A.P; A.selClips.clear(); if (!pista(A.selPista)) A.selPista = A.P.pistas[0]?.id || null;
   const idEd = A.editor?.clip.id, modoEd = A.editor?.modoActual?.();
+  // La vista del editor (zoom y posición) se conserva: al deshacer o rehacer se sigue viendo el mismo sitio
+  const vistaEd = {}; if (A.editor) for (const k of ['zoom', 'sx', 'sy', 'ny', 'alto', 'herr', 'cuant']) if (typeof A.editor[k] === 'number' || typeof A.editor[k] === 'string') vistaEd[k] = A.editor[k];
   await reprocesarTodo(); A.motor.construir(); conectarMonitores();
-  if (idEd) { const c = clip(idEd); if (c) abrirEditor(c, modoEd); else cerrarEditor(); }
+  if (idEd) { const c = clip(idEd); if (c) { abrirEditor(c, modoEd); Object.assign(A.editor, vistaEd); A.editor.dibujar?.(); } else cerrarEditor(); }
   todo(); if (sonaba) A.motor.play(pos);
 }
 function deshacer() { if (!A.deshacer.length) return; A.rehacer.push(JSON.stringify(A.P)); restaurar(A.deshacer.pop()); marcarSucio(); }
