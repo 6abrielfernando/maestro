@@ -312,6 +312,8 @@ ipcMain.handle('ventana:limites', (_e, l) => {
   }
   const n = ventana.getNormalBounds(); return { x: n.x, y: n.y, w: n.width, h: n.height, max: ventana.isMaximized() };
 });
+// Elegir una carpeta del equipo (p. ej. una carpeta más donde buscar plugins). Devuelve la ruta o null.
+ipcMain.handle('carpeta:elegir', async (_e, titulo) => { const r = await dialog.showOpenDialog(ventana, { title: String(titulo || 'Elegir carpeta').slice(0, 80), properties: ['openDirectory'] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; });
 ipcMain.handle('ajustes', (_e, cambios) => { const a = { ...leerAjustes(), ...(cambios || {}) }; if (cambios) guardarAjustes(a); return a; });
 ipcMain.handle('proy:nuevo', () => {
   // Las carpetas temporales vacías de sesiones anteriores se limpian

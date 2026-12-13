@@ -1,6 +1,6 @@
 // studio-motor — motor nativo de Studio.
 // Habla con Studio por la entrada y la salida estándar: una orden JSON por línea, un suceso JSON por línea.
-//   {"cmd":"escanear"}                    busca los plugins instalados (VST3 y, en Mac, Audio Units)
+//   {"cmd":"escanear","carpetas":["…"]}   busca los plugins instalados (VST3 y, en Mac, Audio Units), también en las carpetas dadas
 //   {"cmd":"lista"}                       devuelve los plugins ya conocidos
 //   {"cmd":"dispositivos"}                tarjetas de sonido disponibles y la que está en uso
 //   {"cmd":"audio","tipo":"ASIO","salida":"…","entrada":"…","frecuencia":48000,"bloque":256}   elige la tarjeta (campo vacío: la predeterminada)
@@ -200,12 +200,12 @@ private:
   struct Latido : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } latido;
   std::unique_ptr<AudioPluginInstance> plugin; std::unique_ptr<VentanaPlugin> ventana;
   // escaneo por pasos, para no bloquear
-  std::unique_ptr<PluginDirectoryScanner> escaner; int formatoEnCurso = -1; int encontrados = 0;
+  std::unique_ptr<PluginDirectoryScanner> escaner; int formatoEnCurso = -1; int encontrados = 0; StringArray carpetasExtra;   // carpetas que añade el usuario a la búsqueda
   int notaPendiente = -1;
 
   void orden(const String& texto) {
     auto v = JSON::parse(texto); auto cmd = v["cmd"].toString();
-    if (cmd == "escanear") { conocidos.clear(); formatoEnCurso = -1; encontrados = 0; siguienteFormato(); }
+    if (cmd == "escanear") { carpetasExtra.clear(); if (auto* cs = v["carpetas"].getArray()) for (auto& c : *cs) carpetasExtra.addIfNotAlreadyThere(c.toString()); conocidos.clear(); formatoEnCurso = -1; encontrados = 0; siguienteFormato(); }
     else if (cmd == "lista") lista();
     else if (cmd == "dispositivos") { abrirAudio(); informarAudio(); }
     else if (cmd == "audio") ponerAudio(v);
@@ -235,8 +235,9 @@ private:
     if (formatoEnCurso >= formatos.getNumFormats()) { guardarLista(); emitir(obj({ { "ev", "escaneo-fin" }, { "plugins", conocidos.getNumTypes() } })); lista(); return; }
     auto* f = formatos.getFormat(formatoEnCurso);
     auto muerto = archivoLista.getSiblingFile("escaneo-en-curso.txt");
-    escaner = std::make_unique<PluginDirectoryScanner>(conocidos, *f, f->getDefaultLocationsToSearch(), true, muerto, false);
-    emitir(obj({ { "ev", "escaneo" }, { "formato", f->getName() }, { "carpetas", f->getDefaultLocationsToSearch().toString() } }));
+    FileSearchPath rutas = f->getDefaultLocationsToSearch(); for (auto& c : carpetasExtra) { const File d(c); if (File::isAbsolutePath(c) && d.isDirectory()) rutas.addIfNotAlreadyThere(d); }
+    escaner = std::make_unique<PluginDirectoryScanner>(conocidos, *f, rutas, true, muerto, false);
+    emitir(obj({ { "ev", "escaneo" }, { "formato", f->getName() }, { "carpetas", rutas.toString() } }));
     MessageManager::callAsync([this] { pasoEscaneo(); });
   }
   void pasoEscaneo() {
