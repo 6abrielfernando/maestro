@@ -465,6 +465,7 @@ function abrirEditor(c, modo) {
   const t = pistaDeClip(c.id); if (!t) return; A.editor?.cerrar?.(); $('zEditor').innerHTML = '';
   A.editor = t.tipo === 'inst' ? crearEditorTeclas($('zEditor'), t, c) : crearEditorAudio($('zEditor'), t, c, modo);
   $('tituloEditor').textContent = `${t.tipo === 'inst' ? 'Editor de teclas' : 'Editor de muestras'} — ${c.nombre || t.nombre}`; zonaInferior('editor');
+  if (seguirOn()) A.editor.seguir?.();   // se abre donde está la línea de reproducción
 }
 function abrirEditorDeSeleccion(tipo) { const c = [...A.selClips].map(clip).find((x) => x && pistaDeClip(x.id).tipo === tipo); if (c) abrirEditor(c); else aviso(tipo === 'inst' ? 'Selecciona antes una parte MIDI.' : 'Selecciona antes un evento de audio.'); }
 function conEditorAudio(fn) {
