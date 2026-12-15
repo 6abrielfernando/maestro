@@ -343,6 +343,7 @@ ipcMain.handle('ajustes:permiso', (_e, cual) => {
 });
 ipcMain.handle('ajustes:consola', () => shell.openExternal('https://claude.ai/settings'));
 ipcMain.handle('consola:conectar', () => consola?.abrirConectar());
+ipcMain.handle('consola:estado', () => (consola ? consola.estado() : { activo: false, error: cfg.consola ? 'La Consola no pudo iniciarse.' : 'La Consola está desactivada.' }));
 ipcMain.handle('ajustes:buscarActualizacion', () => buscarActualizacion(true));
 ipcMain.handle('ajustes:instalarActualizacion', () => instalarActualizacion());
 ipcMain.on('instruccion:enviar', (_e, t) => cerrarInstruccion(String(t || '').trim() || ''));
