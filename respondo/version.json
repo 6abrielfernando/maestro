@@ -1,6 +1,6 @@
 {
- "version": "1.8.7",
- "notas": "Consola: si el puerto está ocupado al arrancar, reintenta sola. Ajustes muestra si la Consola está en marcha y tiene el botón para conectar el iPad o iPhone.",
+ "version": "1.8.8",
+ "notas": "Ajustes: el estado de la Consola sale junto al botón de conectar (se quita una sección repetida).",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -14,12 +14,12 @@
   "consola/tailscale.js": "ad96ff2bbdb35686f7ce344f8f25e59ac223ca91284a2baa6198cbe10530bf73",
   "consola/teclas.js": "f5a72eda7517052f061e35404dec48a79eb93db30c9d311c88abd0b7d2092dee",
   "main.js": "879bcebbef1f586d1e8ac0a5eb94c38ee7f6fd739d317b28ede391687dc9554f",
-  "package.json": "254f10b549b6db1c08b1f0685d1596eff9e45efc9543460dd4e934bcd550a1f7",
+  "package.json": "cb01f478e0f30b31ee6fbcbc164d0b75431e5828a19232e74d366fb8a78f28f6",
   "preload.js": "51041e69eb27d89b75e2d4b844f04b418c03b199118a37961580bd82fab985b5",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
   "recursos/bandejaTemplate@2x.png": "ba2111d5d10e183fae5ab887e886bf73787d43a9b01e284f229a542c48373de6",
-  "ui/ajustes.html": "d49b1dd39739e23c4b38ee9baa8d4c83459ec7b80306b7543ee312ce7ec8bd34",
+  "ui/ajustes.html": "95aa0233e35ed7b85ee6b5207e1f3d5e31d3ffabebfffb5e9f6cbd579c5f19ee",
   "ui/consola-conectar.html": "25aef5b1b249c189e2218053d8c24f75ca6aba8b560fad105a3ec21c5556891a",
   "ui/consola-jsqr.js": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859",
   "ui/consola.html": "de12084c4f3f24fa8f4172c5a32cabdcdd8a23d4aa9454481435986793fd6b0e",

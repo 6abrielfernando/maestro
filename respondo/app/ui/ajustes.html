@@ -63,7 +63,7 @@
       <div><label>Atajo de Handy</label><input type="text" class="atajo" id="atajoDictado" readonly><small>El que mantienes pulsado para dictar</small></div>
       <div><label>Carpeta de ideas</label><button id="carpetaIdeas" style="width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">—</button><small>Tu 2brain/RAW</small></div>
     </div>
-    <div style="margin-top:10px"><button id="conectar">Conectar iPad o iPhone…</button></div>
+    <div style="margin-top:10px;display:flex;align-items:center;gap:12px"><button id="conectar">Conectar iPad o iPhone…</button><span id="conEstado">—</span></div>
   </section>
 
   <section id="permisos">
@@ -77,11 +77,6 @@
     <h2>Base de conocimiento</h2>
     <p style="margin:0 0 8px">Un archivo de texto por perfil (Reformas Group, AVI Music, Sunset Hostel…). <b>general.md</b> se aplica siempre. Edítalos con cualquier editor; los cambios valen al momento.</p>
     <button id="carpeta">Abrir carpeta</button>
-  </section>
-
-  <section>
-    <h2>Consola (iPad y iPhone)</h2>
-    <div class="permiso"><span id="conEstado">—</span><button id="conectar">Conectar iPad o iPhone…</button></div>
   </section>
 
   <section>
@@ -118,7 +113,6 @@
   document.querySelectorAll('input[name=modo]').forEach((r) => r.addEventListener('change', refrescarModo));
   document.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => window.respondo.permiso(b.dataset.p)));
   $('carpeta').onclick = () => window.respondo.carpeta();
-  $('conectar').onclick = () => window.respondo.abrirConectar();
   const verConsola = async () => { try { const e = await window.respondo.consolaEstado(); $('conEstado').textContent = e.activo ? 'En marcha (puerto ' + e.puerto + ').' : 'Parada. ' + (e.error || 'Arrancando…'); $('conEstado').style.color = e.activo ? '#22c55e' : '#f87171'; } catch {} };
   verConsola(); setInterval(verConsola, 3000);
 
