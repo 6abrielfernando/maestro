@@ -80,6 +80,11 @@
   </section>
 
   <section>
+    <h2>Consola (iPad y iPhone)</h2>
+    <div class="permiso"><span id="conEstado">—</span><button id="conectar">Conectar iPad o iPhone…</button></div>
+  </section>
+
+  <section>
     <h2>Versión</h2>
     <div class="permiso"><span>Respondo <b id="version">—</b> <span id="actEstado" style="color:GrayText"></span></span><button id="buscarAct">Buscar actualizaciones</button></div>
   </section>
@@ -113,6 +118,9 @@
   document.querySelectorAll('input[name=modo]').forEach((r) => r.addEventListener('change', refrescarModo));
   document.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => window.respondo.permiso(b.dataset.p)));
   $('carpeta').onclick = () => window.respondo.carpeta();
+  $('conectar').onclick = () => window.respondo.abrirConectar();
+  const verConsola = async () => { try { const e = await window.respondo.consolaEstado(); $('conEstado').textContent = e.activo ? 'En marcha (puerto ' + e.puerto + ').' : 'Parada. ' + (e.error || 'Arrancando…'); $('conEstado').style.color = e.activo ? '#22c55e' : '#f87171'; } catch {} };
+  verConsola(); setInterval(verConsola, 3000);
 
   $('buscarAct').onclick = async () => {
     $('actEstado').textContent = 'Buscando…';

@@ -261,7 +261,14 @@ function iniciar(d) {
   }
 
   if (process.env.RESPONDO_PRUEBA_CONSOLA) setTimeout(() => console.log('[consola] codigo', srv.nuevoCodigo()), 500);
-  srv.arrancar().catch((e) => d.mostrarIndicador(`Consola: el puerto ${cfg.consolaPuerto} está ocupado (${e.code || e.message})`, 'error', 6000));
+  // Arranque con reintentos: tras una actualización, el Respondo anterior puede tardar unos segundos en soltar el puerto.
+  const est = { activo: false, error: '', intentos: 0 };
+  const arrancar = () => srv.arrancar().then(() => { est.activo = true; est.error = ''; }, (e) => {
+    est.activo = false; est.intentos++; est.error = e.code === 'EADDRINUSE' ? `El puerto ${cfg.consolaPuerto} está ocupado por otro programa (¿otro Respondo abierto?).` : (e.message || String(e));
+    if (est.intentos === 1) d.mostrarIndicador(`Consola: el puerto ${cfg.consolaPuerto} está ocupado. Reintentando…`, 'error', 5000);
+    if (est.intentos < 40) setTimeout(arrancar, 3000);
+  });
+  arrancar();
 
   // App al frente → la Consola cambia de botones (fase 2)
   // Nunca se lanza una consulta si la anterior no ha terminado: con el sistema ocupado (instalaciones, aviso de
@@ -314,7 +321,7 @@ function iniciar(d) {
     if (MAC) app.focus({ steal: true });
   }
 
-  return { abrirConectar, carpetaIdeas, accion };
+  return { abrirConectar, carpetaIdeas, accion, estado: () => ({ ...est, puerto: cfg.consolaPuerto }) };
 }
 
 module.exports = { iniciar };

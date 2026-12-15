@@ -200,7 +200,7 @@ function crear(o) {
   }
 
   return {
-    arrancar: () => new Promise((resolve, reject) => { servidor.once('error', reject); servidor.listen(o.puerto, '0.0.0.0', () => { anunciar(); resolve(); }); }),
+    arrancar: () => new Promise((resolve, reject) => { servidor.removeAllListeners('error'); servidor.once('error', reject); servidor.listen(o.puerto, '0.0.0.0', () => { anunciar(); resolve(); }); }),
     parar: () => servidor.close(),
     /** Código de 6 cifras para emparejar un aparato nuevo (vale 10 minutos). */
     nuevoCodigo() { codigo = String(crypto.randomInt(0, 1e6)).padStart(6, '0'); codigoHasta = Date.now() + 30 * 60000; fallos = 0; bloqueoHasta = 0; nombreLocalValido().then((n) => { nombreOk = n; }); return codigo; },

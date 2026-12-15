@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('respondo', {
   consolaDatos: () => ipcRenderer.invoke('consola:datos'),
   consolaOlvidar: (t) => ipcRenderer.invoke('consola:olvidar', t),
   elegirCarpetaIdeas: () => ipcRenderer.invoke('consola:carpeta'),
-  abrirConectar: () => ipcRenderer.invoke('consola:conectar'),
+  abrirConectar: () => ipcRenderer.invoke('consola:conectar'), consolaEstado: () => ipcRenderer.invoke('consola:estado'),
   consolaRemoto: () => ipcRenderer.invoke('consola:remoto'),
   abrirTailscale: (url) => ipcRenderer.invoke('consola:abrirTailscale', url),
   consolaRemotoActivar: () => ipcRenderer.invoke('consola:remotoActivar'),
