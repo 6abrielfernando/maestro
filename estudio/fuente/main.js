@@ -8,7 +8,8 @@ const VERSION = require('./package.json').version;
 const MAC = process.platform === 'darwin', WIN = process.platform === 'win32';
 
 let ventana = null, actualizacion = null;
-const enviar = (canal, d) => ventana?.webContents.send(canal, d);
+// Al cerrar Studio, los motores (audio, separador, generador) aún mandan avisos: si la ventana ya no existe, se descartan.
+const enviar = (canal, d) => { try { if (ventana && !ventana.isDestroyed() && !ventana.webContents.isDestroyed()) ventana.webContents.send(canal, d); } catch {} };
 const AJUSTES = () => path.join(app.getPath('userData'), 'ajustes.json');
 const leerAjustes = () => { try { return JSON.parse(fs.readFileSync(AJUSTES(), 'utf8')); } catch { return {}; } };
 const guardarAjustes = (a) => { try { fs.writeFileSync(AJUSTES(), JSON.stringify(a, null, 1)); } catch {} };

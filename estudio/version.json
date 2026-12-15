@@ -1,14 +1,14 @@
 {
- "version": "0.8.22",
- "notas": "Botón «Seguir» (tecla F): el editor y el arreglo mantienen a la vista la línea de reproducción, y el editor se abre donde está.",
+ "version": "0.8.23",
+ "notas": "Arreglado el aviso de error que salía al cerrar Studio.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "23cebf1cde6951af0e8f78baf050e883c2322fe8d14aa7f739ae4edf430dcb3a",
-  "main.js": "0b8d810f4b27329edc98f2bab3cdbcbe63f83f0a54e1e0d01b51a842edd47414",
+  "main.js": "92fb16166f55b66a0b08753d3d1d5a6b99d1e676ceb309989ebd43a9b001e2aa",
   "preload.js": "975d42a0a02adf1218f125dcdc5d258ae44add38c0818af8bd95c9075ab2ff26",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "aa9680bf9981fd42b589d5c1dd768fcaaabbf056be3034417e8b6696da5ee778",
+  "package.json": "5dc00ecbe2650851e86177b930ee0df9e9686e82f4bf304d113ad6feefddc0ae",
   "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
