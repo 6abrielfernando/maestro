@@ -270,6 +270,88 @@ ipcMain.handle('gen:orden', async (_e, o) => {
   finally { enviar('gen', { texto: '' }); }
 });
 
+// ---------- Lyria 4 (Google): generador en la nube, por la API de Gemini. Es el generador por defecto; ACE-Step y YuE2 siguen disponibles. ----------
+// Cada petición cuesta 0,10 $ en la cuenta de Google del usuario. La clave se guarda cifrada en este equipo, como la de Claude.
+// El formato de la petición sigue el de «generateContent» de la API de Gemini (v1beta). Si Google rechaza un campo, el mensaje de error llega tal cual al usuario.
+const RUTA_LYRIA = () => path.join(app.getPath('userData'), 'lyria.bin');
+const LYRIA_URL = () => process.env.ESTUDIO_LYRIA_URL || 'https://generativelanguage.googleapis.com/v1beta/models/lyria-4:generateContent';
+const LYRIA_MAX_SUBIDA = 13 * 1024 * 1024;   // audio de referencia en línea: margen bajo el tope de 20 MB de la petición
+async function lyriaClave() { const { safeStorage } = require('electron'); try { const r = await safeStorage.decryptStringAsync(fs.readFileSync(RUTA_LYRIA())); return typeof r === 'string' ? r : r?.result || ''; } catch { return ''; } }
+ipcMain.handle('lyria:clave', async (_e, d) => {
+  const { safeStorage } = require('electron');
+  try {
+    if (d && d.borrar) fs.rmSync(RUTA_LYRIA(), { force: true });
+    if (d && typeof d.clave === 'string' && d.clave.trim()) {
+      if (!(await safeStorage.isAsyncEncryptionAvailable().catch(() => false))) return { ok: false, hay: fs.existsSync(RUTA_LYRIA()), error: 'Este equipo no ofrece almacén cifrado: la clave no se guarda.' };
+      fs.writeFileSync(RUTA_LYRIA(), await safeStorage.encryptStringAsync(d.clave.trim()), { mode: 0o600 });
+    }
+    return { ok: true, hay: fs.existsSync(RUTA_LYRIA()) };
+  } catch (e) { return { ok: false, hay: fs.existsSync(RUTA_LYRIA()), error: e.message }; }
+});
+// WAV PCM de 16 bits a mono (para que una referencia larga quepa en la petición)
+function wavAMono(b) {
+  try { if (b.toString('ascii', 0, 4) !== 'RIFF') return b; let p = 12, fmt = null, datos = null;
+    while (p + 8 <= b.length) { const id = b.toString('ascii', p, p + 4), n = b.readUInt32LE(p + 4); if (id === 'fmt ') fmt = p + 8; if (id === 'data') { datos = [p + 8, Math.min(n, b.length - p - 8)]; break; } p += 8 + n + (n & 1); }
+    if (fmt == null || !datos || b.readUInt16LE(fmt) !== 1 || b.readUInt16LE(fmt + 14) !== 16 || b.readUInt16LE(fmt + 2) !== 2) return b;
+    const sr = b.readUInt32LE(fmt + 4), n = datos[1] >> 2, out = Buffer.alloc(44 + n * 2);
+    out.write('RIFF', 0); out.writeUInt32LE(36 + n * 2, 4); out.write('WAVEfmt ', 8); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22); out.writeUInt32LE(sr, 24); out.writeUInt32LE(sr * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34); out.write('data', 36); out.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) out.writeInt16LE((b.readInt16LE(datos[0] + i * 4) + b.readInt16LE(datos[0] + i * 4 + 2)) >> 1, 44 + i * 2);
+    return out;
+  } catch { return b; }
+}
+let lyriaOcupado = false;
+async function lyriaLlamar(clave, contents, wav, rotulo) {
+  const t0 = Date.now(), reloj = setInterval(() => enviar('gen', { texto: `${rotulo}… ${Math.round((Date.now() - t0) / 1000)} s` }), 1000);
+  try {
+    for (const conFormato of wav ? [true, false] : [false]) {
+      const cuerpo = { contents, generationConfig: { responseModalities: ['AUDIO', 'TEXT'], ...(conFormato ? { responseFormat: { audio: { mimeType: 'AUDIO_WAV' } } } : {}) } };
+      const r = await fetch(LYRIA_URL(), { method: 'POST', headers: { 'x-goog-api-key': clave, 'content-type': 'application/json' }, body: JSON.stringify(cuerpo), signal: AbortSignal.timeout(12 * 60000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { const m = String(j?.error?.message || ''), est = j?.error?.status || '';
+        if (conFormato && r.status === 400 && /responseFormat|response_format|AUDIO_WAV|Unknown name/i.test(m)) continue;   // sin WAV: se pide de nuevo en el formato por defecto
+        const pista = r.status === 401 || r.status === 403 || /API key/i.test(m) ? 'La clave de Gemini no es válida o no tiene permiso. Revísala en ⚙.' : r.status === 429 ? 'Google ha alcanzado el límite de uso de tu cuenta. Espera un momento.' : /billing|paid tier|free tier|FAILED_PRECONDITION/i.test(m + est) ? 'Lyria 4 necesita una cuenta de Gemini con facturación activa (nivel de pago).' : /vocal|voice|sing/i.test(m) ? 'Google no admite voces en el audio de referencia. Silencia las pistas de voz y repite.' : '';
+        return { ok: false, error: `${pista ? pista + ' ' : ''}Respuesta de Google (${r.status}${est ? ' ' + est : ''}): ${m.slice(0, 400) || 'sin detalle'}` }; }
+      const cand = j?.candidates?.[0], partes = cand?.content?.parts || [];
+      const audio = partes.find((p) => (p.inlineData || p.inline_data)?.data && /^audio\//i.test((p.inlineData || p.inline_data).mimeType || (p.inlineData || p.inline_data).mime_type || 'audio/'));
+      const texto = partes.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('\n').slice(0, 4000);
+      if (!audio) { const mot = cand?.finishReason || j?.promptFeedback?.blockReason || '';
+        return { ok: false, error: `Google no devolvió audio${mot ? ' (' + mot + ')' : ''}. ${/SAFETY|PROHIBITED|BLOCK|RECITATION/i.test(mot) ? 'El filtro de Google bloqueó la petición: quita nombres de artistas o canciones.' : ''} ${texto.slice(0, 300)}`.trim() }; }
+      const d = audio.inlineData || audio.inline_data;
+      return { ok: true, datos: Buffer.from(d.data, 'base64'), mime: String(d.mimeType || d.mime_type || 'audio/mpeg'), texto, turno: cand.content };
+    }
+    return { ok: false, error: 'Google rechazó el formato de salida.' };
+  } catch (e) { return { ok: false, error: e.name === 'TimeoutError' ? 'Google tardó más de 12 minutos y corté la espera.' : 'Sin conexión con Google: ' + e.message }; }
+  finally { clearInterval(reloj); }
+}
+ipcMain.handle('lyria:orden', async (_e, o) => {
+  const clave = await lyriaClave(); if (!clave) return { ok: false, error: 'Falta la clave de la API de Gemini.', sinClave: true };
+  if (lyriaOcupado) return { ok: false, error: 'Lyria ya está generando otra cosa.' };
+  lyriaOcupado = true; const t0 = Date.now(); let llamadas = 0;
+  try {
+    const txt = (v, n) => String(v ?? '').slice(0, n), seg = Math.max(10, Math.min(300, Math.round(+o.segundos || 30)));
+    let ref = o.fuente ? Buffer.from(o.fuente) : null;
+    if (ref && ref.length > LYRIA_MAX_SUBIDA) ref = wavAMono(ref);
+    if (ref && ref.length > LYRIA_MAX_SUBIDA) return { ok: false, error: 'El tramo es demasiado largo para enviarlo como referencia. Elige menos de unos dos minutos.' };
+    const audio = ref ? [{ inlineData: { mimeType: 'audio/wav', data: ref.toString('base64') } }] : [];
+    const base = `${txt(o.descripcion, 2000)}. Instrumental only, no vocals. Duration: about ${seg} seconds.`;
+    let r;
+    if (ref && o.tarea === 'lego') {
+      // Dos pasos, como documenta Google: añadir el instrumento sobre el audio subido y, después, aislar esa pista.
+      const pide = `Add one new stem to this uploaded instrumental track: ${txt(o.instrumento, 30)}. Keep every existing instrument, the tempo, the key and the structure exactly as they are. The new part: ${base}`;
+      const turno1 = { role: 'user', parts: [...audio, { text: pide }] };
+      const a = await lyriaLlamar(clave, [turno1], false, 'Lyria 4: añadiendo el instrumento (1 de 2)'); llamadas++; if (!a.ok) return { ...a, llamadas };
+      r = await lyriaLlamar(clave, [turno1, { ...a.turno, role: a.turno.role || 'model' }, { role: 'user', parts: [{ text: `Isolate the ${txt(o.instrumento, 30)} stem you just added. Output only that stem, with every other instrument removed.` }] }], true, 'Lyria 4: aislando la pista (2 de 2)'); llamadas++;
+      if (!r.ok) return { ...r, error: 'El instrumento se generó, pero no se pudo aislar. ' + r.error, llamadas };
+    } else if (ref) {
+      const fid = Math.max(0.2, Math.min(1, +o.fidelidad || 0.7));
+      const pide = `Make a new version of this uploaded instrumental track. ${fid >= 0.8 ? 'Stay very close to the original: same melody, harmony, structure, tempo and key.' : fid >= 0.5 ? 'Keep the original melody, harmony, structure, tempo and key; the arrangement and sound may change.' : 'Keep the melody and chord progression recognisable; be free with arrangement and sound.'} ${base}`;
+      r = await lyriaLlamar(clave, [{ role: 'user', parts: [...audio, { text: pide }] }], true, 'Lyria 4: generando la versión'); llamadas++;
+    } else { r = await lyriaLlamar(clave, [{ role: 'user', parts: [{ text: base }] }], true, 'Lyria 4: generando'); llamadas++; }
+    if (!r.ok) return { ...r, llamadas };
+    return { ok: true, datos: r.datos, mime: r.mime, notas: r.texto, segundos: Math.round((Date.now() - t0) / 1000), llamadas };
+  } finally { lyriaOcupado = false; enviar('gen', { texto: '' }); }
+});
+
 // ---------- YuE2: segundo generador local (canción completa, o pieza instrumental a partir de una partitura). Solo PC con NVIDIA. ----------
 // Cada petición arranca Python, carga el modelo, genera y termina: así no ocupa la gráfica entre usos.
 const dirYue = () => path.join(process.env.LOCALAPPDATA || app.getPath('home'), 'StudioYuE2');
