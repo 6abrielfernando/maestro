@@ -20,7 +20,7 @@ for (const id of ['cabeceras', 'cabArriba']) $(id).addEventListener('contextmenu
 // Menú de una cabecera cuando hay varias pistas seleccionadas
 function menuVarias(e) {
   const ts = pistasSel(), n = ts.length, cs = A.P.pistas.filter((x) => x.tipo === 'carpeta' && !ts.includes(x) && !ts.some((t) => t.tipo === 'carpeta' && dentroDe(x, t)));
-  menuFlotante(e, [['Enmudecer o activar las ' + n + ' pistas (M)', () => conmutarSel('mute')], ['Solo de las ' + n + ' pistas (S)', () => conmutarSel('solo')], ['Bounce de la selección…', () => bouncePista()], ['-'],
+  menuFlotante(e, [['Enmudecer o activar las ' + n + ' pistas (M)', () => conmutarSel('mute')], ['Solo de las ' + n + ' pistas (S)', () => conmutarSel('solo')], ['Bounce de la selección…', () => bouncePista()], ['❄ Congelar las seleccionadas', () => congelarPistas(ts.flatMap((t) => (t.tipo === 'carpeta' ? descendientes(t) : [t])))], ...(ts.some((t) => t.congelado) ? [['❄ Descongelar las seleccionadas', () => descongelarPistas(ts.flatMap((t) => (t.tipo === 'carpeta' ? descendientes(t) : [t])))]] : []), ['-'],
     ...cs.map((c) => [[icono('carpeta'), 'Mover a «' + c.nombre + '»'], () => soltarPistas(ts, c, 'dentro')]), [[icono('carpeta'), 'Nueva carpeta con estas pistas'], carpetaConSel],
     ...(ts.some((t) => padreDe(t)) ? [['Sacar de la carpeta', () => { antes(); for (const t of ts) { const p = padreDe(t), ab = p && padreDe(p); if (!p || ts.includes(p)) continue; if (ab) t.carpeta = ab.id; else delete t.carpeta; } estructura(); }]] : []),
     ['-'], ['Suprimir ' + n + ' pistas', borrarPistas], ['-'], ...menuAnadir('Añadir: ')]);
@@ -30,6 +30,7 @@ $('bAsis').onclick = () => abrirAsistente();
 function quitarTodos(k) { const todas = [...A.P.pistas, ...(A.P.rack || [])]; if (!todas.some((t) => t[k])) return; antes(); for (const t of todas) t[k] = false; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }
 $('bQuitaMute').onclick = (e) => { e.currentTarget.blur(); quitarTodos('mute'); };
 $('bQuitaSolo').onclick = (e) => { e.currentTarget.blur(); quitarTodos('solo'); };
+$('bCongelaTodo').onclick = (e) => { e.currentTarget.blur(); congelarTodo(); };
 $('bIA').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('grupo'), 'Separar en pistas (voz, batería, bajo…)'], () => ordenIA('separar')], [[icono('inst'), 'Convertir audio a MIDI'], () => ordenIA('midi')], ['-'], [[icono('audio'), 'Detectar tempo del evento'], detectarTempoSel]]);
 
 /** Filas del visor: una por pista y, debajo, sus carriles de automatización visibles. */
@@ -79,7 +80,7 @@ const menuCarpetas = (t) => [...A.P.pistas.filter((x) => x.tipo === 'carpeta' &&
 function sincZoom() { const zh = $('zoomH').querySelector('input'), zv = $('zoomV').querySelector('input'); if (document.activeElement !== zh) zh.value = Math.log(A.zoom / 2) / Math.log(300); if (document.activeElement !== zv) zv.value = Math.log((A.zoomV || 1) / 0.4) / Math.log(7.5); }
 function pintarCabeceras() {
   if (typeof MED !== 'undefined') MED.cab = [];
-  { const todas = [...A.P.pistas, ...(A.P.rack || [])]; $('bQuitaMute').classList.toggle('on', todas.some((t) => t.mute)); $('bQuitaSolo').classList.toggle('on', todas.some((t) => t.solo)); }
+  { const todas = [...A.P.pistas, ...(A.P.rack || [])]; $('bQuitaMute').classList.toggle('on', todas.some((t) => t.mute)); $('bQuitaSolo').classList.toggle('on', todas.some((t) => t.solo)); $('bCongelaTodo').classList.toggle('on', A.P.pistas.some((t) => t.congelado)); }
   const c = $('cabInt'); c.innerHTML = ''; $('numPistas').textContent = `${A.P.pistas.length} pista${A.P.pistas.length === 1 ? '' : 's'}`;
   for (const f of filas()) {
     const t = f.t;
@@ -98,25 +99,26 @@ function pintarCabeceras() {
     } else if (f.tipo === 'pista') {
       const bot = (cls, txt, tit, on, fn) => el('button', { class: cls + (on ? ' on' : ''), title: tit, text: txt, onclick: (e) => { e.stopPropagation(); fn(); } });
       const a = t.auto, leer = Object.values(a).some((x) => x.leer), escr = Object.values(a).some((x) => x.escribir);
-      const cab = el('div', { class: 'cab' + (t.id === A.selPista ? ' sel' : '') + (hayVarias() && A.selPistas.has(t.id) ? ' selm' : '') + (t.carpeta && pista(t.carpeta) ? ' hija' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id },
+      const cab = el('div', { class: 'cab' + (t.id === A.selPista ? ' sel' : '') + (hayVarias() && A.selPistas.has(t.id) ? ' selm' : '') + (t.carpeta && pista(t.carpeta) ? ' hija' : '') + (t.congelado ? ' congelada' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id },
         el('span', { class: 'col', style: `background:${t.color}` }),
         el('div', { class: 'cuerpo' },
-          el('div', { class: 'f1' }, icono(t.tipo), el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }),
+          el('div', { class: 'f1' }, icono(t.congelado ? 'inst' : t.tipo), el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }),
             el('span', { class: 'ruta', text: t.out !== 'master' ? '→ ' + (pista(t.out)?.nombre || '') : '' })),
           el('div', { class: 'f2' },
             bot('m', 'M', 'Enmudecer (M)', t.mute, () => { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }),
             bot('s', 'S', 'Solo (S)', t.solo, () => { antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }),
-            t.tipo === 'audio' || t.tipo === 'inst' ? bot('rec', '●', 'Activar grabación', t.arm, () => { t.arm = !t.arm; pintarCabeceras(); }) : null,
-            t.tipo === 'audio' || t.tipo === 'inst' ? bot('mon', '🔈', 'Monitor', t.monitor, () => { t.monitor = !t.monitor; A.ctx.resume(); conectarMonitores(); pintarCabeceras(); }) : null,
+            (t.tipo === 'audio' || t.tipo === 'inst') && !t.congelado ? bot('rec', '●', 'Activar grabación', t.arm, () => { t.arm = !t.arm; pintarCabeceras(); }) : null,
+            (t.tipo === 'audio' || t.tipo === 'inst') && !t.congelado ? bot('mon', '🔈', 'Monitor', t.monitor, () => { t.monitor = !t.monitor; A.ctx.resume(); conectarMonitores(); pintarCabeceras(); }) : null,
             bot('r', 'R', 'Leer automatización', leer, () => { antes(); const v = !leer; t.autoCarriles.forEach((p) => { (a[p] ||= { leer: false, escribir: false, puntos: [] }).leer = v; }); reiniciarSiSuena(); todo(); }),
             bot('w', 'W', 'Escribir automatización', escr, () => { const v = !escr; for (const p of ['vol', 'pan', ...t.envios.map((e, i) => (e ? 'env' + i : null)).filter(Boolean)]) (a[p] ||= { leer: false, escribir: false, puntos: [] }).escribir = v; todo(); }),
             bot('e', 'e', 'Editar configuraciones de canal', false, () => abrirCanal(t)),
+            t.congelado || congelable(t) ? bot('cg', '❄', t.congelado ? 'Descongelar: vuelven las notas, el instrumento y sus plugins' : 'Congelar: graba el instrumento en audio y descarga el plugin', !!t.congelado, () => (t.congelado ? descongelarPistas([t]) : congelarPistas([t]))) : null,
             t.tipo === 'grupo' ? bot('g', '=', 'Edición en grupo: editar a la vez los eventos de sus pistas (K)', t.edGrupo, () => { t.edGrupo = !t.edGrupo; marcarSucio(); pintarCabeceras(); }) : null,
             t.capas?.length ? bot('capas', '⧉' + t.capas.length, 'Capas: versiones anteriores de esta pista. Solo suena la de arriba.', t.capasVis, () => { t.capasVis = !t.capasVis; todo(); }) : null,
             bot('av', t.autoVis ? '▴' : '▾', 'Mostrar / ocultar automatización', false, () => { t.autoVis = !t.autoVis; todo(); }))));
       cab.onclick = (e) => { elegirPista(t, e); pintarCabeceras(); pintarInspector(); pintarMezclador(); };
       cab.ondblclick = (e) => { if (e.target.closest('button') || e.target.classList.contains('nombre')) return; renombrar(cab.querySelector('.nombre'), t); };
-      cab.oncontextmenu = (e) => { e.preventDefault(); if (hayVarias() && A.selPistas.has(t.id)) return menuVarias(e); elegirPista(t); pintarCabeceras(); menuFlotante(e, [['Duplicar pista', duplicarPista], ['Bounce de esta pista…', () => bouncePista()], ['Suprimir pista', borrarPistas], ['Color…', () => elegirColor(t)], ['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['-'], ...menuCarpetas(t), ['-'], ['Más alta', () => { t.alto = Math.min(200, (t.alto || 64) + 24); todo(); }], ['Más baja', () => { t.alto = Math.max(40, (t.alto || 64) - 24); todo(); }], ['-'], ...menuAnadir('Añadir: ')]); };
+      cab.oncontextmenu = (e) => { e.preventDefault(); if (hayVarias() && A.selPistas.has(t.id)) return menuVarias(e); elegirPista(t); pintarCabeceras(); menuFlotante(e, [['Duplicar pista', duplicarPista], ['Bounce de esta pista…', () => bouncePista()], ...(t.congelado ? [['❄ Descongelar pista', () => descongelarPistas([t])]] : congelable(t) ? [['❄ Congelar pista', () => congelarPistas([t])]] : []), ['Suprimir pista', borrarPistas], ['Color…', () => elegirColor(t)], ['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['-'], ...menuCarpetas(t), ['-'], ['Más alta', () => { t.alto = Math.min(200, (t.alto || 64) + 24); todo(); }], ['Más baja', () => { t.alto = Math.max(40, (t.alto || 64) - 24); todo(); }], ['-'], ...menuAnadir('Añadir: ')]); };
       if (typeof MED !== 'undefined') { const mc = el('canvas', { class: 'medCab', width: 9, height: Math.max(12, f.h - 8) }); cab.append(mc); MED.cab.push({ id: t.id, cv: mc }); }
       c.append(cab);
     } else if (f.tipo === 'capa') {
@@ -319,6 +321,7 @@ lienzo.addEventListener('pointerdown', (e) => {
     arr.punto = p; arr.arrastre = { tipo: 'punto', f, a, p }; pintar(); return;
   }
   const t = f.t; if (A.selPista !== t.id) { A.selPista = t.id; pintarCabeceras(); pintarInspector(); pintarMezclador(); }
+  if (t.congelado) { A.selClips.clear(); irA(ajustar(b)); aviso('Pista congelada: descongélala (❄) para editarla.', 2500); return; }
   const c = h.c;
   if (c) {
     // Cortar: si el evento pulsado está entre varios seleccionados, se cortan todos en ese punto; si no, solo él
@@ -363,7 +366,7 @@ lienzo.addEventListener('pointermove', (e) => {
     estado(`${d.lado === 'in' ? 'Fundido de entrada' : 'Fundido de salida'}: ${fmtFundido(d.c[d.lado === 'in' ? 'fin' : 'fout'])}`); pintar(); return;
   }
   if (d.tipo === 'crear') { d.c.len = Math.max(A.rejilla.div, ajustar(b, true) - d.c.ini); pintar(); return; }
-  if (d.tipo === 'caja') { arr.caja = { x0: Math.min(d.x0, x), y0: Math.min(d.y0, y), x1: Math.max(d.x0, x), y1: Math.max(d.y0, y) }; A.selClips.clear(); for (const f of filas()) if (f.tipo === 'pista') for (const c of f.t.clips) { const r = rectClip(f.t, c, f); if (r.x < arr.caja.x1 && r.x + r.w > arr.caja.x0 && r.y < arr.caja.y1 && r.y + r.h > arr.caja.y0) A.selClips.add(c.id); } pintar(); return; }
+  if (d.tipo === 'caja') { arr.caja = { x0: Math.min(d.x0, x), y0: Math.min(d.y0, y), x1: Math.max(d.x0, x), y1: Math.max(d.y0, y) }; A.selClips.clear(); for (const f of filas()) if (f.tipo === 'pista' && !f.t.congelado) for (const c of f.t.clips) { const r = rectClip(f.t, c, f); if (r.x < arr.caja.x1 && r.x + r.w > arr.caja.x0 && r.y < arr.caja.y1 && r.y + r.h > arr.caja.y0) A.selClips.add(c.id); } pintar(); return; }
   // Alt + arrastrar hacia los lados sobre audio: desliza el sonido por dentro del evento. Los cortes (inicio y final) no se mueven.
   // Alt + arrastrar hacia arriba o abajo sigue copiando el evento a otra pista.
   if (d.tipo === 'deslizar') { const au = d.orig.filter((o) => o.t.tipo === 'audio'); let dt = -(x - d.x0) / A.zoom * (60 / A.P.bpm), lo = -Infinity, hi = Infinity;
@@ -406,7 +409,7 @@ lienzo.addEventListener('pointerup', (e) => {
 });
 lienzo.addEventListener('dblclick', (e) => {
   const { x, y } = pos(e), h = clipEn(x, y); if (y < REGLA || !h.f) return;
-  if (h.f.tipo === 'capa') return;
+  if (h.f.tipo === 'capa' || h.f.t?.congelado) return;
   if (h.f.tipo === 'auto') { const p = puntoEn(h.f, x, y); if (p) { antes(); const a = h.f.t.auto[h.f.param]; a.puntos = a.puntos.filter((q) => q !== p); reiniciarSiSuena(); pintar(); } return; }
   if (h.gan) { antes(); for (const q of clipsFundido(h.c)) q.gan = 0; reiniciarSiSuena(); pintar(); return; }
   if (h.fund) return;
