@@ -303,6 +303,7 @@ lienzo.addEventListener('pointerdown', (e) => {
   if (e.button === 1) { e.preventDefault(); cerrarFlotantes(); lienzo.setPointerCapture(e.pointerId); const p = pos(e); arr.arrastre = { tipo: 'mano', x0: p.x, y0: p.y, sx: A.scrollX, sy: A.scrollY }; lienzo.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return; cerrarFlotantes(); document.activeElement?.blur?.(); A.ctx?.resume(); A.focoEditor = false;
   const { x, y } = pos(e), b = bDe(x); lienzo.setPointerCapture(e.pointerId);
+  A.rejilla.inv = y > REGLA && (e.ctrlKey || (MAC && e.metaKey)) && A.rejilla.on;   // Ctrl mantenida: sin imán mientras dure
   if (y < REGLA) {
     if (MAC ? e.metaKey : e.ctrlKey) { A.loc.l = ajustar(b); if (A.loc.r < A.loc.l) A.loc.r = A.loc.l; pintarTransporte(); pintar(); return; }
     if (e.altKey) { A.loc.r = ajustar(b); if (A.loc.l > A.loc.r) A.loc.l = A.loc.r; pintarTransporte(); pintar(); return; }
@@ -320,7 +321,8 @@ lienzo.addEventListener('pointerdown', (e) => {
   const t = f.t; if (A.selPista !== t.id) { A.selPista = t.id; pintarCabeceras(); pintarInspector(); pintarMezclador(); }
   const c = h.c;
   if (c) {
-    if (A.herramienta === 'div' || (A.herramienta === 'sel' && e.altKey && !h.borde && false)) { dividirEn(ajustar(b), conGrupo([c.id])); return; }
+    // Cortar: si el evento pulsado está entre varios seleccionados, se cortan todos en ese punto; si no, solo él
+    if (A.herramienta === 'div') { dividirEn(ajustar(b), conGrupo(A.selClips.has(c.id) && A.selClips.size > 1 ? A.selClips : [c.id])); return; }
     if (A.herramienta === 'bor') { A.selClips = new Set([c.id]); suprimir(); return; }
     if (A.herramienta === 'mut') { A.selClips = new Set([c.id]); enmudecerEventos(); return; }
     if (e.shiftKey) { if (A.selClips.has(c.id)) A.selClips.delete(c.id); else A.selClips.add(c.id); pintar(); return; }
@@ -328,7 +330,7 @@ lienzo.addEventListener('pointerdown', (e) => {
     if (h.gan) { arr.arrastre = { tipo: 'ganancia', c, y0: y, movido: false, orig: clipsFundido(c).map((q) => ({ q, g: q.gan || 0 })) }; pintar(); return; }
     if (h.fund) { arr.arrastre = { tipo: 'fundido', lado: h.fund, c, movido: false, x0: x }; pintar(); return; }
     const ids = [...conGrupo(A.selClips)];
-    arr.arrastre = { tipo: h.borde ? 'borde' : 'mover', borde: h.borde, c, t, b0: b, x0: x, y0: y, movido: false, copia: e.altKey && !h.borde, orig: ids.map((id) => { const cc = clip(id), tt = pistaDeClip(id); return { c: cc, t: tt, ini: cc.ini, off: cc.off, dur: cc.dur, len: cc.len, fila: A.P.pistas.indexOf(tt) }; }) };
+    arr.arrastre = { tipo: h.borde ? 'borde' : 'mover', borde: h.borde, c, t, b0: b, x0: x, y0: y, movido: false, copia: e.altKey && !h.borde, corteAlt: e.altKey && !h.borde ? ajustar(b) : null, orig: ids.map((id) => { const cc = clip(id), tt = pistaDeClip(id); return { c: cc, t: tt, ini: cc.ini, off: cc.off, dur: cc.dur, len: cc.len, fila: A.P.pistas.indexOf(tt) }; }) };
     pintar(); return;
   }
   if (A.herramienta === 'dib' && t.tipo === 'inst') { antes(); const ini = ajustar(b, true) > b ? ajustar(b, true) - A.rejilla.div : ajustar(b, true), n = { id: uid(), nombre: t.nombre, ini: Math.max(0, ini), len: Math.max(A.rejilla.div, 1), notas: [] }; t.clips.push(n); A.selClips = new Set([n.id]); arr.arrastre = { tipo: 'crear', c: n }; pintar(); return; }
@@ -337,13 +339,14 @@ lienzo.addEventListener('pointerdown', (e) => {
 lienzo.addEventListener('pointermove', (e) => {
   const { x, y } = pos(e), b = bDe(x), d = arr.arrastre;
   if (!d) { // cursor según lo que hay debajo
-    if (A.herramienta !== 'sel') return; const h = y > REGLA ? clipEn(x, y) : {}; lienzo.style.cursor = h.gan ? 'ns-resize' : h.fund ? 'col-resize' : h.borde ? 'ew-resize' : h.f?.tipo === 'auto' ? 'crosshair' : 'default';
+    if (A.herramienta !== 'sel') return; const h = y > REGLA ? clipEn(x, y) : {}; lienzo.style.cursor = h.gan ? 'ns-resize' : h.fund ? 'col-resize' : h.borde ? 'ew-resize' : h.f?.tipo === 'auto' ? 'crosshair' : e.altKey && h.c ? 'col-resize' : 'default'; arr.sobreEv = !!(h.c && !h.borde && !h.gan && !h.fund);
     const sobre = h.c && h.f.t.tipo === 'audio' ? h.c.id : null; if (sobre !== arr.sobre) { arr.sobre = sobre; pintar(); }
     if (h.gan) { estado(`Volumen del evento: ${fmtGan(h.c.gan || 0)} · arrastra arriba o abajo · doble clic: 0 dB`); return; }
     estado(h.fund ? `${h.fund === 'in' ? 'Fundido de entrada' : 'Fundido de salida'}: ${fmtFundido(h.c[h.fund === 'in' ? 'fin' : 'fout'] || 0)} · ${CURVAS_FUNDIDO[h.c[h.fund === 'in' ? 'cin' : 'cout'] | 0]} · arrastra para cambiarlo, botón derecho para la curva` : ''); return;
   }
   if (d.tipo === 'mano') { A.scrollX = Math.max(0, d.sx - (x - d.x0) / A.zoom); A.scrollY = Math.max(0, d.sy - (y - d.y0)); pintar(); return; }
-  A.rejilla.inv = e.shiftKey && (d.tipo === 'mover' || d.tipo === 'borde');
+  // Mayús invierte el imán al mover o recortar. Ctrl mantenida lo apaga mientras dure (si estaba encendido).
+  A.rejilla.inv = ((e.ctrlKey || (MAC && e.metaKey)) && A.rejilla.on) || (e.shiftKey && (d.tipo === 'mover' || d.tipo === 'borde'));
   if (d.tipo === 'cursor') { irA(ajustar(Math.max(0, b))); return; }
   if (d.tipo === 'magia') { const b1 = Math.max(0, ajustar(b)); A.magia.ini = Math.min(d.b0, b1); A.magia.fin = Math.max(d.b0, b1); pintar(); return; }
   if (d.tipo === 'punto') { const y0 = REGLA + d.f.y - A.scrollY, i = d.a.puntos.indexOf(d.p), min = i > 0 ? d.a.puntos[i - 1].t : 0, max = i < d.a.puntos.length - 1 ? d.a.puntos[i + 1].t : Infinity; d.p.t = clamp(ajustar(b), min, max); d.p.v = valAuto(d.f.param, (y0 + d.f.h - 5 - y) / (d.f.h - 10)); estado(`${autoInfo(d.f.param).nombre}: ${d.f.param === 'pan' ? (d.p.v * 100).toFixed(0) : fmtDb(d.p.v) + ' dB'}`); pintar(); return; }
@@ -361,7 +364,11 @@ lienzo.addEventListener('pointermove', (e) => {
   }
   if (d.tipo === 'crear') { d.c.len = Math.max(A.rejilla.div, ajustar(b, true) - d.c.ini); pintar(); return; }
   if (d.tipo === 'caja') { arr.caja = { x0: Math.min(d.x0, x), y0: Math.min(d.y0, y), x1: Math.max(d.x0, x), y1: Math.max(d.y0, y) }; A.selClips.clear(); for (const f of filas()) if (f.tipo === 'pista') for (const c of f.t.clips) { const r = rectClip(f.t, c, f); if (r.x < arr.caja.x1 && r.x + r.w > arr.caja.x0 && r.y < arr.caja.y1 && r.y + r.h > arr.caja.y0) A.selClips.add(c.id); } pintar(); return; }
+  // Alt + arrastrar hacia los lados sobre audio: desliza el sonido por dentro del evento. Los cortes (inicio y final) no se mueven.
+  // Alt + arrastrar hacia arriba o abajo sigue copiando el evento a otra pista.
+  if (d.tipo === 'deslizar') { const dt = -(x - d.x0) / A.zoom * (60 / A.P.bpm); for (const o of d.orig) { if (o.t.tipo !== 'audio') continue; const tope = Math.max(0, (bufDe(o.c)?.duration ?? o.off + o.dur) - o.c.dur); o.c.off = clamp(o.off + dt, 0, tope); } estado('Deslizar el audio: ' + (d.c.off - (d.orig.find((o) => o.c === d.c)?.off || 0) >= 0 ? '+' : '') + (d.c.off - (d.orig.find((o) => o.c === d.c)?.off || 0)).toFixed(3) + ' s'); pintar(); return; }
   if (!d.movido) { if (Math.abs(x - d.x0) < 3 && Math.abs(y - d.y0) < 3) return; d.movido = true; antes();
+    if (d.tipo === 'mover' && d.corteAlt != null && d.t.tipo === 'audio' && Math.abs(x - d.x0) >= Math.abs(y - d.y0)) { d.tipo = 'deslizar'; lienzo.style.cursor = 'ew-resize'; return; }
     if (d.copia) { const nuevos = new Set(); for (const o of d.orig) { const n = JSON.parse(JSON.stringify(o.c)); n.id = uid(); o.t.clips.push(n); if (A.proc.has(o.c.id)) A.proc.set(n.id, A.proc.get(o.c.id)); o.c = n; nuevos.add(n.id); } A.selClips = nuevos; d.c = d.orig.find((o) => o.ini === d.c.ini && o.t === d.t)?.c || d.orig[0].c; } }
   const ref = d.orig.find((o) => o.c === d.c) || d.orig[0];
   if (d.tipo === 'mover') {
@@ -376,12 +383,17 @@ lienzo.addEventListener('pointermove', (e) => {
   }
   pintar();
 });
+// Alt mantenida con la herramienta de selección: hace de tijera mientras dure
+for (const ev of ['keydown', 'keyup']) window.addEventListener(ev, (e) => { if (e.key !== 'Alt' || A.herramienta !== 'sel' || arr.arrastre) return; if (ev === 'keyup') e.preventDefault(); lienzo.style.cursor = ev === 'keydown' && arr.sobreEv ? 'col-resize' : 'default'; });
 lienzo.addEventListener('pointerup', (e) => {
   const d = arr.arrastre; arr.arrastre = null; arr.caja = null; arr.punto = null; A.rejilla.inv = false; if (!d) return;
   if (d.tipo === 'mano') { pintarHerramientas(); return; }
   if (d.tipo === 'magia') { if (!A.magia || A.magia.fin - A.magia.ini < 0.24) { A.magia = null; pintar(); return; } pintar(); iaSeleccion(A.magia); return; }
   if (d.tipo === 'punto') { estado(''); reiniciarSiSuena(); }
   if (d.tipo === 'fundido' || d.tipo === 'ganancia') { estado(''); if (d.movido) reiniciarSiSuena(); pintar(); return; }
+  if (d.tipo === 'deslizar') { estado(''); lienzo.style.cursor = 'default'; reiniciarSiSuena(); pintar(); return; }
+  // Alt + clic con la herramienta de selección: corta ahí (todos los seleccionados).
+  if (d.tipo === 'mover' && !d.movido && d.corteAlt != null) { dividirEn(d.corteAlt, conGrupo(A.selClips)); return; }
   if (d.tipo === 'caja' && !A.selClips.size && Math.abs(pos(e).x - d.x0) < 3) irA(ajustar(d.b));
   // Soltar un evento de audio sobre un pad: el evento vuelve a su sitio y el pad captura su tramo
   if (d.tipo === 'mover' && d.orig) { const pd = padBajo(e.clientX, e.clientY); if (pd) { for (const o of d.orig) { o.c.ini = o.ini; const act = pistaDeClip(o.c.id); if (act && act !== o.t) { act.clips = act.clips.filter((q) => q !== o.c); o.t.clips.push(o.c); } } const c = d.orig.map((o) => o.c).find((c) => c.archivo); pintar(); if (c) padDesdeClip(pd.t, pd.i, c).then(() => paneles.pads?.el?.padSoltado?.(pd.i)); else aviso('Solo se pueden soltar eventos de audio en un pad.'); return; } }
