@@ -13,8 +13,23 @@ function pintarHerramientas() {
 }
 $('bRejilla').onclick = () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); };
 $('selRejilla').onchange = (e) => { A.rejilla.div = e.target.value === 'c' ? compas() : +e.target.value; e.target.blur(); pintar(); };
-$('bMasPista').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('audio'), 'Audio…'], () => anadirPista('audio')], [[icono('inst'), 'Instrumento…'], () => anadirPista('inst')], [[icono('fx'), 'Canal FX…'], () => anadirPista('fx')], [[icono('grupo'), 'Canal de grupo…'], () => anadirPista('grupo')], ['-'], [[icono('carpeta'), 'Carpeta'], () => anadirPista('carpeta')]]);
+const menuAnadir = (pre = '') => [[[icono('audio'), pre + 'Audio…'], () => anadirPista('audio')], [[icono('inst'), pre + 'Instrumento…'], () => anadirPista('inst')], [[icono('fx'), pre + 'Canal FX…'], () => anadirPista('fx')], [[icono('grupo'), pre + 'Canal de grupo…'], () => anadirPista('grupo')], ['-'], [[icono('carpeta'), pre + 'Carpeta'], () => anadirPista('carpeta')]];
+$('bMasPista').onclick = (e) => menuFlotante(e.currentTarget, menuAnadir());
+// Clic derecho en la zona de pistas, fuera de una cabecera: añadir una pista
+for (const id of ['cabeceras', 'cabArriba']) $(id).addEventListener('contextmenu', (e) => { if (e.target.closest('.cab') || e.target.closest('button')) return; e.preventDefault(); menuFlotante(e, menuAnadir('Añadir: ')); });
+// Menú de una cabecera cuando hay varias pistas seleccionadas
+function menuVarias(e) {
+  const ts = pistasSel(), n = ts.length, cs = A.P.pistas.filter((x) => x.tipo === 'carpeta' && !ts.includes(x) && !ts.some((t) => t.tipo === 'carpeta' && dentroDe(x, t)));
+  menuFlotante(e, [['Enmudecer o activar las ' + n + ' pistas (M)', () => conmutarSel('mute')], ['Solo de las ' + n + ' pistas (S)', () => conmutarSel('solo')], ['Bounce de la selección…', () => bouncePista()], ['-'],
+    ...cs.map((c) => [[icono('carpeta'), 'Mover a «' + c.nombre + '»'], () => soltarPistas(ts, c, 'dentro')]), [[icono('carpeta'), 'Nueva carpeta con estas pistas'], carpetaConSel],
+    ...(ts.some((t) => padreDe(t)) ? [['Sacar de la carpeta', () => { antes(); for (const t of ts) { const p = padreDe(t), ab = p && padreDe(p); if (!p || ts.includes(p)) continue; if (ab) t.carpeta = ab.id; else delete t.carpeta; } estructura(); }]] : []),
+    ['-'], ['Suprimir ' + n + ' pistas', borrarPistas], ['-'], ...menuAnadir('Añadir: ')]);
+}
 $('bAsis').onclick = () => abrirAsistente();
+// Botones generales de la cabecera: apagan de golpe todos los M o todos los S que haya encendidos
+function quitarTodos(k) { const todas = [...A.P.pistas, ...(A.P.rack || [])]; if (!todas.some((t) => t[k])) return; antes(); for (const t of todas) t[k] = false; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }
+$('bQuitaMute').onclick = (e) => { e.currentTarget.blur(); quitarTodos('mute'); };
+$('bQuitaSolo').onclick = (e) => { e.currentTarget.blur(); quitarTodos('solo'); };
 $('bIA').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('grupo'), 'Separar en pistas (voz, batería, bajo…)'], () => ordenIA('separar')], [[icono('inst'), 'Convertir audio a MIDI'], () => ordenIA('midi')], ['-'], [[icono('audio'), 'Detectar tempo del evento'], detectarTempoSel]]);
 
 /** Filas del visor: una por pista y, debajo, sus carriles de automatización visibles. */
@@ -43,13 +58,14 @@ const menuCarpetas = (t) => [...A.P.pistas.filter((x) => x.tipo === 'carpeta' &&
     if (d.tipo === 'alto') { if (!d.hecho) { antes(); d.hecho = true; } d.t.alto = clamp(Math.round(d.h0 + (e.clientY - d.y0) / (A.zoomV || 1)), 26, 320); todo(); return; }
     if (!d.activo) { if (Math.abs(e.clientY - d.y0) < 6) return; d.activo = true; cont.setPointerCapture(e.pointerId); cont.classList.add('arrastrando'); }
     const c = cabEn(e.clientY), o = c && pista(c.dataset.id); d.dest = null;
-    if (!o || o === d.t || (d.t.tipo === 'carpeta' && dentroDe(o, d.t))) { linea.remove(); return; }
+    const grupo = hayVarias() && A.selPistas.has(d.t.id) ? pistasSel() : [d.t]; d.grupo = grupo;
+    if (!o || grupo.includes(o) || grupo.some((g) => g.tipo === 'carpeta' && dentroDe(o, g))) { linea.remove(); return; }
     const r = c.getBoundingClientRect(), cr = cont.getBoundingClientRect(), f = (e.clientY - r.top) / r.height;
     d.dest = o; d.modo = o.tipo === 'carpeta' ? (f < 0.3 ? 'antes' : 'dentro') : f < 0.5 ? 'antes' : 'despues';
     linea.className = 'lineaDrop' + (d.modo === 'dentro' ? ' dentro' : ''); linea.style.top = ((d.modo === 'despues' ? r.bottom : r.top) - cr.top - (d.modo === 'dentro' ? 0 : 1)) + 'px'; linea.style.height = d.modo === 'dentro' ? r.height + 'px' : '';
     cont.append(linea);
   });
-  const fin = () => { const x = d; d = null; linea.remove(); cont.classList.remove('arrastrando'); if (x?.tipo === 'mover' && x.activo && x.dest) soltarPista(x.t, x.dest, x.modo); };
+  const fin = () => { const x = d; d = null; linea.remove(); cont.classList.remove('arrastrando'); if (x?.tipo === 'mover' && x.activo && x.dest) { if (x.grupo?.length > 1) soltarPistas(x.grupo, x.dest, x.modo); else soltarPista(x.t, x.dest, x.modo); } };
   cont.addEventListener('pointerup', fin); cont.addEventListener('pointercancel', fin);
 }
 // ---------- zoom horizontal y vertical (esquina inferior derecha) ----------
@@ -63,24 +79,26 @@ const menuCarpetas = (t) => [...A.P.pistas.filter((x) => x.tipo === 'carpeta' &&
 function sincZoom() { const zh = $('zoomH').querySelector('input'), zv = $('zoomV').querySelector('input'); if (document.activeElement !== zh) zh.value = Math.log(A.zoom / 2) / Math.log(300); if (document.activeElement !== zv) zv.value = Math.log((A.zoomV || 1) / 0.4) / Math.log(7.5); }
 function pintarCabeceras() {
   if (typeof MED !== 'undefined') MED.cab = [];
+  { const todas = [...A.P.pistas, ...(A.P.rack || [])]; $('bQuitaMute').classList.toggle('on', todas.some((t) => t.mute)); $('bQuitaSolo').classList.toggle('on', todas.some((t) => t.solo)); }
   const c = $('cabInt'); c.innerHTML = ''; $('numPistas').textContent = `${A.P.pistas.length} pista${A.P.pistas.length === 1 ? '' : 's'}`;
   for (const f of filas()) {
     const t = f.t;
     if (f.tipo === 'pista' && t.tipo === 'carpeta') {
       const hs = descendientes(t), bt = (cls, txt, tit, on, fn) => el('button', { class: cls + (on ? ' on' : ''), title: tit, text: txt, onclick: (e) => { e.stopPropagation(); fn(); } });
       const todas = (k) => hs.length > 0 && hs.every((h) => h[k]), poner = (k) => { antes(); const v = !todas(k); hs.forEach((h) => { h[k] = v; }); A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); };
-      const cab = el('div', { class: 'cab carp' + (t.id === A.selPista ? ' sel' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id }, el('span', { class: 'col', style: `background:${t.color}` }),
+      const cab = el('div', { class: 'cab carp' + (t.id === A.selPista ? ' sel' : '') + (hayVarias() && A.selPistas.has(t.id) ? ' selm' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id }, el('span', { class: 'col', style: `background:${t.color}` }),
         el('div', { class: 'cuerpo' }, el('div', { class: 'f1' },
           bt('av', t.cerrada ? '▸' : '▾', 'Abrir / cerrar la carpeta', false, () => { t.cerrada = !t.cerrada; marcarSucio(); todo(); }), icono('carpeta'),
           el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }), el('span', { class: 'ruta', text: hs.length + (hs.length === 1 ? ' pista' : ' pistas') }),
           bt('m', 'M', 'Enmudecer todas sus pistas', todas('mute'), () => poner('mute')), bt('s', 'S', 'Solo de todas sus pistas', todas('solo'), () => poner('solo')))));
-      cab.onclick = () => { A.selPista = t.id; pintarCabeceras(); pintarInspector(); };
-      cab.oncontextmenu = (e) => { e.preventDefault(); A.selPista = t.id; pintarCabeceras(); menuFlotante(e, [['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['Color…', () => elegirColor(t)], ['-'], ...menuCarpetas(t), ['-'], ['Suprimir carpeta (conserva sus pistas)', borrarPistas]]); };
+      cab.onclick = (e) => { elegirPista(t, e); pintarCabeceras(); pintarInspector(); };
+      cab.ondblclick = (e) => { if (e.target.closest('button') || e.target.classList.contains('nombre')) return; renombrar(cab.querySelector('.nombre'), t); };
+      cab.oncontextmenu = (e) => { e.preventDefault(); if (hayVarias() && A.selPistas.has(t.id)) return menuVarias(e); elegirPista(t); pintarCabeceras(); menuFlotante(e, [['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['Color…', () => elegirColor(t)], ['-'], ...menuCarpetas(t), ['-'], ['Suprimir carpeta (conserva sus pistas)', borrarPistas], ['-'], ...menuAnadir('Añadir: ')]); };
       c.append(cab);
     } else if (f.tipo === 'pista') {
       const bot = (cls, txt, tit, on, fn) => el('button', { class: cls + (on ? ' on' : ''), title: tit, text: txt, onclick: (e) => { e.stopPropagation(); fn(); } });
       const a = t.auto, leer = Object.values(a).some((x) => x.leer), escr = Object.values(a).some((x) => x.escribir);
-      const cab = el('div', { class: 'cab' + (t.id === A.selPista ? ' sel' : '') + (t.carpeta && pista(t.carpeta) ? ' hija' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id },
+      const cab = el('div', { class: 'cab' + (t.id === A.selPista ? ' sel' : '') + (hayVarias() && A.selPistas.has(t.id) ? ' selm' : '') + (t.carpeta && pista(t.carpeta) ? ' hija' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id },
         el('span', { class: 'col', style: `background:${t.color}` }),
         el('div', { class: 'cuerpo' },
           el('div', { class: 'f1' }, icono(t.tipo), el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }),
@@ -96,8 +114,9 @@ function pintarCabeceras() {
             t.tipo === 'grupo' ? bot('g', '=', 'Edición en grupo: editar a la vez los eventos de sus pistas (K)', t.edGrupo, () => { t.edGrupo = !t.edGrupo; marcarSucio(); pintarCabeceras(); }) : null,
             t.capas?.length ? bot('capas', '⧉' + t.capas.length, 'Capas: versiones anteriores de esta pista. Solo suena la de arriba.', t.capasVis, () => { t.capasVis = !t.capasVis; todo(); }) : null,
             bot('av', t.autoVis ? '▴' : '▾', 'Mostrar / ocultar automatización', false, () => { t.autoVis = !t.autoVis; todo(); }))));
-      cab.onclick = () => { A.selPista = t.id; pintarCabeceras(); pintarInspector(); pintarMezclador(); };
-      cab.oncontextmenu = (e) => { e.preventDefault(); A.selPista = t.id; pintarCabeceras(); menuFlotante(e, [['Duplicar pista', duplicarPista], ['Suprimir pista', borrarPistas], ['Color…', () => elegirColor(t)], ['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['-'], ...menuCarpetas(t), ['-'], ['Más alta', () => { t.alto = Math.min(200, (t.alto || 64) + 24); todo(); }], ['Más baja', () => { t.alto = Math.max(40, (t.alto || 64) - 24); todo(); }]]); };
+      cab.onclick = (e) => { elegirPista(t, e); pintarCabeceras(); pintarInspector(); pintarMezclador(); };
+      cab.ondblclick = (e) => { if (e.target.closest('button') || e.target.classList.contains('nombre')) return; renombrar(cab.querySelector('.nombre'), t); };
+      cab.oncontextmenu = (e) => { e.preventDefault(); if (hayVarias() && A.selPistas.has(t.id)) return menuVarias(e); elegirPista(t); pintarCabeceras(); menuFlotante(e, [['Duplicar pista', duplicarPista], ['Bounce de esta pista…', () => bouncePista()], ['Suprimir pista', borrarPistas], ['Color…', () => elegirColor(t)], ['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['-'], ...menuCarpetas(t), ['-'], ['Más alta', () => { t.alto = Math.min(200, (t.alto || 64) + 24); todo(); }], ['Más baja', () => { t.alto = Math.max(40, (t.alto || 64) - 24); todo(); }], ['-'], ...menuAnadir('Añadir: ')]); };
       if (typeof MED !== 'undefined') { const mc = el('canvas', { class: 'medCab', width: 9, height: Math.max(12, f.h - 8) }); cab.append(mc); MED.cab.push({ id: t.id, cv: mc }); }
       c.append(cab);
     } else if (f.tipo === 'capa') {
