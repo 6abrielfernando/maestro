@@ -26,6 +26,81 @@ async function bouncePista() {
     A.selPista = n.id; A.selPistas = null; estructura(); aviso(soloSel ? 'Bounce hecho. ' + (hojas.length === 1 ? 'La pista original queda enmudecida.' : 'Las pistas originales quedan enmudecidas.') : 'Bounce hecho. La pista nueva entra enmudecida, para no doblar la mezcla.', 6000);
   } finally { estado(''); }
 }
+// ---------- congelar instrumentos ----------
+// Congelar una pista de instrumento: su sonido (instrumento + inserciones) se graba en un audio, la pista pasa a reproducir ese audio
+// y el plugin se descarga del motor. Todo lo original (notas, instrumento con su estado, inserciones, automatización) queda guardado
+// en la pista y vuelve tal cual al descongelar. Sirve para aligerar el ordenador y para abrir el proyecto donde no estén esos plugins.
+// Lo que sigue vivo en la pista congelada: volumen, panorama, envíos, EQ de canal, salida y su automatización.
+const CANAL_AUTO = /^(vol|pan|env\d)$/;
+const enRack = (t) => t.tipo === 'inst' && !!t.rack && (A.P.rack || []).some((r) => r.id === t.rack);
+const congelable = (t) => t.tipo === 'inst' && !t.congelado && !enRack(t);
+async function congelarRender(t) {
+  const neg = 60 / A.P.bpm; if (!t.clips.length) return null;
+  const ini = Math.max(0, Math.min(...t.clips.map((c) => c.ini))), finNotas = Math.max(...t.clips.map((c) => c.ini + (c.len || 0))), fin = finNotas + Math.ceil(6 / neg);   // 6 s de cola: release y reverbs
+  const P = JSON.parse(JSON.stringify(A.P)); P.master.vol = 0; if (P.master.eq) P.master.eq.on = false; if (Array.isArray(P.master.inserts)) P.master.inserts = P.master.inserts.map(() => null);
+  for (const x of [...P.pistas, ...(P.rack || [])]) x.solo = x.id === t.id;
+  // La pista se graba «antes del fader»: sin volumen, panorama, envíos ni EQ de canal, que siguen funcionando sobre el audio congelado
+  const q = P.pistas.find((x) => x.id === t.id); q.mute = false; q.vol = 0; q.pan = 0; q.out = 'master'; q.envios = (q.envios || []).map(() => null); if (q.eq) q.eq.on = false;
+  for (const k of Object.keys(q.auto || {})) if (CANAL_AUTO.test(k)) delete q.auto[k];
+  iaObra([t.id], ini, finNotas);
+  try { const buf = await iaMezclar(P, ini, fin); if (motorEsNativo()) A.motor.enviar();
+    if (iaMedir(buf, 0, buf.duration).silencio) return { silencio: true };
+    // Se quita el silencio del final, sin cortar antes de la última nota
+    let ult = 0; for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = d.length - 1; i > ult; i--) if (Math.abs(d[i]) > 1e-4) { ult = i; break; } }
+    const dur = Math.min(buf.duration, Math.max((finNotas - ini) * neg, ult / buf.sampleRate + 0.05));
+    return { buf, ini, dur };
+  } finally { iaObra(); }
+}
+async function congelarPistas(ts) {
+  if (A.grab) return; const rack = ts.filter((t) => enRack(t)).map((t) => t.nombre); ts = ts.filter(congelable);
+  if (!ts.length) return aviso(rack.length ? 'Las pistas que tocan un instrumento del rack aún no se pueden congelar.' : 'No hay pistas de instrumento sin congelar en la selección.', 4000);
+  if (A.motor.sonando) stop(); if (motorEsNativo()) await A.motor.estados?.();   // guarda el estado actual de cada plugin, para que vuelva igual
+  const hechas = [], fallos = []; let paso = false;
+  for (const [i, t] of ts.entries()) {
+    estado(`Congelando «${t.nombre}»${ts.length > 1 ? ` (${i + 1} de ${ts.length})` : ''}…`);
+    try {
+      const r = await congelarRender(t); if (!r) { fallos.push(t.nombre + ' (no tiene eventos)'); continue; } if (r.silencio) { fallos.push(t.nombre + ' (no suena: ¿está cargado su instrumento?)'); continue; }
+      const archivo = await window.est.escribirAudio(A.dir, 'Congelada ' + t.nombre + '.wav', aWav(r.buf, 24)); A.bufs.set(archivo, r.buf);
+      if (!paso) { antes(); paso = true; }
+      const orig = JSON.parse(JSON.stringify(t)); delete orig.capas;
+      for (const c of t.clips) A.selClips.delete(c.id);
+      t.congelado = { orig, archivo, fecha: new Date().toISOString() };
+      t.tipo = 'audio'; t.clips = [{ id: uid(), archivo, nombre: '❄ ' + t.nombre, ini: r.ini, off: 0, dur: r.dur, gan: 0 }];
+      t.inserts = (t.inserts || []).map(() => null); delete t.vsti; delete t.inst; delete t.pads; t.arm = false; t.monitor = false;
+      t.auto = Object.fromEntries(Object.entries(t.auto || {}).filter(([k]) => CANAL_AUTO.test(k))); t.autoCarriles = (t.autoCarriles || []).filter((k) => CANAL_AUTO.test(k)); if (!t.autoCarriles.length) t.autoCarriles = ['vol'];
+      hechas.push(t.nombre);
+    } catch (e) { fallos.push(t.nombre + ' (' + e.message + ')'); }
+  }
+  estado(''); estructura();
+  const txt = (hechas.length ? (hechas.length === 1 ? `«${hechas[0]}» congelada.` : hechas.length + ' pistas congeladas.') + ' Sus plugins se han descargado.' : 'No se ha congelado nada.') + (fallos.length ? ' Sin congelar: ' + fallos.join(', ') + '.' : '') + (rack.length ? ' Las pistas del rack no se congelan todavía.' : '');
+  aviso(txt, fallos.length || rack.length ? 8000 : 4000); return hechas.length;
+}
+async function descongelarPistas(ts) {
+  ts = ts.filter((t) => t.congelado); if (!ts.length) return aviso('No hay pistas congeladas en la selección.');
+  if (A.motor.sonando) stop();
+  // ¿Están en este equipo los plugins que hacen falta?
+  const ids = (o) => [o.vsti?.id, ...(o.inserts || []).filter((x) => x?.tipo === 'vst').map((x) => x.id)].filter(Boolean), falta = [];
+  if (PLUG.lista.length) for (const t of ts) for (const id of ids(t.congelado.orig)) if (!PLUG.lista.some((p) => p.id === id)) { const o = t.congelado.orig, n = o.vsti?.id === id ? o.vsti.nombre : (o.inserts.find((x) => x?.id === id) || {}).nombre; falta.push(`${n || id} (en «${t.nombre}»)`); }
+  if (falta.length && (await window.est.confirmar('Faltan plugins en este ordenador', 'No están instalados: ' + [...new Set(falta)].join(', ') + '. Si descongelas, esas pistas no sonarán hasta que los instales. Mientras estén congeladas, suenan bien.', ['Descongelar igualmente', 'Cancelar'])) !== 0) return;
+  antes();
+  for (const t of ts) {
+    const o = t.congelado.orig, vivo = { nombre: t.nombre, color: t.color, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, eq: t.eq, carpeta: t.carpeta, alto: t.alto, autoVis: t.autoVis };
+    const autoCanal = Object.fromEntries(Object.entries(t.auto || {}).filter(([k]) => CANAL_AUTO.test(k))), autoResto = Object.fromEntries(Object.entries(o.auto || {}).filter(([k]) => !CANAL_AUTO.test(k)));
+    for (const c of t.clips) A.selClips.delete(c.id);
+    for (const k of Object.keys(t)) if (k !== 'id') delete t[k];
+    Object.assign(t, o, vivo); if (vivo.carpeta === undefined) delete t.carpeta; t.auto = { ...autoResto, ...autoCanal };
+    t.autoCarriles = [...new Set([...(o.autoCarriles || []), ...Object.keys(autoCanal)])];
+  }
+  estructura(); aviso(ts.length === 1 ? `«${ts[0].nombre}» descongelada: vuelven sus notas y sus plugins.` : ts.length + ' pistas descongeladas.', 4000);
+}
+/** Botón general: congela todos los instrumentos VST que aún suenan en vivo; si ya están todos congelados, ofrece descongelarlos. */
+async function congelarTodo() {
+  const vst = A.P.pistas.filter((t) => congelable(t) && t.vsti && t.clips.length);
+  if (vst.length) return congelarPistas(vst);
+  const cong = A.P.pistas.filter((t) => t.congelado); if (!cong.length) return aviso('No hay instrumentos VST que congelar.');
+  if ((await window.est.confirmar('Todo está congelado', `¿Descongelar las ${cong.length} pistas congeladas?`, ['Descongelar', 'Cancelar'])) === 0) descongelarPistas(cong);
+}
+const congelarSel = () => { const ts = pistasSel(); if (ts.length && ts.every((t) => t.congelado)) return descongelarPistas(ts); return congelarPistas(ts.flatMap((t) => (t.tipo === 'carpeta' ? descendientes(t) : [t]))); };
 // Transporta las notas de los eventos MIDI seleccionados (o de la selección del editor de teclas)
 function transportar(semis) {
   semis = Math.round(semis) || 0; if (!semis) return 0; let n = 0; const tocar = [];

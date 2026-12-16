@@ -270,3 +270,7 @@ body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
 .cab.selm{background:#2a2740;box-shadow:inset 2px 0 0 #a78bfa}.cab.selm.sel{background:#322e4d}
 
 #tempo{width:74px}
+
+/* pistas congeladas */
+.cab.congelada{background:linear-gradient(90deg,#1c2433,#1a1a22 70%)}.cab.congelada.sel{background:linear-gradient(90deg,#24304a,#24242f 70%)}.cab.congelada .nombre{color:#bfdbfe}
+.cab .f2 button.cg.on{background:#38bdf8;border-color:#38bdf8;color:#0b1220}#cabArriba .cg.on{background:#38bdf8;border-color:#38bdf8;color:#0b1220}#cabArriba .cg{opacity:.8;cursor:pointer}
