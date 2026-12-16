@@ -315,7 +315,7 @@ async function lyriaLlamar(clave, contents, wav, rotulo) {
       const audio = partes.find((p) => (p.inlineData || p.inline_data)?.data && /^audio\//i.test((p.inlineData || p.inline_data).mimeType || (p.inlineData || p.inline_data).mime_type || 'audio/'));
       const texto = partes.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('\n').slice(0, 4000);
       if (!audio) { const mot = cand?.finishReason || j?.promptFeedback?.blockReason || '';
-        return { ok: false, error: `Google no devolvió audio${mot ? ' (' + mot + ')' : ''}. ${/SAFETY|PROHIBITED|BLOCK|RECITATION/i.test(mot) ? 'El filtro de Google bloqueó la petición: quita nombres de artistas o canciones.' : ''} ${texto.slice(0, 300)}`.trim() }; }
+        return { ok: false, error: `Google no devolvió audio${mot ? ' (' + mot + ')' : ''}. ${/SAFETY|PROHIBITED|BLOCK|RECITATION/i.test(mot) ? 'El filtro de Google bloqueó la petición. Causas habituales: un nombre de artista o canción en el texto, o un audio que Google reconoce como grabación con derechos.' : ''} ${texto.slice(0, 300)}`.trim() }; }
       const d = audio.inlineData || audio.inline_data;
       return { ok: true, datos: Buffer.from(d.data, 'base64'), mime: String(d.mimeType || d.mime_type || 'audio/mpeg'), texto, turno: cand.content };
     }

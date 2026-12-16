@@ -1,5 +1,5 @@
 // Ventana de proyecto: lista de pistas (cabeceras), regla y visor de eventos con sus herramientas.
-const REGLA = 26, ALTO_AUTO = 54;
+const REGLA = 26, ALTO_AUTO = 54, ALTO_CAPA = 40;
 const lienzo = $('lienzo'), g2 = lienzo.getContext('2d');
 const HERR = [['sel', '➤', 'Seleccionar (1)'], ['div', '✂', 'Dividir (3)'], ['bor', '⌫', 'Borrar (5)'], ['dib', '✎', 'Dibujar (8)'], ['mut', '✕', 'Enmudecer (7)'], ['magia', '', 'Selección mágica (9): marca un tramo de una pista y pide al asistente qué quieres ahí']];
 const SVG_MAGIA = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><defs><linearGradient id="gMagia" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f472b6"/><stop offset=".35" stop-color="#fbbf24"/><stop offset=".65" stop-color="#34d399"/><stop offset="1" stop-color="#60a5fa"/></linearGradient></defs><rect x="4.2" y="2" width="2.6" height="16" rx="1.3" fill="url(#gMagia)"/><path d="M13 3.2l1.1 2.9 2.9 1.1-2.9 1.1L13 11.2l-1.1-2.9L9 7.2l2.9-1.1z" fill="url(#gMagia)"/><path d="M15.2 12.2l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="url(#gMagia)"/></svg>';
@@ -20,7 +20,7 @@ $('bIA').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('grupo'), 'Sepa
 /** Filas del visor: una por pista y, debajo, sus carriles de automatización visibles. */
 function filas() {
   const f = []; let y = 0;
-  for (const t of pistasVista()) { const h = Math.max(24, Math.round((t.alto || 64) * (A.zoomV || 1))); f.push({ tipo: 'pista', t, y, h }); y += h; if (t.autoVis) for (const param of t.autoCarriles) { f.push({ tipo: 'auto', t, param, y, h: ALTO_AUTO }); y += ALTO_AUTO; } }
+  for (const t of pistasVista()) { const h = Math.max(24, Math.round((t.alto || 64) * (A.zoomV || 1))); f.push({ tipo: 'pista', t, y, h }); y += h; if (t.capasVis && t.capas?.length) for (const capa of t.capas) { f.push({ tipo: 'capa', t, capa, y, h: ALTO_CAPA }); y += ALTO_CAPA; } if (t.autoVis) for (const param of t.autoCarriles) { f.push({ tipo: 'auto', t, param, y, h: ALTO_AUTO }); y += ALTO_AUTO; } }
   f.total = y; return f;
 }
 const fracAuto = (param, v) => (AUTO[param]?.lin ? (v - AUTO[param].min) / (AUTO[param].max - AUTO[param].min) : param === 'pan' ? (v + 1) / 2 : dbAFader(v));
@@ -94,11 +94,20 @@ function pintarCabeceras() {
             bot('w', 'W', 'Escribir automatización', escr, () => { const v = !escr; for (const p of ['vol', 'pan', ...t.envios.map((e, i) => (e ? 'env' + i : null)).filter(Boolean)]) (a[p] ||= { leer: false, escribir: false, puntos: [] }).escribir = v; todo(); }),
             bot('e', 'e', 'Editar configuraciones de canal', false, () => abrirCanal(t)),
             t.tipo === 'grupo' ? bot('g', '=', 'Edición en grupo: editar a la vez los eventos de sus pistas (K)', t.edGrupo, () => { t.edGrupo = !t.edGrupo; marcarSucio(); pintarCabeceras(); }) : null,
+            t.capas?.length ? bot('capas', '⧉' + t.capas.length, 'Capas: versiones anteriores de esta pista. Solo suena la de arriba.', t.capasVis, () => { t.capasVis = !t.capasVis; todo(); }) : null,
             bot('av', t.autoVis ? '▴' : '▾', 'Mostrar / ocultar automatización', false, () => { t.autoVis = !t.autoVis; todo(); }))));
       cab.onclick = () => { A.selPista = t.id; pintarCabeceras(); pintarInspector(); pintarMezclador(); };
       cab.oncontextmenu = (e) => { e.preventDefault(); A.selPista = t.id; pintarCabeceras(); menuFlotante(e, [['Duplicar pista', duplicarPista], ['Suprimir pista', borrarPistas], ['Color…', () => elegirColor(t)], ['Subir', () => moverPista(t, -1)], ['Bajar', () => moverPista(t, 1)], ['-'], ...menuCarpetas(t), ['-'], ['Más alta', () => { t.alto = Math.min(200, (t.alto || 64) + 24); todo(); }], ['Más baja', () => { t.alto = Math.max(40, (t.alto || 64) - 24); todo(); }]]); };
       if (typeof MED !== 'undefined') { const mc = el('canvas', { class: 'medCab', width: 9, height: Math.max(12, f.h - 8) }); cab.append(mc); MED.cab.push({ id: t.id, cv: mc }); }
       c.append(cab);
+    } else if (f.tipo === 'capa') {
+      const k = f.capa;
+      c.append(el('div', { class: 'cab cabAuto cabCapa', style: `height:${f.h}px`, title: 'Capa guardada. No suena hasta que la subas.' }, el('span', { class: 'col', style: `background:${t.color};opacity:.4` }), el('div', { class: 'cuerpo' },
+        el('div', { class: 'f1' }, el('span', { class: 'nombre', text: k.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, k) })),
+        el('div', { class: 'f2' },
+          el('button', { text: '↑ Usar', title: 'Subir esta capa: pasa a sonar, y lo que suena ahora baja a su sitio', onclick: () => capaUsar(t, k) }),
+          t.tipo === 'audio' ? el('button', { text: '▶', title: 'Escuchar esta capa sola (otro clic la para)', onclick: () => capaEscuchar(t, k) }) : null,
+          el('button', { text: '⌫', title: 'Borrar esta capa', onclick: () => capaBorrar(t, k) })))));
     } else {
       const usados = t.autoCarriles, a = (t.auto[f.param] ||= { leer: true, escribir: false, puntos: [] });
       const sel = el('select', { onchange: (e) => { antes(); t.autoCarriles[t.autoCarriles.indexOf(f.param)] = e.target.value; todo(); } });
@@ -198,7 +207,7 @@ function dibujarArreglo() {
   const g = g2; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0f0f13'; g.fillRect(0, 0, w, h);
   sincZoom(); const F = filas(); A.scrollY = clamp(A.scrollY, 0, Math.max(0, F.total - (h - REGLA) + 40)); $('cabInt').style.transform = `translateY(${-A.scrollY}px)`;
   g.save(); g.beginPath(); g.rect(0, REGLA, w, h - REGLA); g.clip();
-  for (const f of F) { const y = REGLA + f.y - A.scrollY; if (y > h || y + f.h < REGLA) continue; g.fillStyle = f.tipo === 'auto' ? '#101016' : f.t.id === A.selPista ? '#17171f' : '#13131a'; g.fillRect(0, y, w, f.h - 1); }
+  for (const f of F) { const y = REGLA + f.y - A.scrollY; if (y > h || y + f.h < REGLA) continue; g.fillStyle = f.tipo === 'auto' || f.tipo === 'capa' ? '#101016' : f.t.id === A.selPista ? '#17171f' : '#13131a'; g.fillRect(0, y, w, f.h - 1); }
   dibujarRejilla(g, w, REGLA, h, A.zoom, A.scrollX);
   g.font = '11px system-ui, sans-serif'; g.textBaseline = 'top';
   for (const f of F) {
@@ -216,6 +225,16 @@ function dibujarArreglo() {
       if (A.grab && (A.grab.audio.includes(t) || A.grab.inst.includes(t))) { const x = xDe(A.grab.b0), ww = Math.max(2, (A.cursor - A.grab.b0) * A.zoom); g.fillStyle = 'rgba(239,68,68,.3)'; g.fillRect(x, y + 1, ww, f.h - 2); g.strokeStyle = '#ef4444'; g.strokeRect(x + 0.5, y + 1.5, ww, f.h - 3);
         // la onda de lo que se va grabando (100 picos por segundo)
         const pc = A.grab.picos; if (t.tipo === 'audio' && pc.length > 1) { const s = pc.length / 100; g.save(); g.beginPath(); g.rect(x, y + 1, ww, f.h - 2); g.clip(); dibujarOnda(g, { datos: pc, porSeg: 100 }, x, y + 4, beat(s) * A.zoom, f.h - 8, 0, s, '#fecaca'); g.restore(); } }
+    } else if (f.tipo === 'capa') {
+      // capa guardada: sus eventos, apagados, para ver qué hay debajo
+      g.globalAlpha = 0.55;
+      for (const c of f.capa.clips) { const r = rectClip(t, c, f); if (r.x > w || r.x + r.w < 0) continue;
+        g.fillStyle = t.color + '22'; g.beginPath(); g.roundRect(r.x, r.y + 1, r.w, r.h - 2, 3); g.fill();
+        g.save(); g.beginPath(); g.rect(Math.max(0, r.x), r.y, Math.min(w, r.w), r.h); g.clip();
+        if (t.tipo === 'audio') { if (bufDe(c)) dibujarOnda(g, picosDe(c), r.x, r.y + 3, r.w, r.h - 6, c.off, c.off + c.dur, t.color, dbAGan(c.gan || 0)); }
+        else if (c.notas?.length) { let lo = 127, hi = 0; for (const n of c.notas) { if (n.n < lo) lo = n.n; if (n.n > hi) hi = n.n; } const rango = Math.max(12, hi - lo + 1); g.fillStyle = t.color; for (const n of c.notas) g.fillRect(r.x + n.t * A.zoom, r.y + 3 + (r.h - 8) - (n.n - lo + 1) / rango * (r.h - 8), Math.max(1, n.d * A.zoom - 1), 2); }
+        g.restore(); g.strokeStyle = t.color; g.setLineDash([3, 3]); g.beginPath(); g.roundRect(r.x + 0.5, r.y + 1.5, r.w - 1, r.h - 3, 3); g.stroke(); g.setLineDash([]); }
+      g.globalAlpha = 1;
     } else {
       const a = t.auto[f.param], pts = a?.puntos || [], yDe = (v) => y + f.h - 5 - fracAuto(f.param, v) * (f.h - 10), est = AUTO[f.param]?.inst ? AUTO[f.param].def : f.param === 'vol' ? t.vol : f.param === 'pan' ? t.pan : t.envios[+f.param.slice(3)]?.nivel ?? -60;
       g.strokeStyle = t.color; g.globalAlpha = a?.leer ? 1 : 0.4; g.lineWidth = 1.5; g.beginPath();
@@ -261,6 +280,7 @@ lienzo.addEventListener('pointerdown', (e) => {
   }
   if (A.herramienta === 'magia') { const fm = filaEn(y); if (!fm || fm.tipo !== 'pista' || fm.t.tipo === 'carpeta') { A.magia = null; pintar(); return; } const b0 = Math.max(0, ajustar(b)); A.selClips.clear(); A.selPista = fm.t.id; A.magia = { pista: fm.t.id, ini: b0, fin: b0 }; arr.arrastre = { tipo: 'magia', b0 }; pintarCabeceras(); pintar(); return; }
   const h = clipEn(x, y), f = h.f; if (!f) { A.selClips.clear(); irA(ajustar(b)); return; }
+  if (f.tipo === 'capa') { A.selPista = f.t.id; irA(ajustar(b)); pintarCabeceras(); return; }   // las capas se manejan desde su cabecera
   if (f.tipo === 'auto') {
     const a = (f.t.auto[f.param] ||= { leer: true, escribir: false, puntos: [] }), y0 = REGLA + f.y - A.scrollY; let p = puntoEn(f, x, y);
     if (A.herramienta === 'bor' && p) { antes(); a.puntos = a.puntos.filter((q) => q !== p); reiniciarSiSuena(); pintar(); return; }
@@ -341,6 +361,7 @@ lienzo.addEventListener('pointerup', (e) => {
 });
 lienzo.addEventListener('dblclick', (e) => {
   const { x, y } = pos(e), h = clipEn(x, y); if (y < REGLA || !h.f) return;
+  if (h.f.tipo === 'capa') return;
   if (h.f.tipo === 'auto') { const p = puntoEn(h.f, x, y); if (p) { antes(); const a = h.f.t.auto[h.f.param]; a.puntos = a.puntos.filter((q) => q !== p); reiniciarSiSuena(); pintar(); } return; }
   if (h.gan) { antes(); for (const q of clipsFundido(h.c)) q.gan = 0; reiniciarSiSuena(); pintar(); return; }
   if (h.fund) return;
