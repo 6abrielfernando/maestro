@@ -541,7 +541,7 @@ function iaPrompt(modo, e, tarea, medida, sinNombres) {
   if (v(f.efectos)) partes.push('Effects: ' + v(f.efectos));
   if (v(f.produccion)) partes.push('Production: ' + v(f.produccion));
   if (v(f.referencia_sonora) && !sinNombres) partes.push('In the style of ' + v(f.referencia_sonora));   // Lyria bloquea los nombres propios: su sonido va descrito en los demás campos
-  partes.push(`${Math.round(P.bpm)} BPM, ${v(e.tonalidad)}, ${P.compas[0]}/${P.compas[1]} time`);
+  partes.push(`${Math.round(P.bpm * 100) / 100} BPM, ${v(e.tonalidad)}, ${P.compas[0]}/${P.compas[1]} time`);
   // Lo que Studio ha medido del contexto: orienta al modelo sobre el hueco que debe ocupar
   if (modo === 'instrumento' && medida && !medida.silencio) { const b = medida.bandasDb, graves = Math.max(b['subgraves 20-60'], b['graves 60-120']), agudos = Math.max(b['brillo 4k-8k'], b['aire 8k-16k']); partes.push(`Fits an existing mix that is ${graves - medida.rmsDb > -6 ? 'already heavy in the low end' : 'light in the low end'} and ${agudos - medida.rmsDb > -18 ? 'bright' : 'dark'}; lock tightly to its groove and chords`); }
   const evitar = [v(f.evitar), voz ? '' : 'no vocals, no singing', modo === 'instrumento' ? 'no other instruments' : ''].filter(Boolean).join(', '); if (evitar) partes.push('Avoid: ' + evitar);

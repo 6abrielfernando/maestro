@@ -268,3 +268,5 @@ body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
 
 /* varias pistas seleccionadas */
 .cab.selm{background:#2a2740;box-shadow:inset 2px 0 0 #a78bfa}.cab.selm.sel{background:#322e4d}
+
+#tempo{width:74px}

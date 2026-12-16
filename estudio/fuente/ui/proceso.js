@@ -114,6 +114,6 @@ function detectarTempo(buf) {
   let k = 4; while (k > 1 && dMejor * k >= n / 2) k--;
   let dp = dMejor * k, vp = -Infinity; for (let d = dMejor * k - k * 2; d <= dMejor * k + k * 2; d++) { const v = ac(d); if (v > vp) { vp = v; dp = d; } }
   const y0 = ac(dp - 1), y2 = ac(dp + 1), den = y0 - 2 * vp + y2, fino = dp + (den < 0 ? 0.5 * (y0 - y2) / den : 0);
-  let bpm = 60 * fr * k / fino; if (Math.abs(bpm - Math.round(bpm)) < 0.25) bpm = Math.round(bpm); else bpm = Math.round(bpm * 10) / 10;
+  let bpm = 60 * fr * k / fino; bpm = Math.abs(bpm - Math.round(bpm)) < 0.04 ? Math.round(bpm) : Math.round(bpm * 100) / 100;   // dos decimales; solo redondea al entero si está pegado a él
   return { bpm, confianza: clamp(fuerza / e0 * 4, 0, 1) };
 }

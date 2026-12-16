@@ -634,13 +634,13 @@ async function detectarTempoSel() {
   const buf = A.bufs.get(c.archivo); if (!buf) return aviso('El audio de este evento no está cargado.');
   estado('Detectando tempo…'); await new Promise((r) => setTimeout(r, 40)); const r = detectarTempo(buf); estado('');
   if (!r) return aviso('No encuentro un pulso claro en este audio.');
-  const f = (x) => String(Math.round(x * 10) / 10);
-  const v = await dialogo('Tempo detectado', [{ id: 'bpm', etiqueta: 'Tempo (BPM)', tipo: 'num', valor: r.bpm, min: 20, max: 400, paso: 0.1 }, { id: 'n', tipo: 'nota', etiqueta: `Si el pulso real es la mitad o el doble, escribe ${f(r.bpm / 2)} o ${f(r.bpm * 2)}. Al aceptar pasa a ser el tempo del proyecto.` }], 'Usar como tempo');
+  const f = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
+  const v = await dialogo('Tempo detectado', [{ id: 'bpm', etiqueta: 'Tempo (BPM)', tipo: 'num', valor: r.bpm, min: 20, max: 400, paso: 0.01 }, { id: 'n', tipo: 'nota', etiqueta: `Si el pulso real es la mitad o el doble, escribe ${f(r.bpm / 2)} o ${f(r.bpm * 2)}. Al aceptar pasa a ser el tempo del proyecto.` }], 'Usar como tempo');
   if (!v || !(v.bpm >= 20 && v.bpm <= 400)) return; antes(); A.P.bpm = v.bpm; estructura(); reiniciarSiSuena(); aviso(`Tempo del proyecto: ${f(v.bpm)} BPM.`, 3000);
 }
 async function dialogoTempo() {
-  const v = await dialogo('Tempo y compás del proyecto', [{ id: 'bpm', etiqueta: 'Tempo (BPM)', tipo: 'num', valor: A.P.bpm, min: 20, max: 400 }, { id: 'num', etiqueta: 'Compás: tiempos', tipo: 'num', valor: A.P.compas[0], min: 1, max: 16 }, { id: 'den', etiqueta: 'Compás: figura', tipo: 'sel', valor: String(A.P.compas[1]), opciones: ['2', '4', '8', '16'] }]);
-  if (!v || !(v.bpm >= 20)) return; antes(); A.P.bpm = clamp(v.bpm, 20, 400); A.P.compas = [clamp(Math.round(v.num) || 4, 1, 16), +v.den]; estructura();
+  const v = await dialogo('Tempo y compás del proyecto', [{ id: 'bpm', etiqueta: 'Tempo (BPM), con hasta dos decimales', tipo: 'num', valor: Math.round(A.P.bpm * 100) / 100, min: 20, max: 400, paso: 0.01 }, { id: 'num', etiqueta: 'Compás: tiempos', tipo: 'num', valor: A.P.compas[0], min: 1, max: 16 }, { id: 'den', etiqueta: 'Compás: figura', tipo: 'sel', valor: String(A.P.compas[1]), opciones: ['2', '4', '8', '16'] }]);
+  if (!v || !(v.bpm >= 20)) return; antes(); A.P.bpm = Math.round(clamp(v.bpm, 20, 400) * 100) / 100; A.P.compas = [clamp(Math.round(v.num) || 4, 1, 16), +v.den]; estructura();
 }
 
 // ---------- menús y teclado ----------
