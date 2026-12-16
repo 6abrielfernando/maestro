@@ -261,3 +261,7 @@ body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
 
 /* capas de una pista */
 .cabCapa .nombre{font-size:11px;color:#b9b9c6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cabCapa .f2 button{font-size:10.5px;padding:1px 6px;width:auto}.cab .f2 button.capas{width:auto;padding:0 5px;font-size:10.5px}.cab .f2 button.capas.on{background:#7c3aed;color:#fff}
+
+/* M y S generales, sobre las cabeceras */
+#cabArriba .hueco{flex:1}#cabArriba button{width:20px;height:18px;padding:0;margin-left:4px;font-size:10.5px;font-weight:700;border-radius:4px;border:1px solid var(--borde);background:transparent;color:var(--suave);cursor:default;opacity:.5}
+#cabArriba button.on{opacity:1;cursor:pointer}#cabArriba .m.on{background:var(--ambar);border-color:var(--ambar);color:#111}#cabArriba .s.on{background:#f43f5e;border-color:#f43f5e;color:#fff}

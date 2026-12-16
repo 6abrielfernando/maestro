@@ -15,6 +15,10 @@ $('bRejilla').onclick = () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas
 $('selRejilla').onchange = (e) => { A.rejilla.div = e.target.value === 'c' ? compas() : +e.target.value; e.target.blur(); pintar(); };
 $('bMasPista').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('audio'), 'Audio…'], () => anadirPista('audio')], [[icono('inst'), 'Instrumento…'], () => anadirPista('inst')], [[icono('fx'), 'Canal FX…'], () => anadirPista('fx')], [[icono('grupo'), 'Canal de grupo…'], () => anadirPista('grupo')], ['-'], [[icono('carpeta'), 'Carpeta'], () => anadirPista('carpeta')]]);
 $('bAsis').onclick = () => abrirAsistente();
+// Botones generales de la cabecera: apagan de golpe todos los M o todos los S que haya encendidos
+function quitarTodos(k) { const todas = [...A.P.pistas, ...(A.P.rack || [])]; if (!todas.some((t) => t[k])) return; antes(); for (const t of todas) t[k] = false; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }
+$('bQuitaMute').onclick = (e) => { e.currentTarget.blur(); quitarTodos('mute'); };
+$('bQuitaSolo').onclick = (e) => { e.currentTarget.blur(); quitarTodos('solo'); };
 $('bIA').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('grupo'), 'Separar en pistas (voz, batería, bajo…)'], () => ordenIA('separar')], [[icono('inst'), 'Convertir audio a MIDI'], () => ordenIA('midi')], ['-'], [[icono('audio'), 'Detectar tempo del evento'], detectarTempoSel]]);
 
 /** Filas del visor: una por pista y, debajo, sus carriles de automatización visibles. */
@@ -63,6 +67,7 @@ const menuCarpetas = (t) => [...A.P.pistas.filter((x) => x.tipo === 'carpeta' &&
 function sincZoom() { const zh = $('zoomH').querySelector('input'), zv = $('zoomV').querySelector('input'); if (document.activeElement !== zh) zh.value = Math.log(A.zoom / 2) / Math.log(300); if (document.activeElement !== zv) zv.value = Math.log((A.zoomV || 1) / 0.4) / Math.log(7.5); }
 function pintarCabeceras() {
   if (typeof MED !== 'undefined') MED.cab = [];
+  { const todas = [...A.P.pistas, ...(A.P.rack || [])]; $('bQuitaMute').classList.toggle('on', todas.some((t) => t.mute)); $('bQuitaSolo').classList.toggle('on', todas.some((t) => t.solo)); }
   const c = $('cabInt'); c.innerHTML = ''; $('numPistas').textContent = `${A.P.pistas.length} pista${A.P.pistas.length === 1 ? '' : 's'}`;
   for (const f of filas()) {
     const t = f.t;
