@@ -1,6 +1,6 @@
 {
  "version": "0.8.26",
- "notas": "Capas: lo que la IA sustituye en una pista queda guardado debajo y se puede recuperar. Lyria ya no recibe nombres de artistas. Ctrl+Z funciona desde el asistente.",
+ "notas": "Capas: lo que la IA sustituye en una pista queda guardado debajo y se puede recuperar. Aislar, crear y versionar van siempre a una pista nueva. Lyria ya no recibe nombres de artistas. Ctrl+Z funciona desde el asistente.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -14,7 +14,7 @@
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
   "ui/app.js": "8ea6dd5a441435581206acf99fe9870d055d29484d3ec0e1d9a303303b9cf2ad",
   "ui/arreglo.js": "8471b83e6f9444fc637003e853bf686dc1ffe1903e796e758e8f2c8225359c5c",
-  "ui/asistente.js": "1a829a3ca27ca891e077028fdbbf6874ccc2b01ac9f78f884a4d5c3a3b5b0421",
+  "ui/asistente.js": "fadde7f55563526256ce19a91e5872afed9412406317ff3937a29cb91a2ff7e6",
   "ui/editor-audio.js": "9cc35a6365a55900bf968921e72d8c8035e775641486ba4dc2ddc604172d041c",
   "ui/estilo.css": "9c19dfe0978c4c480c84bc6f63ad3f250753dc48f1ad73c5914d0ffd5e92ec32",
   "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
