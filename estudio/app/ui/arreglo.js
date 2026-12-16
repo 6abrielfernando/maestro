@@ -364,7 +364,11 @@ lienzo.addEventListener('pointermove', (e) => {
   }
   if (d.tipo === 'crear') { d.c.len = Math.max(A.rejilla.div, ajustar(b, true) - d.c.ini); pintar(); return; }
   if (d.tipo === 'caja') { arr.caja = { x0: Math.min(d.x0, x), y0: Math.min(d.y0, y), x1: Math.max(d.x0, x), y1: Math.max(d.y0, y) }; A.selClips.clear(); for (const f of filas()) if (f.tipo === 'pista') for (const c of f.t.clips) { const r = rectClip(f.t, c, f); if (r.x < arr.caja.x1 && r.x + r.w > arr.caja.x0 && r.y < arr.caja.y1 && r.y + r.h > arr.caja.y0) A.selClips.add(c.id); } pintar(); return; }
+  // Alt + arrastrar hacia los lados sobre audio: desliza el sonido por dentro del evento. Los cortes (inicio y final) no se mueven.
+  // Alt + arrastrar hacia arriba o abajo sigue copiando el evento a otra pista.
+  if (d.tipo === 'deslizar') { const dt = -(x - d.x0) / A.zoom * (60 / A.P.bpm); for (const o of d.orig) { if (o.t.tipo !== 'audio') continue; const tope = Math.max(0, (bufDe(o.c)?.duration ?? o.off + o.dur) - o.c.dur); o.c.off = clamp(o.off + dt, 0, tope); } estado('Deslizar el audio: ' + (d.c.off - (d.orig.find((o) => o.c === d.c)?.off || 0) >= 0 ? '+' : '') + (d.c.off - (d.orig.find((o) => o.c === d.c)?.off || 0)).toFixed(3) + ' s'); pintar(); return; }
   if (!d.movido) { if (Math.abs(x - d.x0) < 3 && Math.abs(y - d.y0) < 3) return; d.movido = true; antes();
+    if (d.tipo === 'mover' && d.corteAlt != null && d.t.tipo === 'audio' && Math.abs(x - d.x0) >= Math.abs(y - d.y0)) { d.tipo = 'deslizar'; lienzo.style.cursor = 'ew-resize'; return; }
     if (d.copia) { const nuevos = new Set(); for (const o of d.orig) { const n = JSON.parse(JSON.stringify(o.c)); n.id = uid(); o.t.clips.push(n); if (A.proc.has(o.c.id)) A.proc.set(n.id, A.proc.get(o.c.id)); o.c = n; nuevos.add(n.id); } A.selClips = nuevos; d.c = d.orig.find((o) => o.ini === d.c.ini && o.t === d.t)?.c || d.orig[0].c; } }
   const ref = d.orig.find((o) => o.c === d.c) || d.orig[0];
   if (d.tipo === 'mover') {
@@ -387,7 +391,8 @@ lienzo.addEventListener('pointerup', (e) => {
   if (d.tipo === 'magia') { if (!A.magia || A.magia.fin - A.magia.ini < 0.24) { A.magia = null; pintar(); return; } pintar(); iaSeleccion(A.magia); return; }
   if (d.tipo === 'punto') { estado(''); reiniciarSiSuena(); }
   if (d.tipo === 'fundido' || d.tipo === 'ganancia') { estado(''); if (d.movido) reiniciarSiSuena(); pintar(); return; }
-  // Alt + clic con la herramienta de selección: corta ahí (todos los seleccionados). Alt + arrastrar sigue copiando.
+  if (d.tipo === 'deslizar') { estado(''); lienzo.style.cursor = 'default'; reiniciarSiSuena(); pintar(); return; }
+  // Alt + clic con la herramienta de selección: corta ahí (todos los seleccionados).
   if (d.tipo === 'mover' && !d.movido && d.corteAlt != null) { dividirEn(d.corteAlt, conGrupo(A.selClips)); return; }
   if (d.tipo === 'caja' && !A.selClips.size && Math.abs(pos(e).x - d.x0) < 3) irA(ajustar(d.b));
   // Soltar un evento de audio sobre un pad: el evento vuelve a su sitio y el pad captura su tramo
