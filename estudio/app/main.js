@@ -299,6 +299,33 @@ function wavAMono(b) {
     return out;
   } catch { return b; }
 }
+// WAV PCM de 16 bits mono a otra frecuencia más baja (media de cada tramo: filtra y reduce a la vez)
+function wavReducir(b, srNuevo) {
+  try { if (b.toString('ascii', 0, 4) !== 'RIFF' || b.readUInt16LE(22) !== 1 || b.readUInt16LE(34) !== 16 || b.toString('ascii', 36, 40) !== 'data') return b;
+    const sr = b.readUInt32LE(24); if (srNuevo >= sr) return b; const n = (b.length - 44) >> 1, m = Math.floor(n * srNuevo / sr), out = Buffer.alloc(44 + m * 2), paso = sr / srNuevo;
+    b.copy(out, 0, 0, 44); out.writeUInt32LE(36 + m * 2, 4); out.writeUInt32LE(srNuevo, 24); out.writeUInt32LE(srNuevo * 2, 28); out.writeUInt32LE(m * 2, 40);
+    for (let i = 0; i < m; i++) { const a = Math.floor(i * paso), z = Math.min(n, Math.max(a + 1, Math.floor((i + 1) * paso))); let s = 0; for (let k = a; k < z; k++) s += b.readInt16LE(44 + k * 2); out.writeInt16LE(Math.round(s / (z - a)), 44 + i * 2); }
+    return out;
+  } catch { return b; }
+}
+// Servicio de archivos de Gemini: sube el audio completo y devuelve la dirección con la que se cita en la petición. Google lo borra solo a las 48 horas; Studio lo borra al terminar.
+const LYRIA_ARCHIVOS = () => process.env.ESTUDIO_LYRIA_ARCHIVOS || 'https://generativelanguage.googleapis.com';
+async function lyriaSubir(clave, buf) {
+  const t0 = Date.now(), mb = (buf.length / 1048576).toFixed(0), reloj = setInterval(() => enviar('gen', { texto: `Lyria 4: subiendo el audio completo (${mb} MB)… ${Math.round((Date.now() - t0) / 1000)} s` }), 1000);
+  try {
+    const r1 = await fetch(LYRIA_ARCHIVOS() + '/upload/v1beta/files', { method: 'POST', signal: AbortSignal.timeout(60000),
+      headers: { 'x-goog-api-key': clave, 'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start', 'X-Goog-Upload-Header-Content-Length': String(buf.length), 'X-Goog-Upload-Header-Content-Type': 'audio/wav', 'content-type': 'application/json' },
+      body: JSON.stringify({ file: { display_name: 'studio-referencia.wav' } }) });
+    const url = r1.headers.get('x-goog-upload-url'); if (!r1.ok || !url) { const j = await r1.json().catch(() => ({})); return { ok: false, error: `(${r1.status}) ${String(j?.error?.message || 'sin dirección de subida').slice(0, 200)}` }; }
+    const r2 = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(10 * 60000), headers: { 'Content-Length': String(buf.length), 'X-Goog-Upload-Offset': '0', 'X-Goog-Upload-Command': 'upload, finalize' }, body: buf });
+    const j = await r2.json().catch(() => ({})); let f = j?.file; if (!r2.ok || !f?.uri) return { ok: false, error: `(${r2.status}) ${String(j?.error?.message || 'Google no confirmó el archivo').slice(0, 200)}` };
+    for (let i = 0; i < 30 && f.state === 'PROCESSING'; i++) { await new Promise((q) => setTimeout(q, 1500)); f = await (await fetch(`${LYRIA_ARCHIVOS()}/v1beta/${f.name}`, { headers: { 'x-goog-api-key': clave }, signal: AbortSignal.timeout(20000) })).json().catch(() => f); }
+    if (f.state && f.state !== 'ACTIVE') return { ok: false, error: 'Google no terminó de preparar el archivo (' + f.state + ').' };
+    return { ok: true, uri: f.uri, nombre: f.name };
+  } catch (e) { return { ok: false, error: e.name === 'TimeoutError' ? 'la subida tardó demasiado' : e.message }; }
+  finally { clearInterval(reloj); }
+}
+const lyriaBorrar = (clave, nombre) => { if (nombre) fetch(`${LYRIA_ARCHIVOS()}/v1beta/${nombre}`, { method: 'DELETE', headers: { 'x-goog-api-key': clave }, signal: AbortSignal.timeout(20000) }).catch(() => {}); };
 let lyriaOcupado = false;
 async function lyriaLlamar(clave, contents, wav, rotulo) {
   const t0 = Date.now(), reloj = setInterval(() => enviar('gen', { texto: `${rotulo}… ${Math.round((Date.now() - t0) / 1000)} s` }), 1000);
@@ -310,7 +337,7 @@ async function lyriaLlamar(clave, contents, wav, rotulo) {
       if (!r.ok) { const m = String(j?.error?.message || ''), est = j?.error?.status || '';
         if (conFormato && r.status === 400 && /responseFormat|response_format|AUDIO_WAV|Unknown name/i.test(m)) continue;   // sin WAV: se pide de nuevo en el formato por defecto
         const pista = r.status === 401 || r.status === 403 || /API key/i.test(m) ? 'La clave de Gemini no es válida o no tiene permiso. Revísala en ⚙.' : r.status === 429 ? 'Google ha alcanzado el límite de uso de tu cuenta. Espera un momento.' : /billing|paid tier|free tier|FAILED_PRECONDITION/i.test(m + est) ? 'Lyria 4 necesita una cuenta de Gemini con facturación activa (nivel de pago).' : /vocal|voice|sing/i.test(m) ? 'Google no admite voces en el audio de referencia. Silencia las pistas de voz y repite.' : '';
-        return { ok: false, error: `${pista ? pista + ' ' : ''}Respuesta de Google (${r.status}${est ? ' ' + est : ''}): ${m.slice(0, 400) || 'sin detalle'}` }; }
+        return { ok: false, http: r.status, error: `${pista ? pista + ' ' : ''}Respuesta de Google (${r.status}${est ? ' ' + est : ''}): ${m.slice(0, 400) || 'sin detalle'}` }; }
       const cand = j?.candidates?.[0], partes = cand?.content?.parts || [];
       const audio = partes.find((p) => (p.inlineData || p.inline_data)?.data && /^audio\//i.test((p.inlineData || p.inline_data).mimeType || (p.inlineData || p.inline_data).mime_type || 'audio/'));
       const texto = partes.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('\n').slice(0, 4000);
@@ -329,10 +356,8 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
   lyriaOcupado = true; const t0 = Date.now(); let llamadas = 0;
   try {
     const txt = (v, n) => String(v ?? '').slice(0, n), seg = Math.max(10, Math.min(300, Math.round(+o.segundos || 30)));
-    let ref = o.fuente ? Buffer.from(o.fuente) : null;
-    if (ref && ref.length > LYRIA_MAX_SUBIDA) ref = wavAMono(ref);
-    if (ref && ref.length > LYRIA_MAX_SUBIDA) return { ok: false, error: 'El tramo es demasiado largo para enviarlo como referencia. Elige menos de unos dos minutos.' };
-    const audio = ref ? [{ inlineData: { mimeType: 'audio/wav', data: ref.toString('base64') } }] : [];
+    const ref = o.fuente ? Buffer.from(o.fuente) : null;
+    const generar = async (audio) => {
     const base = `${txt(o.descripcion, 2000)}. Instrumental only, no vocals. Duration: about ${seg} seconds.`;
     let r;
     if (o.tarea === 'aislar' || o.tarea === 'retoque') {
@@ -341,21 +366,41 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
       const pide = o.tarea === 'aislar'
         ? `Isolate the ${txt(o.instrumento, 40)} stem of this uploaded instrumental track. Output only that stem, with every other instrument removed. Do not change the performance, the timing or the length.`
         : `Edit this uploaded instrumental track only between ${f(o.t0)} and ${f(o.t1)}. Change in that window: ${txt(o.cambio, 1200)}. Keep everything outside that window exactly as it is, and keep the tempo (${Math.round(+o.bpm || 120)} BPM), the key, the length and the timing of the whole track unchanged.`;
-      r = await lyriaLlamar(clave, [{ role: 'user', parts: [...audio, { text: pide }] }], true, o.tarea === 'aislar' ? `Lyria 4: aislando ${txt(o.instrumento, 30)}` : 'Lyria 4: retocando la región'); llamadas++;
+      r = await lyriaLlamar(clave, [{ role: 'user', parts: [...audio, { text: pide }] }], true, o.tarea === 'aislar' ? `Lyria 4: aislando ${txt(o.instrumento, 30)}` : 'Lyria 4: retocando la región'); if (r.ok) llamadas++;
     } else if (ref && o.tarea === 'lego') {
       // Dos pasos, como documenta Google: añadir el instrumento sobre el audio subido y, después, aislar esa pista.
       const pide = `Add one new stem to this uploaded instrumental track: ${txt(o.instrumento, 30)}. Keep every existing instrument, the tempo, the key and the structure exactly as they are. The new part: ${base}`;
       const turno1 = { role: 'user', parts: [...audio, { text: pide }] };
-      const a = await lyriaLlamar(clave, [turno1], false, 'Lyria 4: añadiendo el instrumento (1 de 2)'); llamadas++; if (!a.ok) return { ...a, llamadas };
-      r = await lyriaLlamar(clave, [turno1, { ...a.turno, role: a.turno.role || 'model' }, { role: 'user', parts: [{ text: `Isolate the ${txt(o.instrumento, 30)} stem you just added. Output only that stem, with every other instrument removed.` }] }], true, 'Lyria 4: aislando la pista (2 de 2)'); llamadas++;
-      if (!r.ok) return { ...r, error: 'El instrumento se generó, pero no se pudo aislar. ' + r.error, llamadas };
+      const a = await lyriaLlamar(clave, [turno1], false, 'Lyria 4: añadiendo el instrumento (1 de 2)'); if (!a.ok) return a; llamadas++;
+      r = await lyriaLlamar(clave, [turno1, { ...a.turno, role: a.turno.role || 'model' }, { role: 'user', parts: [{ text: `Isolate the ${txt(o.instrumento, 30)} stem you just added. Output only that stem, with every other instrument removed.` }] }], true, 'Lyria 4: aislando la pista (2 de 2)'); if (r.ok) llamadas++;
+      if (!r.ok) return { ...r, error: 'El instrumento se generó, pero no se pudo aislar. ' + r.error };
     } else if (ref) {
       const fid = Math.max(0.2, Math.min(1, +o.fidelidad || 0.7));
       const pide = `Make a new version of this uploaded instrumental track. ${fid >= 0.8 ? 'Stay very close to the original: same melody, harmony, structure, tempo and key.' : fid >= 0.5 ? 'Keep the original melody, harmony, structure, tempo and key; the arrangement and sound may change.' : 'Keep the melody and chord progression recognisable; be free with arrangement and sound.'} ${base}`;
-      r = await lyriaLlamar(clave, [{ role: 'user', parts: [...audio, { text: pide }] }], true, 'Lyria 4: generando la versión'); llamadas++;
-    } else { r = await lyriaLlamar(clave, [{ role: 'user', parts: [{ text: base }] }], true, 'Lyria 4: generando'); llamadas++; }
+      r = await lyriaLlamar(clave, [{ role: 'user', parts: [...audio, { text: pide }] }], true, 'Lyria 4: generando la versión'); if (r.ok) llamadas++;
+    } else { r = await lyriaLlamar(clave, [{ role: 'user', parts: [{ text: base }] }], true, 'Lyria 4: generando'); if (r.ok) llamadas++; }
+    return r.ok ? r : { ...r, llamadas };
+    };
+    // Cómo viaja el audio de referencia. Si cabe en la petición, va dentro. Si no (tramos largos), se sube antes con el servicio de archivos
+    // de Gemini y la petición lo cita: así llega entero y sin perder calidad. Si Google no aceptara la cita, se reenvía reducido.
+    let r, reducida = '', subido = null;
+    const dentro = (b) => [{ inlineData: { mimeType: 'audio/wav', data: b.toString('base64') } }];
+    if (!ref) r = await generar([]);
+    else if (ref.length <= LYRIA_MAX_SUBIDA) r = await generar(dentro(ref));
+    else {
+      subido = await lyriaSubir(clave, ref);
+      if (subido.ok) r = await generar([{ fileData: { mimeType: 'audio/wav', fileUri: subido.uri } }]);
+      const rechazaCita = subido.ok && r && !r.ok && r.http === 400 && !/vocal|voice|sing|PROHIBITED/i.test(r.error) && llamadas === 0;
+      if (!subido.ok || rechazaCita) {
+        let b = wavAMono(ref); reducida = 'mono'; for (const sr of [32000, 22050]) if (b.length > LYRIA_MAX_SUBIDA) { b = wavReducir(b, sr); reducida = 'mono a ' + Math.round(sr / 1000) + ' kHz'; }
+        if (b.length > LYRIA_MAX_SUBIDA) return { ok: false, error: 'El tramo es demasiado largo para enviarlo como referencia. El máximo es de unos cinco minutos.' };
+        reducida += subido.ok ? '; Google no aceptó el archivo subido' : '; no se pudo subir el archivo completo: ' + subido.error;
+        r = await generar(dentro(b));
+      }
+    }
+    if (subido?.ok) lyriaBorrar(clave, subido.nombre);
     if (!r.ok) return { ...r, llamadas };
-    return { ok: true, datos: r.datos, mime: r.mime, notas: r.texto, segundos: Math.round((Date.now() - t0) / 1000), llamadas };
+    return { ok: true, datos: r.datos, mime: r.mime, notas: r.texto, segundos: Math.round((Date.now() - t0) / 1000), llamadas, reducida };
   } finally { lyriaOcupado = false; enviar('gen', { texto: '' }); }
 });
 

@@ -244,6 +244,17 @@ function dibujarArreglo() {
       g.globalAlpha = 1;
     }
   }
+  // La IA está trabajando sobre este tramo: brillo de colores en movimiento mientras dura
+  if (A.iaObra) { const o = A.iaObra, x0 = Math.max(0, xDe(o.ini)), x1 = Math.min(w, xDe(o.fin)), seg = performance.now() / 1000;
+    const fs = F.filter((f) => f.tipo === 'pista' && (!o.pistas || o.pistas.includes(f.t.id))), rects = fs.length && o.pistas ? fs.map((f) => [REGLA + f.y - A.scrollY + 1, f.h - 2]) : [[REGLA, Math.min(h - REGLA, F.total - A.scrollY)]];
+    if (x1 > x0) for (const [y0, hh] of rects) { if (y0 > h || y0 + hh < REGLA) continue;
+      const largo = 420, d = (seg * 160) % largo, gr = g.createLinearGradient(x0 - largo + d, 0, x0 + d, 0); [['#f472b6', 0], ['#fbbf24', 0.2], ['#34d399', 0.4], ['#60a5fa', 0.6], ['#a78bfa', 0.8], ['#f472b6', 1]].forEach(([c, p]) => gr.addColorStop(p, c));
+      g.save(); g.beginPath(); g.roundRect(x0, y0, x1 - x0, hh, 5); g.clip();
+      // el degradado se repite a lo ancho
+      g.globalAlpha = 0.20 + 0.08 * Math.sin(seg * 3); for (let x = x0 - largo + d; x < x1; x += largo) { const gg = g.createLinearGradient(x, 0, x + largo, 0); [['#f472b6', 0], ['#fbbf24', 0.2], ['#34d399', 0.4], ['#60a5fa', 0.6], ['#a78bfa', 0.8], ['#f472b6', 1]].forEach(([c, p]) => gg.addColorStop(p, c)); g.fillStyle = gg; g.fillRect(x, y0, largo, hh); }
+      // una franja de luz que cruza el tramo
+      const bx = x0 + (((seg * 0.55) % 1) * (x1 - x0 + 160)) - 80, luz = g.createLinearGradient(bx - 80, 0, bx + 80, 0); luz.addColorStop(0, 'rgba(255,255,255,0)'); luz.addColorStop(0.5, 'rgba(255,255,255,.28)'); luz.addColorStop(1, 'rgba(255,255,255,0)'); g.globalAlpha = 1; g.fillStyle = luz; g.fillRect(bx - 80, y0, 160, hh);
+      g.restore(); g.strokeStyle = gr; g.lineWidth = 2; g.beginPath(); g.roundRect(x0 + 1, y0 + 1, Math.max(2, x1 - x0 - 2), hh - 2, 5); g.stroke(); g.lineWidth = 1; } }
   if (A.magia) { const fm = F.find((f) => f.tipo === 'pista' && f.t.id === A.magia.pista); if (fm) { const x0 = xDe(A.magia.ini), x1 = xDe(A.magia.fin), y0 = REGLA + fm.y - A.scrollY, gr = g.createLinearGradient(x0, 0, Math.max(x1, x0 + 1), 0); [['#f472b6', 0], ['#fbbf24', 0.25], ['#34d399', 0.5], ['#60a5fa', 0.75], ['#a78bfa', 1]].forEach(([c, p]) => gr.addColorStop(p, c)); g.save(); g.globalAlpha = 0.2; g.fillStyle = gr; g.fillRect(x0, y0, x1 - x0, fm.h); g.globalAlpha = 1; g.strokeStyle = gr; g.lineWidth = 2; g.strokeRect(x0 + 1, y0 + 1, Math.max(0, x1 - x0 - 2), fm.h - 2); g.restore(); } }
   if (arr.caja) { const c = arr.caja; g.strokeStyle = '#8b5cf6'; g.fillStyle = 'rgba(139,92,246,.12)'; g.fillRect(c.x0, c.y0, c.x1 - c.x0, c.y1 - c.y0); g.strokeRect(c.x0 + 0.5, c.y0 + 0.5, c.x1 - c.x0, c.y1 - c.y0); }
   g.restore();
