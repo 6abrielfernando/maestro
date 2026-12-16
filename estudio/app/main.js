@@ -358,7 +358,8 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
     const txt = (v, n) => String(v ?? '').slice(0, n), seg = Math.max(10, Math.min(300, Math.round(+o.segundos || 30)));
     const ref = o.fuente ? Buffer.from(o.fuente) : null;
     const generar = async (audio) => {
-    const base = `${txt(o.descripcion, 2000)}. Instrumental only, no vocals. Duration: about ${seg} seconds.`;
+    const ritmo = +o.bpm > 20 ? ` Tempo: exactly ${Math.round(+o.bpm * 100) / 100} BPM, perfectly steady from start to end, no tempo drift, no rubato, on the grid.` : '';
+    const base = `${txt(o.descripcion, 2000)}. Instrumental only, no vocals. Duration: about ${seg} seconds.${ritmo}`;
     let r;
     if (o.tarea === 'aislar' || o.tarea === 'retoque') {
       if (!ref) return { ok: false, error: 'Falta el audio sobre el que trabajar.' };
@@ -369,7 +370,7 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
       r = await lyriaLlamar(clave, [{ role: 'user', parts: [...audio, { text: pide }] }], true, o.tarea === 'aislar' ? `Lyria 4: aislando ${txt(o.instrumento, 30)}` : 'Lyria 4: retocando la región'); if (r.ok) llamadas++;
     } else if (ref && o.tarea === 'lego') {
       // Dos pasos, como documenta Google: añadir el instrumento sobre el audio subido y, después, aislar esa pista.
-      const pide = `Add one new stem to this uploaded instrumental track: ${txt(o.instrumento, 30)}. Keep every existing instrument, the tempo, the key and the structure exactly as they are. The new part: ${base}`;
+      const pide = `Add one new stem to this uploaded instrumental track: ${txt(o.instrumento, 30)}. Keep every existing instrument, the tempo, the key and the structure exactly as they are, and keep the new part locked to the beat of the uploaded track, starting at the same instant. The new part: ${base}`;
       const turno1 = { role: 'user', parts: [...audio, { text: pide }] };
       const a = await lyriaLlamar(clave, [turno1], false, 'Lyria 4: añadiendo el instrumento (1 de 2)'); if (!a.ok) return a; llamadas++;
       r = await lyriaLlamar(clave, [turno1, { ...a.turno, role: a.turno.role || 'model' }, { role: 'user', parts: [{ text: `Isolate the ${txt(o.instrumento, 30)} stem you just added. Output only that stem, with every other instrument removed.` }] }], true, 'Lyria 4: aislando la pista (2 de 2)'); if (r.ok) llamadas++;

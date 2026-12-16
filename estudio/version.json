@@ -1,11 +1,11 @@
 {
  "version": "0.8.32",
- "notas": "Alt + arrastrar de lado desliza el audio dentro del evento; con varios seleccionados, todos se mueven lo mismo. Tecla X: fundido cruzado entre eventos que se pisan.",
+ "notas": "Lo que genera Lyria se ajusta solo al tempo del proyecto. Alt + arrastrar desliza el audio de varios eventos a la vez. Tecla X: fundido cruzado.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "23cebf1cde6951af0e8f78baf050e883c2322fe8d14aa7f739ae4edf430dcb3a",
-  "main.js": "61b16f32b401453631213f6b3a3eef8708a7798b75290435b43879edab41e289",
+  "main.js": "402878109da3e039f571b0544e51c97c8cf53008f72e1ed2d7ad9e6f6365212b",
   "preload.js": "989d70862efbed5a01430ceb74dc556dec62dc41fb2571ec786a168fcde4fbff",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
   "package.json": "3dcfa8e1167bffe6d8b817af93a8c4d7734413dde06079e7e2903c7425a632c9",
@@ -14,7 +14,7 @@
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
   "ui/app.js": "b764d8581159dfcd6888310c9d8b17c45264b673ac01e74ad968cebeb18160cf",
   "ui/arreglo.js": "bc26eb37c66cce6ca42a0a86fc742749c5d3cdd340e03748a7bcc83b6b20aca9",
-  "ui/asistente.js": "679e79ed15e69e235e66f045db7b7856314ca356165c045f8e78418494c6af46",
+  "ui/asistente.js": "8041f144affd94b006b627509d867b8d9ecfcb672e95f0a779531e26200b83be",
   "ui/editor-audio.js": "9cc35a6365a55900bf968921e72d8c8035e775641486ba4dc2ddc604172d041c",
   "ui/estilo.css": "19b8cd62977557c68c6407ba0b2a27d3f3f0d1e2bc0bfa4842ee3a001f1117ed",
   "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
