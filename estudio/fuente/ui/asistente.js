@@ -342,7 +342,7 @@ async function iaEjecutar(nombre, e) {
       else if (pSel && modo === 'instrumento' && e.destino !== 'nueva' && libre(pSel)) { t = pSel; donde = 'en la pista seleccionada «' + t.nombre + '»'; }
       else { t = nuevaPista('audio', nombre); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); donde = 'en la pista nueva «' + t.nombre + '»'; if (modo === 'reinterpretar' && sustituir) donde += ' (la original no es de audio y queda como estaba)'; }
       t.clips.push(evento); A.selPista = t.id; A.selClips = new Set([evento.id]); IA.seleccion = null; A.magia = null;
-      return `Audio generado con ${motor === 'lyria' ? 'Lyria 4' : 'ACE-Step'} (${Math.round(nuevo.duration)} s, ${r.segundos} s de espera), ${donde}.${motor === 'lyria' ? ` Peticiones a Google: ${r.llamadas} (${(r.llamadas * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${r.reducida ? ' El tramo era largo y el audio de referencia se envió reducido (' + r.reducida + ').' : ''}` : ''}${cambio} Tarea: ${tarea}${tarea === 'cover' ? ', fidelidad ' + fid : ''}. Prompt enviado: ${descripcion}`; }
+      return `Audio generado con ${motor === 'lyria' ? 'Lyria 4' : 'ACE-Step'} (${Math.round(nuevo.duration)} s, ${r.segundos} s de espera), ${donde}.${motor === 'lyria' ? ` Peticiones a Google: ${r.llamadas} (${(r.llamadas * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${r.reducida ? ' AVISO para el usuario: el audio de referencia se envió con menos calidad (' + r.reducida + ').' : ''}` : ''}${cambio} Tarea: ${tarea}${tarea === 'cover' ? ', fidelidad ' + fid : ''}. Prompt enviado: ${descripcion}`; }
     case 'generar_con_yue2': {
       const y = await window.est.yueEstado(); if (!y.instalado) throw new Error('YuE2 no está instalado en este equipo. Se instala una vez en el PC con «Instalar YuE2 de Studio.bat». Pídeselo al usuario y no reintentes. Mientras tanto, generar_audio (ACE-Step) cubre instrumentos, versiones y reinterpretaciones.');
       if (A.grab) throw new Error('No se puede generar durante una grabación.'); if (A.motor.sonando) stop();
@@ -406,19 +406,19 @@ async function iaLyriaEdicion(e) {
     if (!r.ok) throw new Error('Lyria 4: ' + r.error);
     const nombre = String(e.nombre || (origen ? origen.nombre : 'Retoque IA')).slice(0, 40), { archivo, buf: nuevo } = await recoger(r, nombre);
     const enOrigen = !!origen && origen.tipo === 'audio' && e.destino !== 'nueva', t = pon(enOrigen ? ('IA · ' + String(e.cambio)).slice(0, 48) : nombre, archivo, Math.min(t0, Math.max(0, nuevo.duration - seg)), Math.min(seg, nuevo.duration), enOrigen); IA.seleccion = null; A.magia = null;
-    return `Región retocada con Lyria 4 (${Math.round(seg)} s), ${enOrigen ? 'sustituye la región en «' + t.nombre + '»; lo anterior queda en una capa de esa pista (botón ⧉)' : 'en la pista nueva «' + t.nombre + '»; silencia en ese tramo las pistas originales para oír solo el retoque'}. Peticiones a Google: 1 (0,10 $). Díselo al usuario. Pídele que escuche los empalmes de entrada y salida.`;
+    return `Región retocada con Lyria 4 (${Math.round(seg)} s), ${enOrigen ? 'sustituye la región en «' + t.nombre + '»; lo anterior queda en una capa de esa pista (botón ⧉)' : 'en la pista nueva «' + t.nombre + '»; silencia en ese tramo las pistas originales para oír solo el retoque'}. Peticiones a Google: 1 (0,10 $). Díselo al usuario. Pídele que escuche los empalmes de entrada y salida.${r.reducida ? ' AVISO para el usuario: el audio se envió con menos calidad (' + r.reducida + ').' : ''}`;
   }
   const lista = [...new Set((Array.isArray(e.instrumentos) ? e.instrumentos : []).map((x) => String(x || '').trim().slice(0, 40)).filter(Boolean))].slice(0, 6);
   if (!lista.length) throw new Error('Falta «instrumentos»: qué hay que aislar.');
   estado('IA: escuchando el tramo…'); const buf = await iaMezclar(P, ini, fin); if (motorEsNativo()) A.motor.enviar();
   if (iaMedir(buf, 0, buf.duration).silencio) { estado(''); throw new Error('Ese tramo está en silencio: no hay nada que aislar.'); }
-  const fuente = aWav(buf, 16), seg = (fin - ini) * neg, hechas = [], fallos = [];
+  const fuente = aWav(buf, 16), seg = (fin - ini) * neg, hechas = [], fallos = []; let menos = '';
   for (const ins of lista) { const r = await window.est.lyriaOrden({ tarea: 'aislar', fuente, instrumento: ins, segundos: seg });
     if (!r.ok) { fallos.push(`${ins}: ${r.error}`); if (r.sinClave || /clave|facturación|límite/i.test(r.error)) break; continue; }
-    const { archivo, buf: nuevo } = await recoger(r, (origen ? origen.nombre + ' · ' : '') + ins); pon(ins, archivo, 0, Math.min(seg, nuevo.duration), false); hechas.push(ins); }
+    if (r.reducida) menos = r.reducida; const { archivo, buf: nuevo } = await recoger(r, (origen ? origen.nombre + ' · ' : '') + ins); pon(ins, archivo, 0, Math.min(seg, nuevo.duration), false); hechas.push(ins); }
   estado(''); IA.seleccion = null; A.magia = null;
   if (!hechas.length) throw new Error('Lyria 4 no aisló nada. ' + fallos.join(' | '));
-  return `Aislado con Lyria 4, cada uno en su pista nueva: ${hechas.join(', ')}. Peticiones a Google: ${hechas.length} (${(hechas.length * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${fallos.length ? ' No salieron: ' + fallos.join(' | ') : ''} La pista original sigue sonando: propón silenciarla.`;
+  return `Aislado con Lyria 4, cada uno en su pista nueva: ${hechas.join(', ')}. Peticiones a Google: ${hechas.length} (${(hechas.length * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${fallos.length ? ' No salieron: ' + fallos.join(' | ') : ''}${menos ? ' AVISO para el usuario: el audio se envió con menos calidad (' + menos + ').' : ''} La pista original sigue sonando: propón silenciarla.`;
 }
 // Lo que el asistente hizo por dentro (leer notas, medir, ajustar) va plegado: una línea con los pasos y, al abrirla, el detalle.
 const IA_NOMBRES = { crear_pista: 'crear pista', ajustar_pista: 'ajustar pista', poner_efecto: 'poner efecto', quitar_efecto: 'quitar efecto', ajustar_eq: 'ajustar EQ', escribir_notas: 'escribir notas', leer_notas: 'leer notas', limpiar_midi: 'limpiar MIDI', reemplazar_notas: 'corregir notas',

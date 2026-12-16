@@ -1,11 +1,11 @@
 {
  "version": "0.8.28",
- "notas": "Animación de colores sobre el tramo mientras la IA trabaja. Lyria 4 acepta tramos de hasta 5 minutos (antes 130 segundos).",
+ "notas": "Animación de colores mientras la IA trabaja. Lyria 4: los tramos largos (hasta 5 minutos) se envían enteros y sin perder calidad, subiendo antes el audio a Google.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "arranque.js": "23cebf1cde6951af0e8f78baf050e883c2322fe8d14aa7f739ae4edf430dcb3a",
-  "main.js": "c6e877c1c271b8ad7104cca0ef32b5ee855518ba4f0d43bb12e8b8247c94c082",
+  "main.js": "61b16f32b401453631213f6b3a3eef8708a7798b75290435b43879edab41e289",
   "preload.js": "989d70862efbed5a01430ceb74dc556dec62dc41fb2571ec786a168fcde4fbff",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
   "package.json": "ef02f885f7f87c8f88897e0b0e575c5b8dcea3a0fa3a5638e376c3d7bd7d2a0b",
@@ -14,7 +14,7 @@
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
   "ui/app.js": "dd2cd06727fb163509a40adc306ab3c8fd0f71a1edf5163eb667e767971515b3",
   "ui/arreglo.js": "8589d98f01c7656819ec03d6f946b1bc97505388ee5e891c9d8c66f6d25bf399",
-  "ui/asistente.js": "b827d9f89c5fce89a878d4cb43be86d3a8c929a79645791a06f5f90825bfe6e0",
+  "ui/asistente.js": "b262a79e713f48525ad016b4cf3c320d446d8955cdcf01b3810e271a216cb3ed",
   "ui/editor-audio.js": "9cc35a6365a55900bf968921e72d8c8035e775641486ba4dc2ddc604172d041c",
   "ui/estilo.css": "9c19dfe0978c4c480c84bc6f63ad3f250753dc48f1ad73c5914d0ffd5e92ec32",
   "ui/grabador-worklet.js": "69eaffc9ebe9925126084b3eb316ec28eac4d757a74646e30932aa461b8181dd",
