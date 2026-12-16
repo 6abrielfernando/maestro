@@ -312,12 +312,13 @@ async function iaEjecutar(nombre, e) {
       if (!e.ficha || !e.tonalidad) throw new Error('Faltan «ficha» y «tonalidad».');
       const sel = iaSel(), evs = iaEventosSel(e), modo = e.modo, neg = 60 / A.P.bpm, total = finProyecto(A.P);
       const ini = clamp(Number.isFinite(+e.desde) ? +e.desde : sel ? sel.ini : evs ? evs.ini : 0, 0, 1e6);
-      let fin = Number.isFinite(+e.hasta) && +e.hasta > ini ? +e.hasta : sel && sel.fin > ini ? sel.fin : evs ? evs.fin : Math.max(total, ini + compas() * 8); fin = clamp(fin, ini + Math.ceil(10 / neg), ini + Math.floor((motor === 'lyria' ? 130 : 240) / neg));
+      let fin = Number.isFinite(+e.hasta) && +e.hasta > ini ? +e.hasta : sel && sel.fin > ini ? sel.fin : evs ? evs.fin : Math.max(total, ini + compas() * 8); fin = clamp(fin, ini + Math.ceil(10 / neg), ini + Math.floor((motor === 'lyria' ? 300 : 240) / neg));
       const seg = (fin - ini) * neg, pSel = sel && [...A.P.pistas].find((x) => x.id === sel.pista);
       const solo = (t) => { const P = JSON.parse(JSON.stringify(A.P)); for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = x.id === t.id; if (x.id === t.id) x.mute = false; } return P; };
       let fuente = null, tarea = 'text2music', origen = null, P = evs ? evs.P : JSON.parse(JSON.stringify(A.P));
       if (modo === 'instrumento') { if (!e.instrumento) throw new Error('Falta «instrumento».'); tarea = 'lego'; }
       else { origen = e.fuente ? iaPista(e.fuente) : evs ? evs.pista : modo === 'reinterpretar' ? pSel : null; if (modo === 'reinterpretar' && !origen) throw new Error('Indica en «fuente» la pista que hay que reinterpretar.'); if (origen && !evs) P = solo(origen); tarea = 'cover'; }
+      iaObra(evs ? [...new Set([...A.selClips].map((id) => A.P.pistas.find((x) => x.clips.some((c) => c.id === id))?.id).filter(Boolean))] : origen ? [origen.id] : pSel ? [pSel.id] : null, ini, fin);
       estado('IA: escuchando el contexto…');
       const buf = total > ini ? await iaMezclar(P, ini, fin) : null; if (motorEsNativo()) A.motor.enviar();
       const medida = buf ? iaMedir(buf, 0, Math.min(seg, buf.duration)) : { silencio: true };
@@ -341,7 +342,7 @@ async function iaEjecutar(nombre, e) {
       else if (pSel && modo === 'instrumento' && e.destino !== 'nueva' && libre(pSel)) { t = pSel; donde = 'en la pista seleccionada «' + t.nombre + '»'; }
       else { t = nuevaPista('audio', nombre); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); donde = 'en la pista nueva «' + t.nombre + '»'; if (modo === 'reinterpretar' && sustituir) donde += ' (la original no es de audio y queda como estaba)'; }
       t.clips.push(evento); A.selPista = t.id; A.selClips = new Set([evento.id]); IA.seleccion = null; A.magia = null;
-      return `Audio generado con ${motor === 'lyria' ? 'Lyria 4' : 'ACE-Step'} (${Math.round(nuevo.duration)} s, ${r.segundos} s de espera), ${donde}.${motor === 'lyria' ? ` Peticiones a Google: ${r.llamadas} (${(r.llamadas * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.` : ''}${cambio} Tarea: ${tarea}${tarea === 'cover' ? ', fidelidad ' + fid : ''}. Prompt enviado: ${descripcion}`; }
+      return `Audio generado con ${motor === 'lyria' ? 'Lyria 4' : 'ACE-Step'} (${Math.round(nuevo.duration)} s, ${r.segundos} s de espera), ${donde}.${motor === 'lyria' ? ` Peticiones a Google: ${r.llamadas} (${(r.llamadas * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${r.reducida ? ' El tramo era largo y el audio de referencia se envió reducido (' + r.reducida + ').' : ''}` : ''}${cambio} Tarea: ${tarea}${tarea === 'cover' ? ', fidelidad ' + fid : ''}. Prompt enviado: ${descripcion}`; }
     case 'generar_con_yue2': {
       const y = await window.est.yueEstado(); if (!y.instalado) throw new Error('YuE2 no está instalado en este equipo. Se instala una vez en el PC con «Instalar YuE2 de Studio.bat». Pídeselo al usuario y no reintentes. Mientras tanto, generar_audio (ACE-Step) cubre instrumentos, versiones y reinterpretaciones.');
       if (A.grab) throw new Error('No se puede generar durante una grabación.'); if (A.motor.sonando) stop();
@@ -386,8 +387,9 @@ async function iaPlugins() {
 async function iaLyriaEdicion(e) {
   const sel = iaSel(), evs = iaEventosSel(e), neg = 60 / A.P.bpm, total = finProyecto(A.P), origen = e.fuente ? iaPista(e.fuente) : evs ? evs.pista : null;
   const ini = clamp(Number.isFinite(+e.desde) ? +e.desde : sel ? sel.ini : evs ? evs.ini : 0, 0, 1e6);
-  let fin = Number.isFinite(+e.hasta) && +e.hasta > ini ? +e.hasta : sel && sel.fin > ini ? sel.fin : evs ? evs.fin : total; fin = clamp(fin, ini + 1, ini + Math.floor(130 / neg));
+  let fin = Number.isFinite(+e.hasta) && +e.hasta > ini ? +e.hasta : sel && sel.fin > ini ? sel.fin : evs ? evs.fin : total; fin = clamp(fin, ini + 1, ini + Math.floor(300 / neg));
   if (!(total > ini)) throw new Error('Ese tramo está vacío.');
+  iaObra(origen ? [origen.id] : null, ini, fin);
   const P = evs ? evs.P : JSON.parse(JSON.stringify(A.P)); if (origen && !evs) for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = x.id === origen.id; if (x.id === origen.id) x.mute = false; }
   const pon = (nombre, archivo, off, dur, enOrigen) => { const ev = { id: uid(), archivo, nombre, ini, off, dur, gan: 0 }; let t;
     if (enOrigen) { t = origen; capaGuardar(t, ini, fin); }
@@ -580,6 +582,7 @@ async function iaEnviar(texto, pintar) {
       for (const u of usos) {
         try { if (!tocado && !IA_SIN_CAMBIO.has(u.name)) { antes(); tocado = true; } const res = await iaEjecutar(u.name, u.input || {}); if (!IA_SIN_CAMBIO.has(u.name)) cambios = true; hecho.push({ nombre: u.name, texto: String(res) }); resultados.push({ type: 'tool_result', tool_use_id: u.id, content: res }); }
         catch (err) { resultados.push({ type: 'tool_result', tool_use_id: u.id, content: 'Error: ' + err.message, is_error: true }); hecho.push({ nombre: u.name, texto: err.message, error: true }); }
+        finally { iaObra(); }
       }
       IA.mensajes.push({ role: 'user', content: resultados }); if (cambios) estructura(); IA.vista.push({ de: 'hecho', pasos: hecho.splice(0) }); pintar(true);
     }

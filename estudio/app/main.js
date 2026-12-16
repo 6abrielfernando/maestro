@@ -299,6 +299,15 @@ function wavAMono(b) {
     return out;
   } catch { return b; }
 }
+// WAV PCM de 16 bits mono a otra frecuencia más baja (media de cada tramo: filtra y reduce a la vez)
+function wavReducir(b, srNuevo) {
+  try { if (b.toString('ascii', 0, 4) !== 'RIFF' || b.readUInt16LE(22) !== 1 || b.readUInt16LE(34) !== 16 || b.toString('ascii', 36, 40) !== 'data') return b;
+    const sr = b.readUInt32LE(24); if (srNuevo >= sr) return b; const n = (b.length - 44) >> 1, m = Math.floor(n * srNuevo / sr), out = Buffer.alloc(44 + m * 2), paso = sr / srNuevo;
+    b.copy(out, 0, 0, 44); out.writeUInt32LE(36 + m * 2, 4); out.writeUInt32LE(srNuevo, 24); out.writeUInt32LE(srNuevo * 2, 28); out.writeUInt32LE(m * 2, 40);
+    for (let i = 0; i < m; i++) { const a = Math.floor(i * paso), z = Math.min(n, Math.max(a + 1, Math.floor((i + 1) * paso))); let s = 0; for (let k = a; k < z; k++) s += b.readInt16LE(44 + k * 2); out.writeInt16LE(Math.round(s / (z - a)), 44 + i * 2); }
+    return out;
+  } catch { return b; }
+}
 let lyriaOcupado = false;
 async function lyriaLlamar(clave, contents, wav, rotulo) {
   const t0 = Date.now(), reloj = setInterval(() => enviar('gen', { texto: `${rotulo}… ${Math.round((Date.now() - t0) / 1000)} s` }), 1000);
@@ -330,8 +339,11 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
   try {
     const txt = (v, n) => String(v ?? '').slice(0, n), seg = Math.max(10, Math.min(300, Math.round(+o.segundos || 30)));
     let ref = o.fuente ? Buffer.from(o.fuente) : null;
-    if (ref && ref.length > LYRIA_MAX_SUBIDA) ref = wavAMono(ref);
-    if (ref && ref.length > LYRIA_MAX_SUBIDA) return { ok: false, error: 'El tramo es demasiado largo para enviarlo como referencia. Elige menos de unos dos minutos.' };
+    // La petición a Google tiene un tope de tamaño. Un tramo largo se envía con menos calidad, por pasos, hasta que cabe: mono, 32 kHz, 22 kHz.
+    let reducida = '';
+    if (ref && ref.length > LYRIA_MAX_SUBIDA) { ref = wavAMono(ref); reducida = 'mono'; }
+    for (const sr of [32000, 22050]) if (ref && ref.length > LYRIA_MAX_SUBIDA) { ref = wavReducir(ref, sr); reducida = 'mono a ' + Math.round(sr / 1000) + ' kHz'; }
+    if (ref && ref.length > LYRIA_MAX_SUBIDA) return { ok: false, error: 'El tramo es demasiado largo para enviarlo como referencia. El máximo es de unos cinco minutos.' };
     const audio = ref ? [{ inlineData: { mimeType: 'audio/wav', data: ref.toString('base64') } }] : [];
     const base = `${txt(o.descripcion, 2000)}. Instrumental only, no vocals. Duration: about ${seg} seconds.`;
     let r;
@@ -355,7 +367,7 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
       r = await lyriaLlamar(clave, [{ role: 'user', parts: [...audio, { text: pide }] }], true, 'Lyria 4: generando la versión'); llamadas++;
     } else { r = await lyriaLlamar(clave, [{ role: 'user', parts: [{ text: base }] }], true, 'Lyria 4: generando'); llamadas++; }
     if (!r.ok) return { ...r, llamadas };
-    return { ok: true, datos: r.datos, mime: r.mime, notas: r.texto, segundos: Math.round((Date.now() - t0) / 1000), llamadas };
+    return { ok: true, datos: r.datos, mime: r.mime, notas: r.texto, segundos: Math.round((Date.now() - t0) / 1000), llamadas, reducida };
   } finally { lyriaOcupado = false; enviar('gen', { texto: '' }); }
 });
 

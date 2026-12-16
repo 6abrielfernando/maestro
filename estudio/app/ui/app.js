@@ -456,6 +456,14 @@ function conGrupo(ids) {
   }
   return res;
 }
+// ---------- animación mientras la IA trabaja sobre un tramo ----------
+let obraRaf = 0;
+/** Marca el tramo (y las pistas, o null para todas) sobre el que trabaja la IA. Sin argumentos, lo apaga. */
+function iaObra(pistas, ini, fin) {
+  A.iaObra = pistas === undefined || !(fin > ini) ? null : { pistas: pistas && pistas.length ? pistas : null, ini, fin };
+  const paso = () => { obraRaf = 0; if (!A.iaObra) { pintar(); return; } dibujarArreglo(); obraRaf = requestAnimationFrame(paso); };
+  if (A.iaObra) { if (!obraRaf) obraRaf = requestAnimationFrame(paso); } else pintar();
+}
 // ---------- capas: el historial de una pista. Lo que la IA sustituye no se borra: baja a una capa. Solo suena lo que está en la pista (arriba). ----------
 /** Saca de la pista lo que hay entre ini y fin (negras) y lo guarda como capa. Devuelve la capa, o null si no había nada. */
 function capaGuardar(t, ini, fin, nombre) {
