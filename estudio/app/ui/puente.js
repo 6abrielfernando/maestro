@@ -3,19 +3,27 @@
 const PUENTE = { canal: null, pads: null, cmds: null };
 const puentePista = (id) => { const t = [...A.P.pistas, ...(A.P.rack || []), A.P.master].find((x) => x.id === id); if (!t) throw new Error('Esa pista ya no existe.'); return t; };
 let puenteRepinta = 0; const puentePintar = () => { clearTimeout(puenteRepinta); puenteRepinta = setTimeout(() => { pintarCabeceras(); pintarInspector(); pintarMezclador(); }, 120); };
-// Mezcla a una pista de audio nueva lo que suena en la pista seleccionada (entre localizadores si hay ciclo, o todo), y enmudece la original
+// Bounce: mezcla a una pista de audio nueva. Siempre pregunta qué mezclar: solo las pistas seleccionadas, o todo lo que se escucha.
+// Entre localizadores si hay ciclo; si no, todo el proyecto.
 async function bouncePista() {
-  const t = pista(A.selPista); if (!t || t.tipo === 'carpeta') return aviso('Selecciona la pista que quieres bouncear.');
-  if (A.grab) return; if (A.motor.sonando) stop();
+  if (A.grab) return; const sel = pistasSel().filter((t) => t.tipo !== 'rack'), hojas = [...new Set(sel.flatMap((t) => (t.tipo === 'carpeta' ? descendientes(t) : [t])))];
   const ini = A.loc.ciclo && A.loc.r > A.loc.l ? A.loc.l : 0, fin = A.loc.ciclo && A.loc.r > A.loc.l ? A.loc.r : finProyecto(A.P); if (fin <= ini) return aviso('No hay nada que bouncear.');
-  estado('Bounce de «' + t.nombre + '»…');
+  const nombres = hojas.slice(0, 3).map((t) => '«' + t.nombre + '»').join(', ') + (hojas.length > 3 ? ' y ' + (hojas.length - 3) + ' más' : '');
+  const v = await dialogo('Bounce', [{ id: 'que', etiqueta: 'Qué quieres mezclar', tipo: 'sel', valor: hojas.length ? 'sel' : 'todo', opciones: [...(hojas.length ? [{ v: 'sel', t: (hojas.length === 1 ? 'Solo la pista seleccionada: ' : 'Solo las ' + hojas.length + ' pistas seleccionadas: ') + nombres }] : []), { v: 'todo', t: 'Todo lo que se escucha' }] },
+    { id: 'tramo', etiqueta: 'Tramo', tipo: 'sel', valor: 'x', opciones: [{ v: 'x', t: A.loc.ciclo && A.loc.r > A.loc.l ? 'Entre los localizadores (el ciclo está activo)' : 'Todo el proyecto' }] }], 'Hacer el bounce'); if (!v) return;
+  if (A.motor.sonando) stop(); const soloSel = v.que === 'sel', ids = new Set(hojas.map((t) => t.id)), rotulo = soloSel ? (hojas.length === 1 ? hojas[0].nombre : hojas.length + ' pistas') : 'Mezcla';
+  estado('Bounce de ' + (soloSel ? rotulo : 'todo lo que se escucha') + '…');
   try {
-    const P = JSON.parse(JSON.stringify(A.P)); for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = x.id === t.id; if (x.id === t.id) x.mute = false; }
+    const P = JSON.parse(JSON.stringify(A.P)); if (soloSel) for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = ids.has(x.id); if (ids.has(x.id)) x.mute = false; }
     const buf = await iaMezclar(P, ini, fin); if (motorEsNativo()) A.motor.enviar();
-    if (iaMedir(buf, 0, buf.duration).silencio) return aviso('Esa pista está en silencio en ese tramo.');
-    antes(); const archivo = await window.est.escribirAudio(A.dir, 'Bounce ' + t.nombre + '.wav', aWav(buf, 24)); A.bufs.set(archivo, buf);
-    const n = nuevaPista('audio', t.nombre + ' (bounce)'), i = A.P.pistas.indexOf(t); A.P.pistas.splice(i < 0 ? A.P.pistas.length : i + 1, 0, n); if (t.carpeta) n.carpeta = t.carpeta;
-    n.clips.push({ id: uid(), archivo, nombre: n.nombre, ini, off: 0, dur: Math.min(buf.duration, (fin - ini) * 60 / A.P.bpm), gan: 0 }); t.mute = true; A.selPista = n.id; estructura(); aviso('Bounce hecho. La pista original queda enmudecida.', 5000);
+    if (iaMedir(buf, 0, buf.duration).silencio) return aviso(soloSel ? 'Esas pistas están en silencio en ese tramo.' : 'No suena nada en ese tramo.');
+    antes(); const archivo = await window.est.escribirAudio(A.dir, 'Bounce ' + rotulo + '.wav', aWav(buf, 24)); A.bufs.set(archivo, buf);
+    const n = nuevaPista('audio', soloSel && hojas.length === 1 ? hojas[0].nombre + ' (bounce)' : soloSel ? 'Bounce de ' + hojas.length + ' pistas' : 'Bounce de la mezcla');
+    const ult = soloSel ? hojas[hojas.length - 1] : null, i = ult ? A.P.pistas.indexOf(ult) : -1; A.P.pistas.splice(i < 0 ? A.P.pistas.length : i + 1, 0, n); if (ult?.carpeta) n.carpeta = ult.carpeta;
+    n.clips.push({ id: uid(), archivo, nombre: n.nombre, ini, off: 0, dur: Math.min(buf.duration, (fin - ini) * 60 / A.P.bpm), gan: 0 });
+    // Para no oír lo mismo dos veces: con una selección se enmudecen las originales; con toda la mezcla, la pista nueva entra enmudecida.
+    if (soloSel) for (const t of hojas) t.mute = true; else n.mute = true;
+    A.selPista = n.id; A.selPistas = null; estructura(); aviso(soloSel ? 'Bounce hecho. ' + (hojas.length === 1 ? 'La pista original queda enmudecida.' : 'Las pistas originales quedan enmudecidas.') : 'Bounce hecho. La pista nueva entra enmudecida, para no doblar la mezcla.', 6000);
   } finally { estado(''); }
 }
 // Transporta las notas de los eventos MIDI seleccionados (o de la selección del editor de teclas)

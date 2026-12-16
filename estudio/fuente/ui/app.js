@@ -92,8 +92,10 @@ async function iniciarAudio() {
   if (A.aj.salida && A.ctx.setSinkId) A.ctx.setSinkId(A.aj.salida).catch(() => {});
   await A.ctx.audioWorklet.addModule('grabador-worklet.js');
 }
+/** El proyecto tal como va al disco: lleva dentro la conversación con el asistente, que no forma parte de deshacer. */
+function serieProyecto() { const conv = typeof iaParaGuardar === 'function' ? iaParaGuardar() : null; return JSON.stringify(conv ? { ...A.P, asistente: conv } : A.P); }
 async function ponerProyecto(P, dir, archivo) {
-  P.rack ||= [];
+  P.rack ||= []; const conv = P.asistente; delete P.asistente; if (typeof iaCargar === 'function') iaCargar(conv);
   A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
   await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } A.motor = crearMotor(P); pintarMotor();
@@ -142,10 +144,10 @@ async function abrirProyecto(ruta) {
 async function guardar(como) {
   A.P.loc = A.loc; A.P.vista = await capturarVista(); if (motorEsNativo()) await A.motor.estados();
   if (!A.archivo || como) {
-    const r = await window.est.guardarComo(A.dir, JSON.stringify(A.P), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
+    const r = await window.est.guardarComo(A.dir, serieProyecto(), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
     A.dir = r.dir; A.archivo = r.archivo; A.P.nombre = r.nombre;
   }
-  await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); A.sucio = false; titulo(); aviso('Proyecto guardado.', 2000); return true;
+  await window.est.guardar(A.dir, A.archivo, serieProyecto()); A.sucio = false; titulo(); aviso('Proyecto guardado.', 2000); return true;
 }
 
 // ---------- pistas ----------
@@ -171,14 +173,33 @@ function moverPista(t, d) {
   const grupo = A.P.pistas.filter((x) => padreDe(x) === padreDe(t)), j = grupo.indexOf(t) + d; if (!grupo[j]) return;
   antes(); const a = A.P.pistas.indexOf(t), b = A.P.pistas.indexOf(grupo[j]); [A.P.pistas[a], A.P.pistas[b]] = [A.P.pistas[b], A.P.pistas[a]]; estructura();
 }
-// Soltar una pista arrastrada: antes o después de otra, o dentro de una carpeta
-function soltarPista(t, d, modo) {
-  if (t === d || (t.tipo === 'carpeta' && dentroDe(d, t))) return;
-  antes(); const L = A.P.pistas; L.splice(L.indexOf(t), 1);
-  if (modo === 'dentro') { t.carpeta = d.id; d.cerrada = false; L.push(t); }
-  else { const p = padreDe(d); if (p) t.carpeta = p.id; else delete t.carpeta; L.splice(L.indexOf(d) + (modo === 'despues' ? 1 : 0), 0, t); }
-  A.selPista = t.id; estructura();
+// ---------- selección de varias pistas ----------
+// A.selPista es la pista principal (la del inspector). A.selPistas guarda el conjunto cuando hay varias. Si alguien cambia A.selPista
+// por su cuenta y deja de estar en el conjunto, el conjunto ya no vale: manda la principal.
+const hayVarias = () => !!A.selPistas && A.selPistas.size > 1 && A.selPistas.has(A.selPista);
+/** Pistas seleccionadas, en el orden en que se ven. */
+function pistasSel() { if (!hayVarias()) { const t = pista(A.selPista); return t && t.id !== 'master' ? [t] : []; } return pistasVista(true).filter((t) => A.selPistas.has(t.id)); }
+/** Clic en una cabecera. Con Mayús: el tramo desde la última pista marcada hasta esta. Con Ctrl (Cmd en Mac): añade o quita esta. */
+function elegirPista(t, e) {
+  const vis = pistasVista(false), ctrl = e && (MAC ? e.metaKey : e.ctrlKey);
+  if (e?.shiftKey && pista(A.anclaPista)) { const a = vis.findIndex((x) => x.id === A.anclaPista), b = vis.indexOf(t); if (a >= 0 && b >= 0) { A.selPistas = new Set(vis.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.id)); A.selPista = t.id; return; } }
+  if (ctrl) { const s = hayVarias() ? new Set(A.selPistas) : new Set(A.selPista ? [A.selPista] : []); if (s.has(t.id) && s.size > 1) { s.delete(t.id); A.selPistas = s; A.selPista = [...s][s.size - 1]; } else { s.add(t.id); A.selPistas = s; A.selPista = t.id; } A.anclaPista = t.id; return; }
+  A.selPistas = new Set([t.id]); A.selPista = t.id; A.anclaPista = t.id;
 }
+// Soltar pistas arrastradas: antes o después de otra, o dentro de una carpeta. Las hijas de una carpeta que también se mueve viajan con ella.
+function soltarPistas(ts, d, modo) {
+  ts = ts.filter((t) => !ts.some((c) => c.tipo === 'carpeta' && c !== t && dentroDe(t, c)));
+  if (!ts.length || ts.includes(d) || ts.some((t) => t.tipo === 'carpeta' && dentroDe(d, t))) return;
+  antes(); const L = A.P.pistas; for (const t of ts) L.splice(L.indexOf(t), 1);
+  if (modo === 'dentro') { for (const t of ts) t.carpeta = d.id; d.cerrada = false; L.push(...ts); }
+  else { const p = padreDe(d); for (const t of ts) { if (p) t.carpeta = p.id; else delete t.carpeta; } L.splice(L.indexOf(d) + (modo === 'despues' ? 1 : 0), 0, ...ts); }
+  estructura();
+}
+function soltarPista(t, d, modo) { A.selPista = t.id; soltarPistas([t], d, modo); }
+/** Enmudece o pone en solo todas las seleccionadas: si ya lo están todas, lo quita. */
+function conmutarSel(k) { const ts = pistasSel().flatMap((t) => (t.tipo === 'carpeta' ? descendientes(t) : [t])); if (!ts.length) return; antes(); const v = !ts.every((t) => t[k]); for (const t of new Set(ts)) t[k] = v; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }
+/** Nueva carpeta con todas las pistas seleccionadas dentro. */
+function carpetaConSel() { const ts = pistasSel(); if (!ts.length) return; const c = anadirCarpeta(ts[0]); for (const t of ts.slice(1)) if (t !== c && !(t.tipo === 'carpeta' && dentroDe(c, t))) t.carpeta = c.id; A.selPistas = new Set([c.id]); estructura(); }
 async function anadirPista(tipo, opciones = {}) {
   if (tipo === 'carpeta') return anadirCarpeta();
   const NOM = { audio: 'Audio', inst: 'Instrumento', fx: 'FX', grupo: 'Grupo' }, n = A.P.pistas.filter((t) => t.tipo === tipo).length + 1;
@@ -207,6 +228,12 @@ function destinos(t) {
   return l;
 }
 async function borrarPistas() {
+  if (hayVarias()) { const ts = pistasSel().filter((t) => t.tipo !== 'rack'); if (!ts.length) return;
+    if (ts.some((t) => t.clips?.length) && (await window.est.confirmar(`¿Suprimir ${ts.length} pistas y sus eventos?`, 'Las carpetas se quitan; sus pistas no seleccionadas siguen en el proyecto.', ['Suprimir', 'Cancelar'])) !== 0) return;
+    antes(); for (const t of ts) { if (t.tipo === 'carpeta') for (const h of hijas(t)) { if (t.carpeta) h.carpeta = t.carpeta; else delete h.carpeta; } }
+    const fuera = new Set(ts.map((t) => t.id)); A.P.pistas = A.P.pistas.filter((x) => !fuera.has(x.id));
+    for (const x of A.P.pistas) { if (fuera.has(x.out)) x.out = 'master'; if (fuera.has(x.carpeta)) delete x.carpeta; x.envios = (x.envios || []).map((e) => (e && fuera.has(e.a) ? null : e)); }
+    A.selPista = A.P.pistas[0]?.id || null; A.selPistas = null; estructura(); return; }
   const t = pista(A.selPista); if (!t || t.id === 'master') return;
   if (t.tipo === 'rack') return quitarDelRack(t);
   if (t.tipo === 'carpeta') { antes(); for (const h of hijas(t)) { if (t.carpeta) h.carpeta = t.carpeta; else delete h.carpeta; } A.P.pistas = A.P.pistas.filter((x) => x !== t); A.selPista = A.P.pistas[0]?.id || null; estructura(); return aviso('Carpeta suprimida. Sus pistas siguen en el proyecto.', 3000); }
@@ -617,7 +644,7 @@ function comando(id) {
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
     plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), bounce: () => bouncePista(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
-    cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
+    cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, serieProyecto()); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();
 }
@@ -644,8 +671,8 @@ const ACC = {
   rejillaAlt: () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); },
   seguirAlt: () => alternarSeguir(),
   zoomMas: () => zoomTeclado(1.3), zoomMenos: () => zoomTeclado(1 / 1.3),
-  pistaMute: () => { const t = pista(A.selPista); if (!t) return; antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); },
-  pistaSolo: () => { const t = pista(A.selPista); if (!t) return; antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); },
+  pistaMute: () => conmutarSel('mute'),
+  pistaSolo: () => conmutarSel('solo'),
 };
 function zoomTeclado(f) { if (A.focoEditor && A.editor?.zoomTecla) return A.editor.zoomTecla(f);   // con el editor activo, el zoom es del editor
   const c = A.cursor, x = (c - A.scrollX) * A.zoom; A.zoom = clamp(A.zoom * f, 2, 600); A.scrollX = Math.max(0, c - x / A.zoom); pintar(); }
