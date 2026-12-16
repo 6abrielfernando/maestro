@@ -303,6 +303,7 @@ lienzo.addEventListener('pointerdown', (e) => {
   if (e.button === 1) { e.preventDefault(); cerrarFlotantes(); lienzo.setPointerCapture(e.pointerId); const p = pos(e); arr.arrastre = { tipo: 'mano', x0: p.x, y0: p.y, sx: A.scrollX, sy: A.scrollY }; lienzo.style.cursor = 'grabbing'; return; }
   if (e.button !== 0) return; cerrarFlotantes(); document.activeElement?.blur?.(); A.ctx?.resume(); A.focoEditor = false;
   const { x, y } = pos(e), b = bDe(x); lienzo.setPointerCapture(e.pointerId);
+  A.rejilla.inv = y > REGLA && (e.ctrlKey || (MAC && e.metaKey)) && A.rejilla.on;   // Ctrl mantenida: sin imán mientras dure
   if (y < REGLA) {
     if (MAC ? e.metaKey : e.ctrlKey) { A.loc.l = ajustar(b); if (A.loc.r < A.loc.l) A.loc.r = A.loc.l; pintarTransporte(); pintar(); return; }
     if (e.altKey) { A.loc.r = ajustar(b); if (A.loc.l > A.loc.r) A.loc.l = A.loc.r; pintarTransporte(); pintar(); return; }
@@ -344,7 +345,8 @@ lienzo.addEventListener('pointermove', (e) => {
     estado(h.fund ? `${h.fund === 'in' ? 'Fundido de entrada' : 'Fundido de salida'}: ${fmtFundido(h.c[h.fund === 'in' ? 'fin' : 'fout'] || 0)} · ${CURVAS_FUNDIDO[h.c[h.fund === 'in' ? 'cin' : 'cout'] | 0]} · arrastra para cambiarlo, botón derecho para la curva` : ''); return;
   }
   if (d.tipo === 'mano') { A.scrollX = Math.max(0, d.sx - (x - d.x0) / A.zoom); A.scrollY = Math.max(0, d.sy - (y - d.y0)); pintar(); return; }
-  A.rejilla.inv = e.shiftKey && (d.tipo === 'mover' || d.tipo === 'borde');
+  // Mayús invierte el imán al mover o recortar. Ctrl mantenida lo apaga mientras dure (si estaba encendido).
+  A.rejilla.inv = ((e.ctrlKey || (MAC && e.metaKey)) && A.rejilla.on) || (e.shiftKey && (d.tipo === 'mover' || d.tipo === 'borde'));
   if (d.tipo === 'cursor') { irA(ajustar(Math.max(0, b))); return; }
   if (d.tipo === 'magia') { const b1 = Math.max(0, ajustar(b)); A.magia.ini = Math.min(d.b0, b1); A.magia.fin = Math.max(d.b0, b1); pintar(); return; }
   if (d.tipo === 'punto') { const y0 = REGLA + d.f.y - A.scrollY, i = d.a.puntos.indexOf(d.p), min = i > 0 ? d.a.puntos[i - 1].t : 0, max = i < d.a.puntos.length - 1 ? d.a.puntos[i + 1].t : Infinity; d.p.t = clamp(ajustar(b), min, max); d.p.v = valAuto(d.f.param, (y0 + d.f.h - 5 - y) / (d.f.h - 10)); estado(`${autoInfo(d.f.param).nombre}: ${d.f.param === 'pan' ? (d.p.v * 100).toFixed(0) : fmtDb(d.p.v) + ' dB'}`); pintar(); return; }
