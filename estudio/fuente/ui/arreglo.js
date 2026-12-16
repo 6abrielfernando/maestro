@@ -320,7 +320,8 @@ lienzo.addEventListener('pointerdown', (e) => {
   const t = f.t; if (A.selPista !== t.id) { A.selPista = t.id; pintarCabeceras(); pintarInspector(); pintarMezclador(); }
   const c = h.c;
   if (c) {
-    if (A.herramienta === 'div' || (A.herramienta === 'sel' && e.altKey && !h.borde && false)) { dividirEn(ajustar(b), conGrupo([c.id])); return; }
+    // Cortar: si el evento pulsado está entre varios seleccionados, se cortan todos en ese punto; si no, solo él
+    if (A.herramienta === 'div') { dividirEn(ajustar(b), conGrupo(A.selClips.has(c.id) && A.selClips.size > 1 ? A.selClips : [c.id])); return; }
     if (A.herramienta === 'bor') { A.selClips = new Set([c.id]); suprimir(); return; }
     if (A.herramienta === 'mut') { A.selClips = new Set([c.id]); enmudecerEventos(); return; }
     if (e.shiftKey) { if (A.selClips.has(c.id)) A.selClips.delete(c.id); else A.selClips.add(c.id); pintar(); return; }
@@ -328,7 +329,7 @@ lienzo.addEventListener('pointerdown', (e) => {
     if (h.gan) { arr.arrastre = { tipo: 'ganancia', c, y0: y, movido: false, orig: clipsFundido(c).map((q) => ({ q, g: q.gan || 0 })) }; pintar(); return; }
     if (h.fund) { arr.arrastre = { tipo: 'fundido', lado: h.fund, c, movido: false, x0: x }; pintar(); return; }
     const ids = [...conGrupo(A.selClips)];
-    arr.arrastre = { tipo: h.borde ? 'borde' : 'mover', borde: h.borde, c, t, b0: b, x0: x, y0: y, movido: false, copia: e.altKey && !h.borde, orig: ids.map((id) => { const cc = clip(id), tt = pistaDeClip(id); return { c: cc, t: tt, ini: cc.ini, off: cc.off, dur: cc.dur, len: cc.len, fila: A.P.pistas.indexOf(tt) }; }) };
+    arr.arrastre = { tipo: h.borde ? 'borde' : 'mover', borde: h.borde, c, t, b0: b, x0: x, y0: y, movido: false, copia: e.altKey && !h.borde, corteAlt: e.altKey && !h.borde ? ajustar(b) : null, orig: ids.map((id) => { const cc = clip(id), tt = pistaDeClip(id); return { c: cc, t: tt, ini: cc.ini, off: cc.off, dur: cc.dur, len: cc.len, fila: A.P.pistas.indexOf(tt) }; }) };
     pintar(); return;
   }
   if (A.herramienta === 'dib' && t.tipo === 'inst') { antes(); const ini = ajustar(b, true) > b ? ajustar(b, true) - A.rejilla.div : ajustar(b, true), n = { id: uid(), nombre: t.nombre, ini: Math.max(0, ini), len: Math.max(A.rejilla.div, 1), notas: [] }; t.clips.push(n); A.selClips = new Set([n.id]); arr.arrastre = { tipo: 'crear', c: n }; pintar(); return; }
@@ -337,7 +338,7 @@ lienzo.addEventListener('pointerdown', (e) => {
 lienzo.addEventListener('pointermove', (e) => {
   const { x, y } = pos(e), b = bDe(x), d = arr.arrastre;
   if (!d) { // cursor según lo que hay debajo
-    if (A.herramienta !== 'sel') return; const h = y > REGLA ? clipEn(x, y) : {}; lienzo.style.cursor = h.gan ? 'ns-resize' : h.fund ? 'col-resize' : h.borde ? 'ew-resize' : h.f?.tipo === 'auto' ? 'crosshair' : 'default';
+    if (A.herramienta !== 'sel') return; const h = y > REGLA ? clipEn(x, y) : {}; lienzo.style.cursor = h.gan ? 'ns-resize' : h.fund ? 'col-resize' : h.borde ? 'ew-resize' : h.f?.tipo === 'auto' ? 'crosshair' : e.altKey && h.c ? 'col-resize' : 'default'; arr.sobreEv = !!(h.c && !h.borde && !h.gan && !h.fund);
     const sobre = h.c && h.f.t.tipo === 'audio' ? h.c.id : null; if (sobre !== arr.sobre) { arr.sobre = sobre; pintar(); }
     if (h.gan) { estado(`Volumen del evento: ${fmtGan(h.c.gan || 0)} · arrastra arriba o abajo · doble clic: 0 dB`); return; }
     estado(h.fund ? `${h.fund === 'in' ? 'Fundido de entrada' : 'Fundido de salida'}: ${fmtFundido(h.c[h.fund === 'in' ? 'fin' : 'fout'] || 0)} · ${CURVAS_FUNDIDO[h.c[h.fund === 'in' ? 'cin' : 'cout'] | 0]} · arrastra para cambiarlo, botón derecho para la curva` : ''); return;
@@ -376,12 +377,16 @@ lienzo.addEventListener('pointermove', (e) => {
   }
   pintar();
 });
+// Alt mantenida con la herramienta de selección: hace de tijera mientras dure
+for (const ev of ['keydown', 'keyup']) window.addEventListener(ev, (e) => { if (e.key !== 'Alt' || A.herramienta !== 'sel' || arr.arrastre) return; if (ev === 'keyup') e.preventDefault(); lienzo.style.cursor = ev === 'keydown' && arr.sobreEv ? 'col-resize' : 'default'; });
 lienzo.addEventListener('pointerup', (e) => {
   const d = arr.arrastre; arr.arrastre = null; arr.caja = null; arr.punto = null; A.rejilla.inv = false; if (!d) return;
   if (d.tipo === 'mano') { pintarHerramientas(); return; }
   if (d.tipo === 'magia') { if (!A.magia || A.magia.fin - A.magia.ini < 0.24) { A.magia = null; pintar(); return; } pintar(); iaSeleccion(A.magia); return; }
   if (d.tipo === 'punto') { estado(''); reiniciarSiSuena(); }
   if (d.tipo === 'fundido' || d.tipo === 'ganancia') { estado(''); if (d.movido) reiniciarSiSuena(); pintar(); return; }
+  // Alt + clic con la herramienta de selección: corta ahí (todos los seleccionados). Alt + arrastrar sigue copiando.
+  if (d.tipo === 'mover' && !d.movido && d.corteAlt != null) { dividirEn(d.corteAlt, conGrupo(A.selClips)); return; }
   if (d.tipo === 'caja' && !A.selClips.size && Math.abs(pos(e).x - d.x0) < 3) irA(ajustar(d.b));
   // Soltar un evento de audio sobre un pad: el evento vuelve a su sitio y el pad captura su tramo
   if (d.tipo === 'mover' && d.orig) { const pd = padBajo(e.clientX, e.clientY); if (pd) { for (const o of d.orig) { o.c.ini = o.ini; const act = pistaDeClip(o.c.id); if (act && act !== o.t) { act.clips = act.clips.filter((q) => q !== o.c); o.t.clips.push(o.c); } } const c = d.orig.map((o) => o.c).find((c) => c.archivo); pintar(); if (c) padDesdeClip(pd.t, pd.i, c).then(() => paneles.pads?.el?.padSoltado?.(pd.i)); else aviso('Solo se pueden soltar eventos de audio en un pad.'); return; } }
