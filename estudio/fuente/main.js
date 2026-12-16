@@ -335,7 +335,14 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
     const audio = ref ? [{ inlineData: { mimeType: 'audio/wav', data: ref.toString('base64') } }] : [];
     const base = `${txt(o.descripcion, 2000)}. Instrumental only, no vocals. Duration: about ${seg} seconds.`;
     let r;
-    if (ref && o.tarea === 'lego') {
+    if (o.tarea === 'aislar' || o.tarea === 'retoque') {
+      if (!ref) return { ok: false, error: 'Falta el audio sobre el que trabajar.' };
+      const f = (x) => { const s = Math.max(0, Math.round(+x || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+      const pide = o.tarea === 'aislar'
+        ? `Isolate the ${txt(o.instrumento, 40)} stem of this uploaded instrumental track. Output only that stem, with every other instrument removed. Do not change the performance, the timing or the length.`
+        : `Edit this uploaded instrumental track only between ${f(o.t0)} and ${f(o.t1)}. Change in that window: ${txt(o.cambio, 1200)}. Keep everything outside that window exactly as it is, and keep the tempo (${Math.round(+o.bpm || 120)} BPM), the key, the length and the timing of the whole track unchanged.`;
+      r = await lyriaLlamar(clave, [{ role: 'user', parts: [...audio, { text: pide }] }], true, o.tarea === 'aislar' ? `Lyria 4: aislando ${txt(o.instrumento, 30)}` : 'Lyria 4: retocando la región'); llamadas++;
+    } else if (ref && o.tarea === 'lego') {
       // Dos pasos, como documenta Google: añadir el instrumento sobre el audio subido y, después, aislar esa pista.
       const pide = `Add one new stem to this uploaded instrumental track: ${txt(o.instrumento, 30)}. Keep every existing instrument, the tempo, the key and the structure exactly as they are. The new part: ${base}`;
       const turno1 = { role: 'user', parts: [...audio, { text: pide }] };
