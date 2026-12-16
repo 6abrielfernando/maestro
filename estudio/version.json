@@ -1,6 +1,6 @@
 {
- "version": "0.8.30",
- "notas": "Pistas: selección múltiple con Mayús o Ctrl, arrastrar varias a una carpeta, M y S sobre todas, bounce de la selección, clic derecho para añadir pistas y doble clic para renombrar.",
+ "version": "0.8.31",
+ "notas": "Nuevas órdenes en Atajos de teclado: quitar todos los M o S, suprimir pistas, carpeta con la selección.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -8,11 +8,11 @@
   "main.js": "61b16f32b401453631213f6b3a3eef8708a7798b75290435b43879edab41e289",
   "preload.js": "989d70862efbed5a01430ceb74dc556dec62dc41fb2571ec786a168fcde4fbff",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "6a433ddd0d56a20cfdfd74155ba8a67ae3603340db7b47b52370cf937ea6dfe4",
+  "package.json": "9f3c5f9d16efc5e07b4889ce81bf9466c6e4b65e8c7c925c19177fc6c6bbd5be",
   "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
-  "ui/app.js": "063d72b1db121e4d4e84aa52e170865e2c95d8d2fe691c2249b81c329255d1ff",
+  "ui/app.js": "38640d3866a26d8562a50afbb844548974ceba2ea292c146b722e9e34ebf44d7",
   "ui/arreglo.js": "d8ce9bf39c70c458f5d66388e387c0404820023149157599dc1b23137ad2182c",
   "ui/asistente.js": "679e79ed15e69e235e66f045db7b7856314ca356165c045f8e78418494c6af46",
   "ui/editor-audio.js": "9cc35a6365a55900bf968921e72d8c8035e775641486ba4dc2ddc604172d041c",
