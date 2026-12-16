@@ -527,6 +527,20 @@ function dividirEn(b, ids) {
   for (const id of sel) { const t = pistaDeClip(id), c = clip(id); if (!c) continue; const l = largoClip(t, c); if (b > c.ini + 0.001 && b < c.ini + l - 0.001) { if (!hecho) { antes(); hecho = true; } dividirClip(t, c, b); } }
   if (hecho) { reiniciarSiSuena(); pintar(); }
 }
+/** Fundido cruzado (X): entre cada par de eventos de audio seleccionados que se pisan en la misma pista. El primero sale mientras entra el segundo,
+ *  a lo largo de todo el tramo en que coinciden. Si solo se tocan, se alargan un poco (si hay audio de sobra) para que haya dónde cruzar. */
+function fundidoCruzado() {
+  const neg = 60 / A.P.bpm, MIN = 0.06; let n = 0, tocan = 0, hecho = false; const paso = () => { if (!hecho) { antes(); hecho = true; } };
+  for (const t of A.P.pistas) { if (t.tipo !== 'audio') continue; const cs = t.clips.filter((c) => A.selClips.has(c.id)).sort((a, b) => a.ini - b.ini);
+    for (let i = 0; i < cs.length - 1; i++) { const a = cs[i], b = cs[i + 1], finA = () => a.ini + a.dur / neg, finB = b.ini + b.dur / neg; if (finB <= finA() + 0.0001) continue;   // uno dentro del otro: no hay cruce
+      let sol = (finA() - b.ini) * neg;
+      if (sol < 0.004) { if (sol < -0.03) continue; tocan++;   // se tocan: se alarga el final del primero y se adelanta el inicio del segundo
+        const sobraA = Math.max(0, (bufDe(a)?.duration ?? 0) - (a.off + a.dur)), xa = Math.min(sobraA, MIN / 2 - Math.min(0, sol)), xb = Math.min(b.off, MIN / 2); if (xa + xb + sol < 0.01) continue;
+        paso(); a.dur += xa; b.ini -= xb / neg; b.off -= xb; b.dur += xb; sol = (finA() - b.ini) * neg; }
+      paso(); a.fout = Math.min(sol, a.dur); b.fin = Math.min(sol, b.dur); a.cout = 2; b.cin = 2; n++; } }
+  if (!n) return aviso(tocan ? 'Esos eventos se tocan, pero no queda audio de sobra para cruzarlos. Solápalos un poco.' : 'Selecciona dos eventos de audio de la misma pista que se pisen o se toquen.', 5000);
+  reiniciarSiSuena(); pintar(); aviso(n === 1 ? 'Fundido cruzado hecho.' : n + ' fundidos cruzados hechos.', 2500);
+}
 function reiniciarSiSuena() { if (A.motor.sonando && !A.grab) A.motor.play(A.motor.posBeat()); }
 function suprimir() {
   if (A.editor?.suprimir?.()) return;
@@ -657,7 +671,7 @@ const ATAJOS = [
   ['Transporte', 'play', 'Iniciar / detener', ['Espacio']], ['Transporte', 'grabar', 'Grabar', ['Num*', 'R']], ['Transporte', 'inicio', 'Ir al inicio', ['Num.', 'Home']], ['Transporte', 'ciclo', 'Ciclo', ['Num/']], ['Transporte', 'metronomo', 'Metrónomo', ['C']], ['Transporte', 'locSel', 'Localizadores a la selección', ['P']],
   ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []],
   ['Edición', 'deshacer', 'Deshacer', ['Ctrl+Z']], ['Edición', 'rehacer', 'Rehacer', ['Ctrl+Shift+Z', 'Ctrl+Y']], ['Edición', 'cortar', 'Cortar', ['Ctrl+X']], ['Edición', 'copiar', 'Copiar', ['Ctrl+C']], ['Edición', 'pegar', 'Pegar', ['Ctrl+V']], ['Edición', 'duplicar', 'Duplicar', ['Ctrl+D']], ['Edición', 'suprimir', 'Suprimir', ['Delete', 'Backspace']],
-  ['Edición', 'dividir', 'Dividir en el cursor', ['Alt+X']], ['Edición', 'silenciarEv', 'Enmudecer eventos', ['Shift+M']], ['Edición', 'todo', 'Seleccionar todo', ['Ctrl+A']], ['Edición', 'nada', 'Deseleccionar', ['Ctrl+Shift+A']], ['Edición', 'cuantizar', 'Cuantizar', ['Q']], ['Edición', 'transponer', 'Transponer…', []], ['Audio', 'bounce', 'Bounce de las pistas seleccionadas o de toda la mezcla', ['Ctrl+B']], ['Edición', 'edGrupo', 'Edición en grupo', ['K']],
+  ['Edición', 'dividir', 'Dividir en el cursor', ['Alt+X']], ['Edición', 'silenciarEv', 'Enmudecer eventos', ['Shift+M']], ['Edición', 'fundidoCruzado', 'Fundido cruzado entre los eventos seleccionados', ['X']], ['Edición', 'todo', 'Seleccionar todo', ['Ctrl+A']], ['Edición', 'nada', 'Deseleccionar', ['Ctrl+Shift+A']], ['Edición', 'cuantizar', 'Cuantizar', ['Q']], ['Edición', 'transponer', 'Transponer…', []], ['Audio', 'bounce', 'Bounce de las pistas seleccionadas o de toda la mezcla', ['Ctrl+B']], ['Edición', 'edGrupo', 'Edición en grupo', ['K']],
   ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMagia', 'Selección mágica (IA)', ['9']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Imán: activar o desactivar el ajuste a la rejilla', ['J']], ['Herramientas', 'seguirAlt', 'Seguir la línea de reproducción', ['F']],
   ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
   ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'quitaMutes', 'Quitar todos los enmudecidos', []], ['Pista', 'quitaSolos', 'Quitar todos los solos', []], ['Pista', 'pistaBorrar', 'Suprimir las pistas seleccionadas', []], ['Pista', 'carpetaSel', 'Nueva carpeta con las pistas seleccionadas', []], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
@@ -671,7 +685,7 @@ const ACC = {
   rejillaAlt: () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); },
   seguirAlt: () => alternarSeguir(),
   zoomMas: () => zoomTeclado(1.3), zoomMenos: () => zoomTeclado(1 / 1.3),
-  pistaMute: () => conmutarSel('mute'),
+  pistaMute: () => conmutarSel('mute'), fundidoCruzado: () => fundidoCruzado(),
   quitaMutes: () => quitarTodos('mute'), quitaSolos: () => quitarTodos('solo'), pistaBorrar: () => borrarPistas(), carpetaSel: () => carpetaConSel(),
   pistaSolo: () => conmutarSel('solo'),
 };

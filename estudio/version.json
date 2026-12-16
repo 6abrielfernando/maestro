@@ -1,6 +1,6 @@
 {
  "version": "0.8.32",
- "notas": "Alt + arrastrar de lado desliza el audio dentro del evento; con varios seleccionados, todos se mueven lo mismo.",
+ "notas": "Alt + arrastrar de lado desliza el audio dentro del evento; con varios seleccionados, todos se mueven lo mismo. Tecla X: fundido cruzado entre eventos que se pisan.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -12,7 +12,7 @@
   "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
-  "ui/app.js": "081ec77a368c48eaf2a6b03b11e25d515b775e72e7bcca439fcac0f9d4a08f0a",
+  "ui/app.js": "b764d8581159dfcd6888310c9d8b17c45264b673ac01e74ad968cebeb18160cf",
   "ui/arreglo.js": "bc26eb37c66cce6ca42a0a86fc742749c5d3cdd340e03748a7bcc83b6b20aca9",
   "ui/asistente.js": "679e79ed15e69e235e66f045db7b7856314ca356165c045f8e78418494c6af46",
   "ui/editor-audio.js": "9cc35a6365a55900bf968921e72d8c8035e775641486ba4dc2ddc604172d041c",
