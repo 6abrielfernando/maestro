@@ -92,8 +92,10 @@ async function iniciarAudio() {
   if (A.aj.salida && A.ctx.setSinkId) A.ctx.setSinkId(A.aj.salida).catch(() => {});
   await A.ctx.audioWorklet.addModule('grabador-worklet.js');
 }
+/** El proyecto tal como va al disco: lleva dentro la conversación con el asistente, que no forma parte de deshacer. */
+function serieProyecto() { const conv = typeof iaParaGuardar === 'function' ? iaParaGuardar() : null; return JSON.stringify(conv ? { ...A.P, asistente: conv } : A.P); }
 async function ponerProyecto(P, dir, archivo) {
-  P.rack ||= [];
+  P.rack ||= []; const conv = P.asistente; delete P.asistente; if (typeof iaCargar === 'function') iaCargar(conv);
   A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
   await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } A.motor = crearMotor(P); pintarMotor();
@@ -142,10 +144,10 @@ async function abrirProyecto(ruta) {
 async function guardar(como) {
   A.P.loc = A.loc; A.P.vista = await capturarVista(); if (motorEsNativo()) await A.motor.estados();
   if (!A.archivo || como) {
-    const r = await window.est.guardarComo(A.dir, JSON.stringify(A.P), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
+    const r = await window.est.guardarComo(A.dir, serieProyecto(), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
     A.dir = r.dir; A.archivo = r.archivo; A.P.nombre = r.nombre;
   }
-  await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); A.sucio = false; titulo(); aviso('Proyecto guardado.', 2000); return true;
+  await window.est.guardar(A.dir, A.archivo, serieProyecto()); A.sucio = false; titulo(); aviso('Proyecto guardado.', 2000); return true;
 }
 
 // ---------- pistas ----------
@@ -617,7 +619,7 @@ function comando(id) {
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
     plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), bounce: () => bouncePista(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
-    cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, JSON.stringify(A.P)); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
+    cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, serieProyecto()); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();
 }

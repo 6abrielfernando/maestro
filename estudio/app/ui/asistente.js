@@ -543,6 +543,23 @@ function iaLimpiarAnteriores() {
     else if (m.role === 'assistant' && Array.isArray(m.content)) { m.content = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking'); if (!m.content.length) m.content = [{ type: 'text', text: '…' }]; }
   }
 }
+// ---------- la conversación se guarda con el proyecto ----------
+/** Copia de la conversación para el archivo del proyecto: sin bloques de razonamiento, sin el estado adjunto, y con tope de tamaño. */
+function iaParaGuardar() {
+  if (!IA.mensajes.length && !IA.vista.length) return null;
+  let ms = JSON.parse(JSON.stringify(IA.mensajes));
+  for (const m of ms) { if (m.role === 'user' && typeof m.content === 'string') m.content = m.content.replace(IA_ESTADO, '');
+    else if (m.role === 'assistant' && Array.isArray(m.content)) { m.content = m.content.filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking'); if (!m.content.length) m.content = [{ type: 'text', text: '…' }]; } }
+  const inicio = (i) => ms[i].role === 'user' && typeof ms[i].content === 'string';
+  while (ms.length && (JSON.stringify(ms).length > 300000 || !inicio(0))) { let i = 1; while (i < ms.length && !inicio(i)) i++; ms = ms.slice(i); }   // solo se corta donde empieza una petición del usuario
+  return { v: 1, mensajes: ms, vista: IA.vista.slice(-150).map((x) => (x.pasos ? { de: x.de, pasos: x.pasos.map((p) => ({ nombre: p.nombre, texto: String(p.texto).slice(0, 1500), ...(p.error ? { error: true } : {}) })) } : { de: x.de, texto: String(x.texto || '').slice(0, 20000) })) };
+}
+/** Al abrir un proyecto (o empezar uno nuevo): recupera su conversación, o la deja vacía. */
+function iaCargar(conv) {
+  if (IA.ocupado) return;
+  IA.mensajes = Array.isArray(conv?.mensajes) ? conv.mensajes : []; IA.vista = Array.isArray(conv?.vista) ? conv.vista.filter((x) => x && (x.pasos || typeof x.texto === 'string')) : []; IA.seleccion = null;
+  try { iaReparar(); } catch {} IA.pintar?.(false);
+}
 // Recorta la conversación sin separar una herramienta de su resultado: solo corta en mensajes de texto del usuario
 function iaRecortar() { while (IA.mensajes.length > 40) { let i = 1; while (i < IA.mensajes.length && !(IA.mensajes[i].role === 'user' && typeof IA.mensajes[i].content === 'string')) i++; if (i >= IA.mensajes.length) break; IA.mensajes.splice(0, i); } }
 // Mientras Claude responde, la burbuja «Pensando…» cuenta qué hace y cuánto lleva: así se ve que sigue vivo.
@@ -593,7 +610,7 @@ async function iaEnviar(texto, pintar) {
     IA.vista.push({ de: 'error', texto: err.message });
   }
   if (A.deshacer.length > base + 1) A.deshacer.splice(base + 1);   // un turno = un solo paso de deshacer
-  if (cambios) estructura(); IA.ocupado = false; pintar(false);
+  if (cambios) estructura(); IA.ocupado = false; marcarSucio(); pintar(false);   // la conversación se guarda con el proyecto
 }
 async function abrirAsistente() {
   if (paneles.asistente) return paneles.asistente.cerrar();
@@ -611,7 +628,7 @@ async function abrirAsistente() {
   IA.pintar = pintar; const p = panel('asistente', 'Asistente', cuerpo);
   p.querySelector('header').insertBefore(el('button', { text: '⚙', title: 'Clave de API y modelo', onclick: () => iaAjustes(pintar) }), p.querySelector('header button'));
   p.querySelector('header').insertBefore(el('button', { text: '↶', title: 'Deshacer lo último en el proyecto (Ctrl+Z)', onclick: () => { if (IA.ocupado) return aviso('Espera a que el asistente termine.'); if (!A.deshacer.length) return aviso('No hay nada que deshacer.'); deshacer(); aviso('Deshecho.', 1500); } }), p.querySelector('header button'));
-  p.querySelector('header').insertBefore(el('button', { text: '⟲', title: 'Empezar una conversación nueva', onclick: () => { if (IA.ocupado) return; IA.mensajes = []; IA.vista = []; pintar(false); } }), p.querySelector('header button'));
+  p.querySelector('header').insertBefore(el('button', { text: '⟲', title: 'Empezar una conversación nueva', onclick: () => { if (IA.ocupado) return; IA.mensajes = []; IA.vista = []; marcarSucio(); pintar(false); } }), p.querySelector('header button'));
   if (!panel.pos?.asistente && !p.classList.contains('suelto')) { const vw = p.ownerDocument.defaultView || window; p.style.left = Math.max(20, vw.innerWidth - p.offsetWidth - 18) + 'px'; p.style.top = '64px'; }
   pintar(IA.ocupado); entrada.focus();
   const c = await window.est.iaClave(); if (!c.hay) iaAjustes(pintar);
