@@ -45,7 +45,7 @@ const IA_HERRAMIENTAS = [
         registro_y_dinamica: { type: 'string', description: 'Registro, densidad y evolución dinámica. Ej.: "mid-high register, sparse at first, builds to full strumming".' },
         efectos: { type: 'string', description: 'Efectos y su ajuste. Ej.: "dotted-eighth delay with 35% feedback, long plate reverb, light chorus".' },
         produccion: { type: 'string', description: 'Carácter de grabación y mezcla. Ej.: "wide stereo, bright and polished, tight low end, modern studio".' },
-        referencia_sonora: { type: 'string', description: 'Artista, banda o canción de referencia, si el usuario la dio. Solo nombres.' },
+        referencia_sonora: { type: 'string', description: 'Artista, banda o canción de referencia, si el usuario la dio. Solo nombres. ACE-Step la usa. A Lyria 4 NO se le envía: Google bloquea la petición si ve nombres propios. Por eso, cuando haya una referencia, TRADUCE su sonido a los demás campos con rasgos concretos (época, instrumentos y modelos, técnica, afinación, tempo, producción, efectos) y NO escribas el nombre del artista, de la banda, de la canción ni del disco en ningún otro campo, ni en «cambio».' },
         evitar: { type: 'string', description: 'Lo que no debe aparecer. Ej.: "no distortion, no vocals, no drums".' } }, required: ['genero_y_epoca', 'instrumentos', 'interpretacion', 'produccion'] },
       tonalidad: { type: 'string' }, desde: { type: 'number', description: 'En negras. Por defecto, la selección mágica.' }, hasta: { type: 'number' },
       fuente: { type: 'string', description: 'Pista de origen (id o nombre). En version: opcional, por defecto la mezcla. En reinterpretar: por defecto la pista de la selección.' },
@@ -312,7 +312,7 @@ async function iaEjecutar(nombre, e) {
       const buf = total > ini ? await iaMezclar(P, ini, fin) : null; if (motorEsNativo()) A.motor.enviar();
       const medida = buf ? iaMedir(buf, 0, Math.min(seg, buf.duration)) : { silencio: true };
       if (!medida.silencio) fuente = aWav(buf, 16); else if (tarea === 'cover') { estado(''); throw new Error('Ese tramo está en silencio: no hay nada que convertir.'); } else tarea = 'text2music';
-      const descripcion = iaPrompt(modo, e, tarea, medida);
+      const descripcion = iaPrompt(modo, e, tarea, medida, motor === 'lyria');
       const fid = clamp(Number.isFinite(+e.fidelidad) ? +e.fidelidad : modo === 'reinterpretar' ? 0.85 : 0.7, 0.2, 1);
       const orden = { tarea, instrumento: e.instrumento, descripcion, tonalidad: e.tonalidad, bpm: A.P.bpm, compas: String(A.P.compas[0]), segundos: seg, fuente, fidelidad: fid };
       const r = motor === 'lyria' ? await window.est.lyriaOrden(orden) : await window.est.genOrden(orden); estado('');
@@ -321,11 +321,11 @@ async function iaEjecutar(nombre, e) {
       // En disco siempre queda un WAV: si Google devolvió MP3, se convierte aquí
       const bytes = motor === 'lyria' && !/wav/i.test(r.mime || '') ? aWav(nuevo, 24) : r.datos;
       const nombre = String(e.nombre || (modo === 'version' ? 'Versión IA' : modo === 'reinterpretar' ? origen.nombre : e.instrumento)).slice(0, 40), archivo = await window.est.escribirAudio(A.dir, 'IA ' + nombre + '.wav', bytes);
-      A.bufs.set(archivo, nuevo); const evento = { id: uid(), archivo, nombre, ini, off: 0, dur: Math.min(nuevo.duration, seg), gan: 0 };
+      A.bufs.set(archivo, nuevo); const rotulo = ('IA · ' + String(e.ficha?.interpretacion || e.ficha?.instrumentos || nombre)).slice(0, 48), evento = { id: uid(), archivo, nombre: modo === 'instrumento' ? nombre : rotulo, ini, off: 0, dur: Math.min(nuevo.duration, seg), gan: 0 };
       // Dónde va: sustituye la región (reinterpretar sobre audio), cae en la pista seleccionada si es de audio y está libre, o abre una pista nueva
       const libre = (t) => t.tipo === 'audio' && !t.clips.some((c) => c.ini < fin - 0.01 && c.ini + largoClip(t, c) > ini + 0.01);
       let t, donde;
-      if (modo === 'reinterpretar' && origen.tipo === 'audio') { t = origen; for (const c of [...t.clips]) dividirClip(t, c, ini); for (const c of [...t.clips]) dividirClip(t, c, fin); t.clips = t.clips.filter((c) => !(c.ini >= ini - 0.001 && c.ini + largoClip(t, c) <= fin + 0.001)); donde = 'sustituye la región en «' + t.nombre + '»'; }
+      if ((modo === 'reinterpretar' || modo === 'version') && origen && origen.tipo === 'audio') { t = origen; const capa = capaGuardar(t, ini, fin); donde = 'sustituye la región en «' + t.nombre + '»' + (capa ? '; lo anterior queda guardado en una capa de esa pista (botón ⧉), y el usuario puede volver a ello con «↑ Usar»' : ''); }
       else if (pSel && modo !== 'reinterpretar' && libre(pSel)) { t = pSel; donde = 'en la pista seleccionada «' + t.nombre + '»'; }
       else { t = nuevaPista('audio', nombre); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); donde = 'en la pista nueva «' + t.nombre + '»'; if (modo === 'reinterpretar') donde += ' (la original no es de audio y queda como estaba)'; }
       t.clips.push(evento); A.selPista = t.id; A.selClips = new Set([evento.id]); IA.seleccion = null; A.magia = null;
@@ -378,7 +378,7 @@ async function iaLyriaEdicion(e) {
   if (!(total > ini)) throw new Error('Ese tramo está vacío.');
   const P = JSON.parse(JSON.stringify(A.P)); if (origen) for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = x.id === origen.id; if (x.id === origen.id) x.mute = false; }
   const pon = (nombre, archivo, off, dur, enOrigen) => { const ev = { id: uid(), archivo, nombre, ini, off, dur, gan: 0 }; let t;
-    if (enOrigen) { t = origen; for (const c of [...t.clips]) dividirClip(t, c, ini); for (const c of [...t.clips]) dividirClip(t, c, fin); t.clips = t.clips.filter((c) => !(c.ini >= ini - 0.001 && c.ini + largoClip(t, c) <= fin + 0.001)); }
+    if (enOrigen) { t = origen; capaGuardar(t, ini, fin); }
     else { t = nuevaPista('audio', nombre); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); }
     t.clips.push(ev); A.selPista = t.id; A.selClips = new Set([ev.id]); return t; };
   const recoger = async (r, nombre) => { const d = r.datos, buf = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); const archivo = await window.est.escribirAudio(A.dir, 'IA ' + nombre + '.wav', /wav/i.test(r.mime || '') ? r.datos : aWav(buf, 24)); A.bufs.set(archivo, buf); return { archivo, buf }; };
@@ -391,8 +391,8 @@ async function iaLyriaEdicion(e) {
     const r = await window.est.lyriaOrden({ tarea: 'retoque', fuente: aWav(buf, 16), t0, t1: t0 + seg, cambio: e.cambio, bpm: A.P.bpm, segundos: (b - a) * neg }); estado('');
     if (!r.ok) throw new Error('Lyria 4: ' + r.error);
     const nombre = String(e.nombre || (origen ? origen.nombre : 'Retoque IA')).slice(0, 40), { archivo, buf: nuevo } = await recoger(r, nombre);
-    const enOrigen = !!origen && origen.tipo === 'audio', t = pon(nombre, archivo, Math.min(t0, Math.max(0, nuevo.duration - seg)), Math.min(seg, nuevo.duration), enOrigen); IA.seleccion = null; A.magia = null;
-    return `Región retocada con Lyria 4 (${Math.round(seg)} s), ${enOrigen ? 'sustituye la región en «' + t.nombre + '»' : 'en la pista nueva «' + t.nombre + '»; silencia en ese tramo las pistas originales para oír solo el retoque'}. Peticiones a Google: 1 (0,10 $). Díselo al usuario. Pídele que escuche los empalmes de entrada y salida.`;
+    const enOrigen = !!origen && origen.tipo === 'audio', t = pon(enOrigen ? ('IA · ' + String(e.cambio)).slice(0, 48) : nombre, archivo, Math.min(t0, Math.max(0, nuevo.duration - seg)), Math.min(seg, nuevo.duration), enOrigen); IA.seleccion = null; A.magia = null;
+    return `Región retocada con Lyria 4 (${Math.round(seg)} s), ${enOrigen ? 'sustituye la región en «' + t.nombre + '»; lo anterior queda en una capa de esa pista (botón ⧉)' : 'en la pista nueva «' + t.nombre + '»; silencia en ese tramo las pistas originales para oír solo el retoque'}. Peticiones a Google: 1 (0,10 $). Díselo al usuario. Pídele que escuche los empalmes de entrada y salida.`;
   }
   const lista = [...new Set((Array.isArray(e.instrumentos) ? e.instrumentos : []).map((x) => String(x || '').trim().slice(0, 40)).filter(Boolean))].slice(0, 6);
   if (!lista.length) throw new Error('Falta «instrumentos»: qué hay que aislar.');
@@ -476,7 +476,7 @@ async function iaAnalizar(e) {
   return salida;
 }
 // Compone el prompt del generador a partir de la ficha del asistente y de datos medidos por Studio
-function iaPrompt(modo, e, tarea, medida) {
+function iaPrompt(modo, e, tarea, medida, sinNombres) {
   const f = e.ficha || {}, v = (x) => String(x || '').replace(/\s+/g, ' ').trim().replace(/[.;,]+$/, ''), P = A.P, partes = [];
   const voz = e.instrumento === 'vocals' || e.instrumento === 'backing_vocals';
   if (v(f.genero_y_epoca)) partes.push(v(f.genero_y_epoca));
@@ -488,7 +488,7 @@ function iaPrompt(modo, e, tarea, medida) {
   if (v(f.registro_y_dinamica)) partes.push('Register and dynamics: ' + v(f.registro_y_dinamica));
   if (v(f.efectos)) partes.push('Effects: ' + v(f.efectos));
   if (v(f.produccion)) partes.push('Production: ' + v(f.produccion));
-  if (v(f.referencia_sonora)) partes.push('In the style of ' + v(f.referencia_sonora));
+  if (v(f.referencia_sonora) && !sinNombres) partes.push('In the style of ' + v(f.referencia_sonora));   // Lyria bloquea los nombres propios: su sonido va descrito en los demás campos
   partes.push(`${Math.round(P.bpm)} BPM, ${v(e.tonalidad)}, ${P.compas[0]}/${P.compas[1]} time`);
   // Lo que Studio ha medido del contexto: orienta al modelo sobre el hueco que debe ocupar
   if (modo === 'instrumento' && medida && !medida.silencio) { const b = medida.bandasDb, graves = Math.max(b['subgraves 20-60'], b['graves 60-120']), agudos = Math.max(b['brillo 4k-8k'], b['aire 8k-16k']); partes.push(`Fits an existing mix that is ${graves - medida.rmsDb > -6 ? 'already heavy in the low end' : 'light in the low end'} and ${agudos - medida.rmsDb > -18 ? 'bright' : 'dark'}; lock tightly to its groove and chords`); }
@@ -510,7 +510,7 @@ async function iaSeleccion(m) {
 const IA_SISTEMA = () => `Eres el asistente de Studio, una estación de audio digital (DAW) parecida a Cubase. Hablas siempre en español, con respuestas muy cortas y directas.
 Ayudas con producción musical, mezcla y uso de Studio. Puedes actuar sobre el proyecto con las herramientas: úsalas cuando el usuario pida un cambio, sin pedir permiso para cambios simples. Para consultas, responde sin herramientas.
 Antes de aconsejar sobre la mezcla (EQ, compresión, niveles, choques entre instrumentos), mide con analizar_sonido: no opines a ciegas. Compara pistas que comparten zona (bombo y bajo, voz y guitarras) y la mezcla completa. Explica lo que ves con números y aplica los cambios si el usuario los pidió.\nReferencia: si el usuario quiere acercar la mezcla a una canción, carga la referencia (o usa la pista que la contiene), compara, mide las pistas, ajusta niveles, EQ, compresión y panorama, y vuelve a comparar. Es una premezcla: di qué diferencias quedan. No igualarás un máster comercial solo con la mezcla; dilo si la diferencia es de volumen o de cresta.\nGeneración de audio (generar_audio): el resultado depende de la ficha. Rellena cada campo en inglés con datos concretos: instrumento exacto con modelo y cadena de señal, técnica, patrón, registro, efectos con su ajuste, producción y época. Si el usuario nombra un artista, banda o canción, tradúcelo tú a su sonoridad real en los campos (timbres, efectos característicos, forma de tocar, producción) y pon el nombre solo en referencia_sonora. Antes de rellenar, mira qué pistas suenan en el tramo y, si dudas del carácter de la mezcla, mide con analizar_sonido. Si la petición es vaga (por ejemplo «un bajo»), decide tú un bajo coherente con el género del proyecto y dilo. Después de generar, di en una frase qué pediste al modelo y ofrece una variante.
-Generadores: generar_audio es el camino normal para instrumentos, versiones y reinterpretaciones; usa Lyria 4 de Google por defecto (de pago por petición: avisa del coste al terminar) o ACE-Step (local) si el usuario lo eligió o lo pide. Lyria 4 no admite voces en el audio que escucha: si el tramo tiene voz, propón silenciarla o usar ACE-Step. Las cuatro cosas que el usuario pide a un generador y su modo: (1) crear según una instrucción → instrumento; (2) cover de lo que suena → version para otro género o arreglo, retocar para cambiar una sola cosa en una región; (3) separar en instrumentos → aislar (Lyria, de pago por instrumento) o separar_pistas (local, gratis); (4) cambiar cómo se toca un instrumento → reinterpretar sobre su pista; si el instrumento está dentro de una mezcla sin pista propia, primero aislar y después reinterpretar la pista aislada. generar_con_yue2 (YuE2, solo PC) es para tocar una melodía ya escrita en una pista de instrumento con un sonido realista, o para una canción completa con letra. Si el usuario pide con YuE2 «un instrumento que encaje», explícale en una frase que YuE2 no escucha la mezcla y propón escribir antes la melodía en notas o usar generar_audio.
+Generadores: generar_audio es el camino normal para instrumentos, versiones y reinterpretaciones; usa Lyria 4 de Google por defecto (de pago por petición: avisa del coste al terminar) o ACE-Step (local) si el usuario lo eligió o lo pide. Lyria 4 bloquea las peticiones con nombres de artistas, bandas, canciones o discos: nunca los escribas en ficha ni en cambio; describe su sonido con rasgos concretos. Si aun así Google responde PROHIBITED_CONTENT, lo más probable es que haya reconocido el audio enviado como una grabación con derechos (por ejemplo, una pista separada de una canción publicada): díselo al usuario y propón ACE-Step para ese audio. Cuando sustituyes una región de una pista, lo anterior no se pierde: baja a una capa de esa pista y el usuario puede recuperarlo. Lyria 4 no admite voces en el audio que escucha: si el tramo tiene voz, propón silenciarla o usar ACE-Step. Las cuatro cosas que el usuario pide a un generador y su modo: (1) crear según una instrucción → instrumento; (2) cover de lo que suena → version para otro género o arreglo, retocar para cambiar una sola cosa en una región; (3) separar en instrumentos → aislar (Lyria, de pago por instrumento) o separar_pistas (local, gratis); (4) cambiar cómo se toca un instrumento → reinterpretar sobre su pista; si el instrumento está dentro de una mezcla sin pista propia, primero aislar y después reinterpretar la pista aislada. generar_con_yue2 (YuE2, solo PC) es para tocar una melodía ya escrita en una pista de instrumento con un sonido realista, o para una canción completa con letra. Si el usuario pide con YuE2 «un instrumento que encaje», explícale en una frase que YuE2 no escucha la mezcla y propón escribir antes la melodía en notas o usar generar_audio.
 Selección mágica: si «seleccionMagica» aparece en el estado, el usuario marcó ese tramo de esa pista con la herramienta mágica y Studio ya le preguntó qué quiere ahí; su mensaje es la respuesta. Usa ese tramo y esa pista sin volver a preguntarlos. Si pide un instrumento: modo instrumento. Si pide otra versión o un cover del fragmento: modo version. Si pide rehacer lo que suena en la región: modo reinterpretar. Si pide pasarlo a MIDI: audio_a_midi con ese tramo.
 Borra pistas solo con una petición clara. Para importar y exportar, el usuario elige el archivo en un diálogo de Studio. No puedes ajustar los parámetros internos de un plugin VST: abre su ventana.
 Tiempo en negras: la negra 0 es el inicio. Un compás tiene «negrasPorCompas» negras. Volumen en dB. Panorama de -1 a 1.
@@ -595,6 +595,7 @@ async function abrirAsistente() {
   enviar.onclick = mandar; entrada.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); mandar(); } }; entrada.onkeyup = (e) => e.stopPropagation();
   IA.pintar = pintar; const p = panel('asistente', 'Asistente', cuerpo);
   p.querySelector('header').insertBefore(el('button', { text: '⚙', title: 'Clave de API y modelo', onclick: () => iaAjustes(pintar) }), p.querySelector('header button'));
+  p.querySelector('header').insertBefore(el('button', { text: '↶', title: 'Deshacer lo último en el proyecto (Ctrl+Z)', onclick: () => { if (IA.ocupado) return aviso('Espera a que el asistente termine.'); if (!A.deshacer.length) return aviso('No hay nada que deshacer.'); deshacer(); aviso('Deshecho.', 1500); } }), p.querySelector('header button'));
   p.querySelector('header').insertBefore(el('button', { text: '⟲', title: 'Empezar una conversación nueva', onclick: () => { if (IA.ocupado) return; IA.mensajes = []; IA.vista = []; pintar(false); } }), p.querySelector('header button'));
   if (!panel.pos?.asistente && !p.classList.contains('suelto')) { const vw = p.ownerDocument.defaultView || window; p.style.left = Math.max(20, vw.innerWidth - p.offsetWidth - 18) + 'px'; p.style.top = '64px'; }
   pintar(IA.ocupado); entrada.focus();

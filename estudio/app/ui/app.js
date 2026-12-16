@@ -98,7 +98,7 @@ async function ponerProyecto(P, dir, archivo) {
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
   await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } A.motor = crearMotor(P); pintarMotor();
   todo();
-  const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') for (const c of t.clips) archivos.add(c.archivo); for (const t of P.pistas) if (t.inst === 'Pads') for (const p of t.pads || []) if (p) archivos.add(p.archivo);
+  const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') { for (const c of t.clips) archivos.add(c.archivo); for (const k of t.capas || []) for (const c of k.clips) archivos.add(c.archivo); } for (const t of P.pistas) if (t.inst === 'Pads') for (const p of t.pads || []) if (p) archivos.add(p.archivo);
   let k = 0;
   for (const f of archivos) { estado(`Cargando audio ${++k} de ${archivos.size}…`); try { const d = await window.est.leerAudio(dir, f); if (d) A.bufs.set(f, await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength))); else aviso('Falta el archivo de audio: ' + f); } catch (e) { aviso('No se pudo leer ' + f); } pintar(); }
   await reprocesarTodo(); estado(''); pintar();
@@ -456,6 +456,30 @@ function conGrupo(ids) {
   }
   return res;
 }
+// ---------- capas: el historial de una pista. Lo que la IA sustituye no se borra: baja a una capa. Solo suena lo que está en la pista (arriba). ----------
+/** Saca de la pista lo que hay entre ini y fin (negras) y lo guarda como capa. Devuelve la capa, o null si no había nada. */
+function capaGuardar(t, ini, fin, nombre) {
+  for (const c of [...t.clips]) dividirClip(t, c, ini); for (const c of [...t.clips]) dividirClip(t, c, fin);
+  const dentro = t.clips.filter((c) => c.ini >= ini - 0.001 && c.ini + largoClip(t, c) <= fin + 0.001); if (!dentro.length) return null;
+  t.clips = t.clips.filter((c) => !dentro.includes(c)); for (const c of dentro) A.selClips.delete(c.id);
+  const capa = { id: uid(), nombre: String(nombre || dentro[0].nombre || 'Anterior').slice(0, 60), ini, fin, clips: dentro };
+  (t.capas ||= []).unshift(capa); if (t.capas.length > 12) t.capas.length = 12; t.capasVis = true; return capa;
+}
+/** Sube una capa: sus eventos vuelven a la pista y lo que sonaba en ese tramo baja a ocupar su sitio. */
+function capaUsar(t, capa) {
+  antes(); const i = t.capas.indexOf(capa); if (i < 0) return; t.capas.splice(i, 1);
+  const actual = capaGuardar(t, capa.ini, capa.fin, null); if (actual) { t.capas.splice(t.capas.indexOf(actual), 1); t.capas.splice(i, 0, actual); }
+  t.clips.push(...capa.clips); A.selPista = t.id; A.selClips = new Set(capa.clips.map((c) => c.id)); if (!t.capas.length) t.capasVis = false; estructura();
+}
+let capaSon = null;
+/** Escucha previa de una capa de audio, sin tocar el proyecto. */
+function capaEscuchar(t, k) {
+  if (capaSon) { const mismo = capaSon.k === k; capaSon.forEach((s) => { try { s.stop(); } catch {} }); capaSon = null; if (mismo) return; }
+  if (A.motor.sonando) stop(); A.ctx.resume(); const neg = 60 / A.P.bpm, t0 = A.ctx.currentTime + 0.05, fs = [];
+  for (const c of k.clips) { const b = bufDe(c); if (!b) continue; const s = A.ctx.createBufferSource(), g = A.ctx.createGain(); s.buffer = b; g.gain.value = dbAGan((c.gan || 0) + Math.min(0, t.vol || 0)); s.connect(g).connect(A.ctx.destination); s.start(t0 + Math.max(0, (c.ini - k.ini) * neg), c.off, c.dur); fs.push(s); }
+  fs.k = k; capaSon = fs; if (fs.length) fs[fs.length - 1].onended = () => { if (capaSon === fs) capaSon = null; };
+}
+function capaBorrar(t, capa) { antes(); t.capas = t.capas.filter((k) => k !== capa); if (!t.capas.length) t.capasVis = false; todo(); }
 function dividirClip(t, c, b) {
   const l = largoClip(t, c); if (b <= c.ini + 0.001 || b >= c.ini + l - 0.001) return null;
   const d = JSON.parse(JSON.stringify(c)); d.id = uid(); d.ini = b;
@@ -653,7 +677,10 @@ function mostrarAtajos() {
 }
 const teclaGlobal = (e) => {
   if (capturaAtajo) return capturaAtajo(e);
-  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.type === 'range')) { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; }
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.type === 'range')) {
+    // En la caja del asistente, vacía, Ctrl+Z deshace en el proyecto (lo último que hizo la IA), no en el texto
+    if (e.target.classList?.contains('iaEntrada') && !e.target.value && (MAC ? e.metaKey : e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); (e.shiftKey ? rehacer : deshacer)(); return; }
+    if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); return; }
   const ctrl = MAC ? e.metaKey : e.ctrlKey;
   if (A.focoEditor && A.editor?.tecla && !ctrl && A.editor.tecla(e)) { e.preventDefault(); return; }
   const combo = comboDe(e); if (!combo) return;

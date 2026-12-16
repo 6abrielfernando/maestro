@@ -258,3 +258,6 @@ body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
 /* mensajes del asistente con formato */
 .iaMd{white-space:normal}.iaMd b{font-weight:700;color:#fff}.iaMd code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:rgba(255,255,255,.08);border-radius:4px;padding:0 4px}
 .iaMd ul,.iaMd ol{margin:4px 0;padding-left:18px}.iaMd li{margin:3px 0}.iaMd .iaTit{font-weight:700;color:#fff;margin:6px 0 2px}.iaMd .iaHueco{height:8px}
+
+/* capas de una pista */
+.cabCapa .nombre{font-size:11px;color:#b9b9c6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cabCapa .f2 button{font-size:10.5px;padding:1px 6px;width:auto}.cab .f2 button.capas{width:auto;padding:0 5px;font-size:10.5px}.cab .f2 button.capas.on{background:#7c3aed;color:#fff}
