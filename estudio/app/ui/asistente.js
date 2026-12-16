@@ -335,6 +335,7 @@ async function iaEjecutar(nombre, e) {
       A.bufs.set(archivo, nuevo); const rotulo = ('IA · ' + String(e.ficha?.interpretacion || e.ficha?.instrumentos || nombre)).slice(0, 48), evento = { id: uid(), archivo, nombre: modo === 'instrumento' ? nombre : rotulo, ini, off: 0, dur: Math.min(nuevo.duration, seg), gan: 0 };
       // Dónde va: sustituye la región (reinterpretar sobre audio), cae en la pista seleccionada si es de audio y está libre, o abre una pista nueva
       const libre = (t) => t.tipo === 'audio' && !t.clips.some((c) => c.ini < fin - 0.01 && c.ini + largoClip(t, c) > ini + 0.01);
+      const cuadre = motor === 'lyria' ? await iaCuadrarTempo(evento, nuevo, tarea === 'text2music' ? null : buf, 0, seg) : '';
       let t, donde;
       // Sustituir la región es solo para cambios dentro de ella (reinterpretar). Una versión va a una pista nueva, salvo que se pida sustituir.
       const sustituir = e.destino === 'sustituir' ? true : e.destino === 'nueva' ? false : modo === 'reinterpretar';
@@ -342,7 +343,7 @@ async function iaEjecutar(nombre, e) {
       else if (pSel && modo === 'instrumento' && e.destino !== 'nueva' && libre(pSel)) { t = pSel; donde = 'en la pista seleccionada «' + t.nombre + '»'; }
       else { t = nuevaPista('audio', nombre); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); donde = 'en la pista nueva «' + t.nombre + '»'; if (modo === 'reinterpretar' && sustituir) donde += ' (la original no es de audio y queda como estaba)'; }
       t.clips.push(evento); A.selPista = t.id; A.selClips = new Set([evento.id]); IA.seleccion = null; A.magia = null;
-      return `Audio generado con ${motor === 'lyria' ? 'Lyria 4' : 'ACE-Step'} (${Math.round(nuevo.duration)} s, ${r.segundos} s de espera), ${donde}.${motor === 'lyria' ? ` Peticiones a Google: ${r.llamadas} (${(r.llamadas * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${r.reducida ? ' AVISO para el usuario: el audio de referencia se envió con menos calidad (' + r.reducida + ').' : ''}` : ''}${cambio} Tarea: ${tarea}${tarea === 'cover' ? ', fidelidad ' + fid : ''}. Prompt enviado: ${descripcion}`; }
+      return `Audio generado con ${motor === 'lyria' ? 'Lyria 4' : 'ACE-Step'} (${Math.round(nuevo.duration)} s, ${r.segundos} s de espera), ${donde}.${motor === 'lyria' ? ` Peticiones a Google: ${r.llamadas} (${(r.llamadas * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${r.reducida ? ' AVISO para el usuario: el audio de referencia se envió con menos calidad (' + r.reducida + ').' : ''}` : ''}${cambio}${cuadre} Tarea: ${tarea}${tarea === 'cover' ? ', fidelidad ' + fid : ''}. Prompt enviado: ${descripcion}`; }
     case 'generar_con_yue2': {
       const y = await window.est.yueEstado(); if (!y.instalado) throw new Error('YuE2 no está instalado en este equipo. Se instala una vez en el PC con «Instalar YuE2 de Studio.bat». Pídeselo al usuario y no reintentes. Mientras tanto, generar_audio (ACE-Step) cubre instrumentos, versiones y reinterpretaciones.');
       if (A.grab) throw new Error('No se puede generar durante una grabación.'); if (A.motor.sonando) stop();
@@ -383,6 +384,43 @@ async function iaPlugins() {
   if (!PLUG.lista.length) { await window.est.motorOrden({ cmd: 'lista' }); await new Promise((q) => setTimeout(q, 700)); }
   if (!PLUG.lista.length) throw new Error('La lista de plugins está vacía. El usuario debe abrir Estudio → Plugins VST y pulsar «Buscar plugins instalados».'); return PLUG.lista;
 }
+// ---------- el audio generado debe ir al tempo del proyecto ----------
+// Lyria devuelve a veces el audio un poco más lento o más rápido. Se mide y se corrige estirándolo (sin cambiar la afinación).
+/** Perfil de ataques de un búfer: cuánto sube la energía cada centésima de segundo. */
+function iaAtaques(buf, maxSeg = 120) {
+  const sr = buf.sampleRate, salto = Math.round(sr / 100), n = Math.floor(Math.min(buf.length, sr * maxSeg) / salto), a = buf.getChannelData(0), b = buf.numberOfChannels > 1 ? buf.getChannelData(1) : null, env = new Float32Array(n);
+  let prev = 0, media = 0; for (let i = 0; i < n; i++) { let s = 0; const o = i * salto; for (let j = 0; j < salto; j += 2) { const v = b ? (a[o + j] + b[o + j]) * 0.5 : a[o + j]; s += v * v; } const e = Math.sqrt(Math.sqrt(s / salto * 2)); env[i] = Math.max(0, e - prev); prev = e; media += env[i]; }
+  media /= n || 1; for (let i = 0; i < n; i++) env[i] -= media; return env;
+}
+/** Compara el audio nuevo con el de referencia (lo que ya sonaba) y dice cuánto más lento o rápido va, y con qué retraso empieza.
+ *  r > 1: el nuevo va más lento. Devuelve null si no encuentra una coincidencia clara. */
+function iaAlinear(nuevo, ref) {
+  const a = iaAtaques(ref), b = iaAtaques(nuevo); if (a.length < 400 || b.length < 400) return null;
+  const medir = (r, d) => { let s = 0, n = 0; for (let i = 0; i < a.length; i++) { const j = i * r + d, j0 = Math.floor(j); if (j0 < 0 || j0 + 1 >= b.length) continue; const f = j - j0; s += a[i] * (b[j0] * (1 - f) + b[j0 + 1] * f); n++; } return n < a.length * 0.6 ? -Infinity : s / n; };
+  let mejor = { v: -Infinity, r: 1, d: 0 }; const vals = [];
+  for (let r = 0.96; r <= 1.04001; r += 0.0005) { let vr = -Infinity, dr = 0; for (let d = -30; d <= 30; d += 2) { const v = medir(r, d); if (v > vr) { vr = v; dr = d; } } if (vr > -Infinity) vals.push(vr); if (vr > mejor.v) mejor = { v: vr, r, d: dr }; }
+  if (!(mejor.v > 0) || vals.length < 20) return null;
+  for (let d = mejor.d - 2; d <= mejor.d + 2; d++) for (let r = mejor.r - 0.0005; r <= mejor.r + 0.00051; r += 0.0001) { const v = medir(r, d); if (v > mejor.v) mejor = { v, r, d }; }   // afinar
+  const ord = [...vals].sort((x, y) => x - y), med = ord[ord.length >> 1], p90 = ord[Math.floor(ord.length * 0.9)];
+  if (mejor.v < Math.max(Math.abs(med) * 2, p90 * 1.02) || !isFinite(mejor.v)) return null;   // sin pico claro: mejor no tocar
+  return { r: mejor.r, desfase: mejor.d / 100 };
+}
+/** Deja un evento recién generado al tempo del proyecto. «ref» es lo que sonaba en ese tramo (o null si se generó de cero);
+ *  «tRef» es el segundo de la referencia donde debe empezar el evento; «seg», lo que debe durar. Devuelve una frase para el usuario, o ''. */
+async function iaCuadrarTempo(ev, nuevo, ref, tRef, seg) {
+  try {
+    let r = 1, desfase = 0, como = '';
+    const al = ref ? iaAlinear(nuevo, ref) : null;
+    if (al) { r = al.r; desfase = al.desfase; como = 'comparado con lo que suena'; }
+    else if (typeof detectarTempo === 'function') { const t = detectarTempo(nuevo); if (t && t.confianza > 0.25) { const c = [t.bpm / 2, t.bpm, t.bpm * 2].sort((x, y) => Math.abs(x - A.P.bpm) - Math.abs(y - A.P.bpm))[0], q = A.P.bpm / c; if (Math.abs(q - 1) <= 0.04) { r = q; como = 'tempo medido: ' + (Math.round(c * 10) / 10) + ' BPM'; } } }
+    if (Math.abs(r - 1) < 0.001) r = 1;   // menos de una milésima no se nota: no se estira
+    if (r === 1 && Math.abs(desfase) < 0.015) return '';
+    if (r !== 1) { ev.off = 0; ev.dur = nuevo.duration; ev.warp = [{ src: nuevo.duration, dst: nuevo.duration / r }]; ev.bpmOrig = Math.round(A.P.bpm / r * 100) / 100; await reprocesar(ev, true); }
+    const largo = bufDe(ev).duration, off = Math.max(0, (tRef || 0) + desfase / r); ev.off = Math.min(off, Math.max(0, largo - 0.1)); ev.dur = Math.max(0.1, Math.min(seg, largo - ev.off));
+    const pct = Math.abs(r - 1) * 100;
+    return ` Tempo ajustado al del proyecto (${como}): ${r === 1 ? 'iba al tempo, pero' : 'venía un ' + pct.toFixed(1).replace('.', ',') + ' % ' + (r > 1 ? 'lento' : 'rápido') + (Math.abs(desfase) >= 0.015 ? ' y' : '')}${Math.abs(desfase) >= 0.015 ? ' empezaba ' + Math.round(Math.abs(desfase) * 1000) + ' ms ' + (desfase > 0 ? 'tarde' : 'antes') : ''}. Díselo al usuario en una frase.`;
+  } catch (e) { return ''; }
+}
 // Lyria 4: retocar una región (cambia una cosa y deja el resto) y aislar instrumentos (una petición por instrumento).
 async function iaLyriaEdicion(e) {
   const sel = iaSel(), evs = iaEventosSel(e), neg = 60 / A.P.bpm, total = finProyecto(A.P), origen = e.fuente ? iaPista(e.fuente) : evs ? evs.pista : null;
@@ -391,7 +429,7 @@ async function iaLyriaEdicion(e) {
   if (!(total > ini)) throw new Error('Ese tramo está vacío.');
   iaObra(origen ? [origen.id] : null, ini, fin);
   const P = evs ? evs.P : JSON.parse(JSON.stringify(A.P)); if (origen && !evs) for (const x of [...P.pistas, ...(P.rack || [])]) { x.solo = x.id === origen.id; if (x.id === origen.id) x.mute = false; }
-  const pon = (nombre, archivo, off, dur, enOrigen) => { const ev = { id: uid(), archivo, nombre, ini, off, dur, gan: 0 }; let t;
+  let ultimo = null; const pon = (nombre, archivo, off, dur, enOrigen) => { const ev = { id: uid(), archivo, nombre, ini, off, dur, gan: 0 }; ultimo = ev; let t;
     if (enOrigen) { t = origen; capaGuardar(t, ini, fin); }
     else { t = nuevaPista('audio', nombre); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); }
     t.clips.push(ev); A.selPista = t.id; A.selClips = new Set([ev.id]); return t; };
@@ -405,20 +443,20 @@ async function iaLyriaEdicion(e) {
     const r = await window.est.lyriaOrden({ tarea: 'retoque', fuente: aWav(buf, 16), t0, t1: t0 + seg, cambio: e.cambio, bpm: A.P.bpm, segundos: (b - a) * neg }); estado('');
     if (!r.ok) throw new Error('Lyria 4: ' + r.error);
     const nombre = String(e.nombre || (origen ? origen.nombre : 'Retoque IA')).slice(0, 40), { archivo, buf: nuevo } = await recoger(r, nombre);
-    const enOrigen = !!origen && origen.tipo === 'audio' && e.destino !== 'nueva', t = pon(enOrigen ? ('IA · ' + String(e.cambio)).slice(0, 48) : nombre, archivo, Math.min(t0, Math.max(0, nuevo.duration - seg)), Math.min(seg, nuevo.duration), enOrigen); IA.seleccion = null; A.magia = null;
-    return `Región retocada con Lyria 4 (${Math.round(seg)} s), ${enOrigen ? 'sustituye la región en «' + t.nombre + '»; lo anterior queda en una capa de esa pista (botón ⧉)' : 'en la pista nueva «' + t.nombre + '»; silencia en ese tramo las pistas originales para oír solo el retoque'}. Peticiones a Google: 1 (0,10 $). Díselo al usuario. Pídele que escuche los empalmes de entrada y salida.${r.reducida ? ' AVISO para el usuario: el audio se envió con menos calidad (' + r.reducida + ').' : ''}`;
+    const enOrigen = !!origen && origen.tipo === 'audio' && e.destino !== 'nueva', t = pon(enOrigen ? ('IA · ' + String(e.cambio)).slice(0, 48) : nombre, archivo, Math.min(t0, Math.max(0, nuevo.duration - seg)), Math.min(seg, nuevo.duration), enOrigen); const cuadre = await iaCuadrarTempo(ultimo, nuevo, buf, t0, seg); IA.seleccion = null; A.magia = null;
+    return `Región retocada con Lyria 4 (${Math.round(seg)} s), ${enOrigen ? 'sustituye la región en «' + t.nombre + '»; lo anterior queda en una capa de esa pista (botón ⧉)' : 'en la pista nueva «' + t.nombre + '»; silencia en ese tramo las pistas originales para oír solo el retoque'}. Peticiones a Google: 1 (0,10 $). Díselo al usuario. Pídele que escuche los empalmes de entrada y salida.${cuadre}${r.reducida ? ' AVISO para el usuario: el audio se envió con menos calidad (' + r.reducida + ').' : ''}`;
   }
   const lista = [...new Set((Array.isArray(e.instrumentos) ? e.instrumentos : []).map((x) => String(x || '').trim().slice(0, 40)).filter(Boolean))].slice(0, 6);
   if (!lista.length) throw new Error('Falta «instrumentos»: qué hay que aislar.');
   estado('IA: escuchando el tramo…'); const buf = await iaMezclar(P, ini, fin); if (motorEsNativo()) A.motor.enviar();
   if (iaMedir(buf, 0, buf.duration).silencio) { estado(''); throw new Error('Ese tramo está en silencio: no hay nada que aislar.'); }
-  const fuente = aWav(buf, 16), seg = (fin - ini) * neg, hechas = [], fallos = []; let menos = '';
+  const fuente = aWav(buf, 16), seg = (fin - ini) * neg, hechas = [], fallos = [], cuadres = []; let menos = '';
   for (const ins of lista) { const r = await window.est.lyriaOrden({ tarea: 'aislar', fuente, instrumento: ins, segundos: seg });
     if (!r.ok) { fallos.push(`${ins}: ${r.error}`); if (r.sinClave || /clave|facturación|límite/i.test(r.error)) break; continue; }
-    if (r.reducida) menos = r.reducida; const { archivo, buf: nuevo } = await recoger(r, (origen ? origen.nombre + ' · ' : '') + ins); pon(ins, archivo, 0, Math.min(seg, nuevo.duration), false); hechas.push(ins); }
+    if (r.reducida) menos = r.reducida; const { archivo, buf: nuevo } = await recoger(r, (origen ? origen.nombre + ' · ' : '') + ins); pon(ins, archivo, 0, Math.min(seg, nuevo.duration), false); const q = await iaCuadrarTempo(ultimo, nuevo, buf, 0, seg); if (q) cuadres.push(ins); hechas.push(ins); }
   estado(''); IA.seleccion = null; A.magia = null;
   if (!hechas.length) throw new Error('Lyria 4 no aisló nada. ' + fallos.join(' | '));
-  return `Aislado con Lyria 4, cada uno en su pista nueva: ${hechas.join(', ')}. Peticiones a Google: ${hechas.length} (${(hechas.length * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${fallos.length ? ' No salieron: ' + fallos.join(' | ') : ''}${menos ? ' AVISO para el usuario: el audio se envió con menos calidad (' + menos + ').' : ''} La pista original sigue sonando: propón silenciarla.`;
+  return `Aislado con Lyria 4, cada uno en su pista nueva: ${hechas.join(', ')}. Peticiones a Google: ${hechas.length} (${(hechas.length * 0.1).toFixed(2).replace('.', ',')} $). Díselo al usuario.${fallos.length ? ' No salieron: ' + fallos.join(' | ') : ''}${menos ? ' AVISO para el usuario: el audio se envió con menos calidad (' + menos + ').' : ''}${cuadres.length ? ' Se ajustó el tempo o el arranque de: ' + cuadres.join(', ') + ', para que cuadren con el proyecto.' : ''} La pista original sigue sonando: propón silenciarla.`;
 }
 // Lo que el asistente hizo por dentro (leer notas, medir, ajustar) va plegado: una línea con los pasos y, al abrirla, el detalle.
 const IA_NOMBRES = { crear_pista: 'crear pista', ajustar_pista: 'ajustar pista', poner_efecto: 'poner efecto', quitar_efecto: 'quitar efecto', ajustar_eq: 'ajustar EQ', escribir_notas: 'escribir notas', leer_notas: 'leer notas', limpiar_midi: 'limpiar MIDI', reemplazar_notas: 'corregir notas',
@@ -503,7 +541,7 @@ function iaPrompt(modo, e, tarea, medida, sinNombres) {
   if (v(f.efectos)) partes.push('Effects: ' + v(f.efectos));
   if (v(f.produccion)) partes.push('Production: ' + v(f.produccion));
   if (v(f.referencia_sonora) && !sinNombres) partes.push('In the style of ' + v(f.referencia_sonora));   // Lyria bloquea los nombres propios: su sonido va descrito en los demás campos
-  partes.push(`${Math.round(P.bpm)} BPM, ${v(e.tonalidad)}, ${P.compas[0]}/${P.compas[1]} time`);
+  partes.push(`${Math.round(P.bpm * 100) / 100} BPM, ${v(e.tonalidad)}, ${P.compas[0]}/${P.compas[1]} time`);
   // Lo que Studio ha medido del contexto: orienta al modelo sobre el hueco que debe ocupar
   if (modo === 'instrumento' && medida && !medida.silencio) { const b = medida.bandasDb, graves = Math.max(b['subgraves 20-60'], b['graves 60-120']), agudos = Math.max(b['brillo 4k-8k'], b['aire 8k-16k']); partes.push(`Fits an existing mix that is ${graves - medida.rmsDb > -6 ? 'already heavy in the low end' : 'light in the low end'} and ${agudos - medida.rmsDb > -18 ? 'bright' : 'dark'}; lock tightly to its groove and chords`); }
   const evitar = [v(f.evitar), voz ? '' : 'no vocals, no singing', modo === 'instrumento' ? 'no other instruments' : ''].filter(Boolean).join(', '); if (evitar) partes.push('Avoid: ' + evitar);

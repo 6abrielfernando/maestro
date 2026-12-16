@@ -386,12 +386,12 @@ const leerPos = (txt) => { const p = txt.trim().split(/[.\s:]+/).map(Number); if
 function pintarTransporte(soloPos) {
   $('posCompas').textContent = fmtPos(A.cursor); $('posTiempo').textContent = fmtTiempo(seg(A.cursor)); if (soloPos) return;
   $('bPlay').classList.toggle('on', A.motor.sonando && !A.grab); $('bRec').classList.toggle('on', !!A.grab); $('bCiclo').classList.toggle('on', A.loc.ciclo); $('bClic').classList.toggle('on', !!A.P.metronomo);
-  if (document.activeElement !== $('tempo')) $('tempo').value = A.P.bpm; $('bCompas').textContent = `${A.P.compas[0]}/${A.P.compas[1]}`;
+  if (document.activeElement !== $('tempo')) $('tempo').value = (Math.round(A.P.bpm * 100) / 100).toFixed(2); $('bCompas').textContent = `${A.P.compas[0]}/${A.P.compas[1]}`;
   if (document.activeElement !== $('locL')) $('locL').value = fmtPos(A.loc.l); if (document.activeElement !== $('locR')) $('locR').value = fmtPos(A.loc.r);
 }
 $('bPlay').onclick = () => { if (!A.motor.sonando) play(); }; $('bStop').onclick = () => stop(); $('bRec').onclick = () => grabar(); $('bInicio').onclick = () => irA(0);
 $('bCiclo').onclick = () => comando('ciclo'); $('bClic').onclick = () => comando('metronomo'); $('bCompas').onclick = () => dialogoTempo();
-$('tempo').onchange = (e) => { const v = parseFloat(e.target.value); if (v >= 20 && v <= 400) { antes(); A.P.bpm = v; estructura(); } e.target.blur(); };
+$('tempo').onchange = (e) => { const v = Math.round(parseFloat(String(e.target.value).replace(',', '.')) * 100) / 100; if (v >= 20 && v <= 400) { antes(); A.P.bpm = v; estructura(); } e.target.blur(); };
 $('locL').onchange = (e) => { const v = leerPos(e.target.value); if (v != null) A.loc.l = v; e.target.blur(); pintarTransporte(); pintar(); };
 $('locR').onchange = (e) => { const v = leerPos(e.target.value); if (v != null) A.loc.r = v; e.target.blur(); pintarTransporte(); pintar(); };
 
