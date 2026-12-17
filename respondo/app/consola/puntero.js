@@ -138,9 +138,21 @@ function mover(dx, dy) {
   }, 8);
 }
 
+// Seguro: si el iPad deja de hablar con un botón pulsado (se duerme, se corta la wifi), lo soltamos.
+// Si no, Windows cree que el botón sigue abajo y los clics del ratón real dejan de funcionar.
+const pulsados = new Set(); let vigia = null;
+function soltarTodo() { for (const b of pulsados) enviar(`b ${b} 0`); pulsados.clear(); clearTimeout(vigia); vigia = null; }
+function vigilar() { clearTimeout(vigia); vigia = pulsados.size ? setTimeout(soltarTodo, 5000) : null; }
+function boton(b, baja) {
+  b = b === 'r' ? 'r' : 'l';
+  if (baja) pulsados.add(b); else pulsados.delete(b);
+  enviar(`b ${b} ${baja ? 1 : 0}`); vigilar();
+}
+
 module.exports = {
-  mover,
-  boton: (b, baja) => enviar(`b ${b === 'r' ? 'r' : 'l'} ${baja ? 1 : 0}`),
+  mover: (dx, dy) => { mover(dx, dy); if (pulsados.size) vigilar(); },
+  boton,
+  soltarTodo,
   clic: (b = 'l', n = 1) => { for (let i = 0; i < n; i++) { enviar(`b ${b} 1`); enviar(`b ${b} 0`); } },
   rueda: (dy, dx = 0) => enviar(`w ${Math.round(dy)} ${Math.round(dx)}`),
   texto: (t) => { if (t) enviar(`t ${encodeURIComponent(t)}`); },
@@ -151,5 +163,5 @@ module.exports = {
     const a = teclas.parsear(atajo);
     enviar('e ' + [...teclas.macEventos(a, true), ...teclas.macEventos(a, false)].join(' '));
   },
-  cerrar: () => { try { proc?.stdin.end(); proc?.kill(); } catch { /* ya cerrado */ } },
+  cerrar: () => { soltarTodo(); try { proc?.stdin.end(); proc?.kill(); } catch { /* ya cerrado */ } },
 };

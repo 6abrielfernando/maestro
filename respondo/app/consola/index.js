@@ -235,7 +235,7 @@ function iniciar(d) {
         case 'g': if (m.g === 'launchpad') (MAC ? sistema.abrirApp('Launchpad') : puntero.tecla('Command')).catch(() => {}); break;
       }
     },
-    wsCerrado: () => { puntero.boton('l', false); punteroVisible(false); },
+    wsCerrado: () => { puntero.soltarTodo(); punteroVisible(false); },
   });
   // ---------- Puntero propio ----------
   // Algunas pantallas remotas (las de Meta Quest, por ejemplo) no dibujan el puntero de Windows cuando
