@@ -62,8 +62,17 @@ struct PistaN {
 };
 static float dbAGan(double db) { return db <= -60.0 ? 0.0f : (float) std::pow(10.0, db / 20.0); }
 
-class Mezclador : public AudioIODeviceCallback {
+// El mezclador también es el «cabezal» que consultan los plugins: tempo, compás y posición del bloque que se está procesando.
+// Sin esto, instrumentos como Kontakt no siguen el tempo del proyecto (guitarras rasgueadas, arpegiadores, retardos sincronizados).
+class Mezclador : public AudioIODeviceCallback, public AudioPlayHead {
 public:
+  std::atomic<double> bloqueSeg { 0 }; std::atomic<bool> bloqueToca { false }; int compasDen = 4;
+  Optional<PositionInfo> getPosition() const override {
+    PositionInfo i; const double t = bloqueSeg.load(), negras = t * bpm / 60.0, porCompas = compas * 4.0 / jmax(1, compasDen);
+    i.setBpm(bpm); i.setTimeSignature(TimeSignature { compas, compasDen }); i.setTimeInSeconds(t); i.setTimeInSamples((int64) std::llround(t * sr));
+    i.setPpqPosition(negras); i.setPpqPositionOfLastBarStart(std::floor(negras / porCompas + 1e-9) * porCompas); i.setBarCount((int64) std::floor(negras / porCompas + 1e-9));
+    i.setIsPlaying(bloqueToca.load()); i.setIsRecording(false); i.setIsLooping(false); return i;
+  }
   std::vector<std::unique_ptr<PistaN>> pistas; std::vector<int> orden; std::atomic<float> ganMaster { 1 }, nivL { 0 }, nivR { 0 };
   double sr = 48000; int bloqueMax = 512; double bpm = 120; CriticalSection cerrojo;
   std::atomic<bool> sonando { false }; std::atomic<double> posSeg { 0 }; std::atomic<bool> callar { false };
@@ -114,6 +123,7 @@ public:
   void procesar(int n) {
     mezcla.clear(0, n);
     const bool toca = sonando.load(); const double t0 = posSeg.load(), t1 = t0 + n / sr; const bool silenciar = callar.exchange(false);
+    bloqueSeg = t0; bloqueToca = toca;   // lo que verán los plugins al pedir la posición
     for (auto& p : pistas) p->buf.clear(0, n);
     for (int idx : orden) {
       auto& p = *pistas[(size_t) idx]; auto& b = p.buf;
@@ -327,10 +337,10 @@ private:
   void conectarMezclador() { if (mezConectado) return; abrirAudio(); if (dispositivos.getCurrentAudioDevice() == nullptr) return; dispositivos.addAudioCallback(&mez); mezConectado = true; }
   // Si la pista ya tenía ese mismo plugin en esa ranura, se conserva tal cual (con sus ajustes y su ventana)
   std::unique_ptr<AudioPluginInstance> crearPlugin(const String& clave, const String& id, const String& estado, double sr, int bloque, StringArray& fallos) {
-    auto v = viejos.find(clave + "|" + id); if (v != viejos.end() && v->second) { auto p = std::move(v->second); viejos.erase(v); return p; }
+    auto v = viejos.find(clave + "|" + id); if (v != viejos.end() && v->second) { auto p = std::move(v->second); viejos.erase(v); p->setPlayHead(&mez); return p; }
     auto d = conocidos.getTypeForIdentifierString(id); if (! d) { fallos.add("Plugin no encontrado: " + id); return {}; }
     String error; auto p = formatos.createPluginInstance(*d, sr, bloque, error); if (! p) { fallos.add(d->name + ": " + error); return {}; }
-    p->prepareToPlay(sr, bloque); if (estado.isNotEmpty()) { MemoryBlock mb; if (mb.fromBase64Encoding(estado)) p->setStateInformation(mb.getData(), (int) mb.getSize()); }
+    p->setPlayHead(&mez); p->prepareToPlay(sr, bloque); if (estado.isNotEmpty()) { MemoryBlock mb; if (mb.fromBase64Encoding(estado)) p->setStateInformation(mb.getData(), (int) mb.getSize()); }
     return p;
   }
   bool leerAudio(const File& f, double sr, AudioBuffer<float>& destino) {
@@ -395,7 +405,7 @@ private:
     for (auto& q : nuevas) std::sort(q->notas.begin(), q->notas.end(), [] (const NotaEv& a, const NotaEv& b) { return a.seg < b.seg || (a.seg == b.seg && ! a.on && b.on); });
     if (auto* lista = p["pistas"].getArray()) for (auto& t : *lista) { const int i = indice(t["id"].toString()); if (i < 0) continue; nuevas[(size_t) i]->destino = indice(t["out"].toString());
       if (auto* envs = t["envios"].getArray()) { int num = -1; for (auto& e : *envs) { ++num; if (e.isObject() && (bool) e.getProperty("on", true)) { const int a = indice(e["a"].toString()); if (a >= 0 && a != i) nuevas[(size_t) i]->envios.push_back({ a, dbAGan((double) e.getProperty("nivel", -6.0)), (bool) e.getProperty("pre", false), jlimit(0, 3, num) }); } } } }
-    { const ScopedLock l(mez.cerrojo); mez.sonando = false; mez.pistas = std::move(nuevas); mez.bpm = bpm; mez.metronomo = (bool) p.getProperty("metronomo", false); if (auto* cp = p["compas"].getArray()) mez.compas = jmax(1, (int) (*cp)[0]); mez.ganMaster = dbAGan((double) p["master"].getProperty("vol", 0.0)); mez.preparar(sr, bloque); mez.ordenar(); mez.recalcularAudible(); mez.irA(0); }
+    { const ScopedLock l(mez.cerrojo); mez.sonando = false; mez.pistas = std::move(nuevas); mez.bpm = bpm; mez.metronomo = (bool) p.getProperty("metronomo", false); if (auto* cp = p["compas"].getArray()) { mez.compas = jmax(1, (int) (*cp)[0]); if (cp->size() > 1) mez.compasDen = jlimit(1, 32, (int) (*cp)[1]); } mez.ganMaster = dbAGan((double) p["master"].getProperty("vol", 0.0)); mez.preparar(sr, bloque); mez.ordenar(); mez.recalcularAudible(); mez.irA(0); }
     // Se cierran las ventanas de los plugins que ya no existen, antes de destruirlos
     for (auto it = ventanas.begin(); it != ventanas.end();) { const String pista = it->first.upToLastOccurrenceOf("/", false, false); const int ranura = it->first.fromLastOccurrenceOf("/", false, false).getIntValue(); if (pluginDe(pista, ranura) != pluginDeVentana[it->first]) { pluginDeVentana.erase(it->first); it = ventanas.erase(it); } else ++it; }
     viejos.clear();
