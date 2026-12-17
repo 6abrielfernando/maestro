@@ -1,9 +1,9 @@
 {
  "version": "0.1.0",
  "win": {
-  "archivo": "studio-motor-win-0.8.1.exe",
-  "sha256": "22dd61101357ffb40a356dfbf8f282efb8be040cb10dc572d3985fb381bd7ff6",
-  "version": "0.8.1"
+  "archivo": "studio-motor-win-0.8.2.exe",
+  "sha256": "165fe051225ce51499af38914fee8e93ded33994f4555cc00c05b86ce87a1125",
+  "version": "0.8.2"
  },
  "mac-arm64": {
   "archivo": "studio-motor-mac-arm64-0.3.0.zip",
