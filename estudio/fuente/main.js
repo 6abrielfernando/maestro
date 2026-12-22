@@ -40,7 +40,7 @@ function menu() {
       { type: 'separator' }, c('guardar', 'Guardar', 'Ctrl+S'), c('guardarComo', 'Guardar como…', 'Ctrl+Shift+S'),
       { type: 'separator' },
       { label: 'Importar', submenu: [c('importarAudio', 'Archivo de audio…'), c('importarMidi', 'Archivo MIDI…')] },
-      { label: 'Exportar', submenu: [c('exportar', 'Mezcla de audio…'), no('Archivo MIDI…')] },
+      { label: 'Exportar', submenu: [c('exportar', 'Mezcla de audio…'), c('movilEnviar', 'Enviar al móvil…'), no('Archivo MIDI…')] },
       { type: 'separator' }, MAC ? { role: 'close', label: 'Cerrar' } : { role: 'quit', label: 'Salir' }] },
     { label: 'Edición', submenu: [
       c('deshacer', 'Deshacer', 'Ctrl+Z'), c('rehacer', 'Rehacer', 'Ctrl+Shift+Z'), { type: 'separator' },
@@ -287,6 +287,41 @@ ipcMain.handle('lyria:clave', async (_e, d) => {
     }
     return { ok: true, hay: fs.existsSync(RUTA_LYRIA()) };
   } catch (e) { return { ok: false, hay: fs.existsSync(RUTA_LYRIA()), error: e.message }; }
+});
+// ---------- Studio en el móvil: la nube de AVI Music ----------
+// Cada cuenta solo ve su carpeta (lo impone el almacén, no esta app). La contraseña no se guarda: solo la sesión, cifrada.
+const NUBE = process.env.ESTUDIO_NUBE_URL || 'https://aohmgjhvprayalrozrxn.supabase.co', NUBE_CLAVE = 'sb_publishable_BX4xgTr0kjtsdaj-AtkE4A_aWd6g72k';   // clave pública
+const RUTA_NUBE = () => path.join(app.getPath('userData'), 'nube.bin');
+let nube = null, nubeLeida = false, nubeRenueva = null;   // { uid, email, refresco, acceso, hasta }
+async function nubeGuardar() { const { safeStorage } = require('electron'); if (!nube) return fs.rmSync(RUTA_NUBE(), { force: true }); try { if (await safeStorage.isAsyncEncryptionAvailable()) fs.writeFileSync(RUTA_NUBE(), await safeStorage.encryptStringAsync(JSON.stringify({ uid: nube.uid, email: nube.email, refresco: nube.refresco })), { mode: 0o600 }); } catch {} }
+async function nubeLeer() { if (nubeLeida) return nube; nubeLeida = true; const { safeStorage } = require('electron'); try { const r = await safeStorage.decryptStringAsync(fs.readFileSync(RUTA_NUBE())); nube = JSON.parse(typeof r === 'string' ? r : r.result); } catch { nube = null; } return nube; }
+async function nubeEntrar(tipo, cuerpo) {
+  const r = await require('electron').net.fetch(NUBE + '/auth/v1/token?grant_type=' + tipo, { method: 'POST', headers: { apikey: NUBE_CLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) }), d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(tipo === 'password' ? 'Email o contraseña incorrectos.' : 'La sesión caducó: entra otra vez en tu cuenta.'); e.sesion = r.status < 500; throw e; }
+  nube = { uid: d.user.id, email: d.user.email, refresco: d.refresh_token, acceso: d.access_token, hasta: Date.now() + (d.expires_in || 3600) * 1000 }; await nubeGuardar(); return nube;
+}
+async function nubeAcceso() {
+  await nubeLeer(); if (!nube) { const e = new Error('Entra primero en tu cuenta de AVI Music.'); e.sesion = true; throw e; }
+  if (nube.acceso && nube.hasta - Date.now() > 60000) return nube;
+  nubeRenueva ||= nubeEntrar('refresh_token', { refresh_token: nube.refresco }).catch(async (e) => { if (e.sesion) { nube = null; await nubeGuardar(); } throw e; }).finally(() => { nubeRenueva = null; });
+  return nubeRenueva;
+}
+ipcMain.handle('movil:cuenta', async (_e, d) => {
+  try { if (d?.salir) { nube = null; nubeLeida = true; await nubeGuardar(); } else if (d?.email) await nubeEntrar('password', { email: String(d.email).trim(), password: String(d.clave || '') }); else await nubeLeer(); return { ok: true, email: nube?.email || '' }; } catch (e) { return { ok: false, email: '', error: /fetch|net::/i.test(e.message) ? 'No hay conexión con la nube.' : e.message }; }
+});
+// op: listar | leer | subir | borrar. La ruta es siempre relativa a la carpeta de la cuenta.
+ipcMain.handle('movil:nube', async (_e, { op, ruta, datos, tipo, rutas } = {}) => {
+  try {
+    const bien = (x) => { if (typeof x !== 'string' || !/^[\w.\-/]*$/.test(x) || x.includes('..')) throw new Error('Ruta no válida.'); return x; };
+    const n = await nubeAcceso(), base = NUBE + '/storage/v1/object', cab = { apikey: NUBE_CLAVE, Authorization: 'Bearer ' + n.acceso }, { net } = require('electron');
+    const pedir = async (url, o) => { for (let i = 0; ; i++) { try { const r = await net.fetch(url, o); if (r.status >= 500 && i < 3) throw new Error('El servidor respondió ' + r.status); return r; } catch (e) { if (i >= 3) throw e; await new Promise((q) => setTimeout(q, 800 * (i + 1))); } } };
+    const falla = async (r) => { const t = await r.text().catch(() => ''); throw new Error(/bucket not found/i.test(t) ? 'El espacio de Studio en la nube aún no está creado.' : /exceeded|too large/i.test(t) ? 'El archivo es demasiado grande para la nube.' : 'La nube respondió ' + r.status + '.'); };
+    if (op === 'listar') { const l = []; for (let off = 0; ; off += 1000) { const r = await pedir(base + '/list/studio', { method: 'POST', headers: { ...cab, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: n.uid + '/' + bien(ruta), limit: 1000, offset: off, sortBy: { column: 'name', order: 'asc' } }) }); if (!r.ok) await falla(r); const x = await r.json(); l.push(...x.map((q) => q.name)); if (x.length < 1000) break; } return { ok: true, lista: l }; }
+    if (op === 'leer') { const r = await pedir(base + '/authenticated/studio/' + n.uid + '/' + bien(ruta) + '?t=' + Date.now(), { headers: cab }); if (r.status === 400 || r.status === 404) return { ok: true, datos: null }; if (!r.ok) await falla(r); return { ok: true, datos: new Uint8Array(await r.arrayBuffer()) }; }
+    if (op === 'subir') { const r = await pedir(base + '/studio/' + n.uid + '/' + bien(ruta), { method: 'POST', headers: { ...cab, 'Content-Type': tipo === 'json' ? 'application/json' : 'audio/flac', 'x-upsert': 'true', 'cache-control': tipo === 'json' ? 'no-cache' : 'max-age=31536000' }, body: tipo === 'json' ? datos : Buffer.from(datos) }); if (!r.ok) await falla(r); return { ok: true }; }
+    if (op === 'borrar') { for (let i = 0; i < rutas.length; i += 200) { const r = await pedir(base + '/studio', { method: 'DELETE', headers: { ...cab, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: rutas.slice(i, i + 200).map((x) => n.uid + '/' + bien(x)) }) }); if (!r.ok) await falla(r); } return { ok: true }; }
+    throw new Error('Operación desconocida.');
+  } catch (e) { return { ok: false, sesion: !!e.sesion, error: /fetch|net::/i.test(e.message) ? 'No hay conexión con la nube.' : e.message }; }
 });
 // WAV PCM de 16 bits a mono (para que una referencia larga quepa en la petición)
 function wavAMono(b) {
