@@ -51,6 +51,8 @@ function ips() {
 function crear(o) {
   let codigo = null, codigoHasta = 0, fallos = 0, bloqueoHasta = 0, nombreOk = '';
   nombreLocalValido().then((n) => { nombreOk = n; });
+  // Al encender el ordenador la red puede tardar: el nombre fijo se vuelve a comprobar de vez en cuando
+  setInterval(() => nombreLocalValido().then((n) => { if (n) nombreOk = n; }), 60000).unref();
   const clientes = new Set();
 
   // La Consola abierta desde otro ordenador también puede hablar con este (selector de ordenadores).
@@ -96,13 +98,19 @@ function crear(o) {
         return json(res, 200, { token: t, equipo: NOMBRE });
       }
 
+      // ¿Quién eres? Solo nombre e identidad, sin datos: el móvil comprueba que la dirección sigue siendo del mismo ordenador
+      if (p === '/api/quien') return json(res, 200, { app: 'respondo', id: o.id || '', equipo: NOMBRE });
+
       if (!autorizado(req, url)) return json(res, 401, { error: 'Sin emparejar' });
 
       if (p === '/api/eventos') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', ...CORS });
         res.write('retry: 1500\n\n');
         clientes.add(res);
-        const latido = setInterval(() => res.write(': latido\n\n'), 20000);
+        // Latido visible para el móvil: si deja de llegar, sabe que el ordenador se apagó aunque la red no avise
+        res.write('event: latido\ndata: {}\n\n');
+        const latido = setInterval(() => res.write('event: latido\ndata: {}\n\n'), 4000);
+        res.on('error', () => {});
         req.on('close', () => { clearInterval(latido); clientes.delete(res); });
         o.alConectar?.();
         return;
@@ -111,13 +119,13 @@ function crear(o) {
       if (p === '/api/equipos' && req.method === 'POST') {
         const d = await leer(req), tk = req.headers['x-token'] || url.searchParams.get('t') || '';
         const txt = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
-        const lista = (Array.isArray(d.equipos) ? d.equipos : []).slice(0, 16).map((e) => ({ base: txt(e?.base, 200), nombre: txt(e?.nombre, 80), token: txt(e?.token, 200), remota: txt(e?.remota, 200) })).filter((e) => /^https?:\/\/[^\s]+$/.test(e.base));
+        const lista = (Array.isArray(d.equipos) ? d.equipos : []).slice(0, 16).map((e) => ({ base: txt(e?.base, 200), nombre: txt(e?.nombre, 80), token: txt(e?.token, 200), remota: txt(e?.remota, 200), id: txt(e?.id, 40), dirs: (Array.isArray(e?.dirs) ? e.dirs : []).slice(0, 10).map((x) => txt(x, 200)).filter((x) => /^https?:\/\/[^\s]+$/.test(x)) })).filter((e) => /^https?:\/\/[^\s]+$/.test(e.base));
         o.guardarEquipos?.(tk, lista); return json(res, 200, { ok: true });
       }
       if (p === '/api/equipos') {
         const ahora = Date.now();
         for (const [k, v] of otros) if (ahora - v.visto > 20000) otros.delete(k);
-        return json(res, 200, { yo: { nombre: NOMBRE, base: baseFija(), remota: remotaBase }, otros: [...otros.values()].map(({ nombre, base, remota }) => ({ nombre, base, remota })), guardados: o.equiposDe?.(req.headers['x-token'] || url.searchParams.get('t') || '') || [] });
+        return json(res, 200, { yo: { id: o.id || '', nombre: NOMBRE, base: baseFija(), remota: remotaBase }, otros: [...otros.values()].map(({ id, nombre, base, remota }) => ({ id, nombre, base, remota })), guardados: o.equiposDe?.(req.headers['x-token'] || url.searchParams.get('t') || '') || [] });
       }
       // Studio (el DAW): la consola pregunta su estado y le manda órdenes a través del puente local que Studio abre
       if (p === '/api/studio' && req.method === 'POST') {
@@ -184,15 +192,15 @@ function crear(o) {
           const m = JSON.parse(buf.toString());
           if (m.app !== 'respondo' || ips().includes(rinfo.address)) return;
           const base = m.base || `http://${rinfo.address}:${m.puerto}`;
-          otros.set(base, { nombre: String(m.nombre || rinfo.address).slice(0, 60), base, remota: /^https:\/\/[\w.-]+\.ts\.net:\d+$/.test(m.remota || '') ? m.remota : '', visto: Date.now() });
+          otros.set(m.id || base, { id: String(m.id || '').slice(0, 40), nombre: String(m.nombre || rinfo.address).slice(0, 60), base, remota: /^https:\/\/[\w.-]+\.ts\.net:\d+$/.test(m.remota || '') ? m.remota : '', visto: Date.now() });
         } catch {}
       });
       sock.bind(PUERTO_AVISO, () => {
         try { sock.setBroadcast(true); } catch {}
         const enviar = () => {
           const b = baseFija(); if (!b) return;
-          const msg = Buffer.from(JSON.stringify({ app: 'respondo', v: 1, nombre: NOMBRE, puerto: o.puerto, base: b, remota: remotaBase }));
-          sock.send(msg, PUERTO_AVISO, '255.255.255.255', () => {});
+          const msg = Buffer.from(JSON.stringify({ app: 'respondo', v: 1, id: o.id || '', nombre: NOMBRE, puerto: o.puerto, base: b, remota: remotaBase }));
+          try { sock.send(msg, PUERTO_AVISO, '255.255.255.255', () => {}); } catch { /* sin red todavía */ }
         };
         enviar(); setInterval(enviar, 5000).unref();
       });

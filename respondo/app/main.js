@@ -77,13 +77,21 @@ async function instalarActualizacion() {
 
 // ---------- configuración ----------
 function cargarConfig() {
-  try { cfg = { ...POR_DEFECTO, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) }; } catch { cfg = { ...POR_DEFECTO }; }
+  cfg = { ...POR_DEFECTO };
+  // Si un apagón dejó el archivo a medias, se usa la copia anterior (así no se pierden los aparatos emparejados)
+  for (const f of [CONFIG, CONFIG + '.copia']) { try { cfg = { ...POR_DEFECTO, ...JSON.parse(fs.readFileSync(f, 'utf8')) }; break; } catch {} }
   // En Windows, Handy usa Ctrl+Espacio (Alt+Espacio abre el menú de la ventana): se corrige el valor antiguo
   if (process.platform !== 'darwin' && cfg.atajoDictado === 'Alt+Space') cfg.atajoDictado = 'Control+Space';
 }
 function guardarConfig() {
   fs.mkdirSync(DATOS, { recursive: true });
-  fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2));
+  // Se escribe aparte y se cambia de golpe: un apagado a mitad no estropea la configuración
+  const tmp = CONFIG + '.nuevo', txt = JSON.stringify(cfg, null, 2);
+  try {
+    fs.writeFileSync(tmp, txt);
+    try { JSON.parse(fs.readFileSync(CONFIG, 'utf8')); fs.copyFileSync(CONFIG, CONFIG + '.copia'); } catch {}
+    fs.renameSync(tmp, CONFIG);
+  } catch { fs.writeFileSync(CONFIG, txt); }
 }
 async function leerClave() {
   if (!cfg.clave) return '';
