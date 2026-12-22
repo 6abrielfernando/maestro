@@ -431,6 +431,7 @@
     <h2>Desconectado</h2>
     <p id="descTxt">No encuentro el ordenador. ¿Está encendido, con Respondo abierto y en esta misma wifi?</p>
     <button class="btn pri" id="bQR">📷 Vincular un ordenador nuevo</button>
+    <div id="descOtros" style="display:contents"></div>
     <button class="btn" id="bOtroEq">Cambiar de ordenador</button>
     <button class="btn" id="bReintentar">Reintentar</button>
     <div class="err" id="errDesc"></div>
@@ -499,19 +500,26 @@ async function recuperarEquipos() {
   } catch {}
 }
 const tokenDe = (b) => b === CASA ? tokenCasa : (equipos.find((e) => e.base === b)?.token || '');
+const eq = (b) => equipos.find((e) => e.base === b);
+const esEmparejado = (b) => !!tokenDe(b) && !eq(b)?.rechazado;
 function recordarEquipo(b, datos) {
   let e = equipos.find((x) => x.base === b);
   if (!e) { e = { base: b }; equipos.push(e); }
   Object.assign(e, datos); if (b === CASA) delete e.token;
   guardarEquipos();
 }
-let BASE = (() => { try { return localStorage.getItem('consola:actual'); } catch { return null; } })() || CASA;
+// El ordenador elegido se guarda en dos sitios, como el token: si iPadOS borra uno, queda el otro
+const guardarElegido = (b) => { try { localStorage.setItem('consola:actual', b); } catch {} document.cookie = `consola_actual=${encodeURIComponent(b)}; max-age=31536000; path=/; samesite=strict`; };
+const ELEGIDO = (() => { let b = null; try { b = localStorage.getItem('consola:actual'); } catch {} return b || decodeURIComponent((document.cookie.match(/(?:^|; )consola_actual=([^;]+)/) || [])[1] || ''); })() || CASA;
+// BASE identifica al ordenador elegido; DIR es la dirección que responde ahora (la IP puede cambiar al reiniciar)
+let BASE = ELEGIDO;
 if (BASE !== CASA && !tokenDe(BASE)) BASE = CASA;
+let DIR = BASE;
 let token = tokenDe(BASE);
 function guardarActual(t, nombre) {
   token = t;
-  if (BASE === CASA) { tokenCasa = t; guardarToken(t); if (nombre) recordarEquipo(CASA, { nombre }); }
-  else recordarEquipo(BASE, { token: t, ...(nombre ? { nombre } : {}) });
+  if (BASE === CASA) { tokenCasa = t; guardarToken(t); recordarEquipo(CASA, { rechazado: false, ...(nombre ? { nombre } : {}) }); }
+  else recordarEquipo(BASE, { token: t, rechazado: false, ...(nombre ? { nombre } : {}) });
 }
 let paraTexto = 'orden';
 let duda = null; // última pregunta de Claude, para contestarla
@@ -521,7 +529,7 @@ const sigue = (para) => { if (para !== 'orden' || !duda || Date.now() > duda.has
 const nombreAparato = /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : 'Aparato';
 async function emparejar(codigo) {
   $('errEmp').textContent = '';
-  const r = await fetch(BASE + '/api/emparejar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, nombre: nombreAparato }) }).catch(() => null);
+  const r = await fetch(DIR + '/api/emparejar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo, nombre: nombreAparato }) }).catch(() => null);
   const d = r ? await r.json().catch(() => ({})) : {};
   if (!r || !r.ok) { $('emparejar').hidden = false; $('errEmp').textContent = d.error || 'No se pudo conectar.'; return; }
   guardarActual(d.token, d.equipo);
@@ -532,44 +540,142 @@ $('codigo').addEventListener('input', (e) => { if (e.target.value.replace(/\D/g,
 
 // ---------- llamadas ----------
 async function api(accion, datos = {}) {
-  const r = await fetch(BASE + '/api/accion', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ accion, ...datos }) });
-  if (r.status === 401) { guardarActual(''); $('emparejar').hidden = false; throw new Error('Hay que volver a emparejar.'); }
+  const base = BASE;
+  const r = await fetch(DIR + '/api/accion', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ accion, ...datos }) });
+  if (r.status === 401) { rechazado(base); throw new Error('Hay que volver a emparejar.'); }
   const d = await r.json().catch(() => ({}));
   if (!r.ok || d.error) throw new Error(d.error || `Error ${r.status}`);
   return d;
 }
 
 // ---------- estado y app al frente ----------
-let es = null, sinConexionDesde = 0;
-function conectar() {
-  es?.close();
-  es = new EventSource(BASE + '/api/eventos?t=' + encodeURIComponent(token));
-  es.onopen = () => { $('punto').classList.add('ok'); sinConexionDesde = 0; $('frente').textContent = 'Conectado'; $('desconectado').hidden = true; };
-  es.onerror = () => {
-    $('punto').classList.remove('ok');
-    // EventSource reintenta solo; tras un rato sin conexión damos pistas de qué mirar
-    if (!sinConexionDesde) sinConexionDesde = Date.now();
-    const largo = Date.now() - sinConexionDesde > 6000;
-    $('frente').textContent = largo ? 'Desconectado' : 'Reconectando…';
-    if (largo && $('desconectado').hidden) {
-      const n = equipos.find((x) => x.base === BASE)?.nombre;
-      $('descTxt').textContent = `No encuentro ${n ? '«' + n + '»' : 'el ordenador'}. ¿Está encendido, con Respondo abierto y en esta misma wifi?`;
-      $('errDesc').textContent = ''; $('desconectado').hidden = false;
+// La conexión se vigila aquí, sin fiarse del navegador: cuando un ordenador se apaga de golpe, la red no avisa
+// y la conexión vieja parece viva. El ordenador manda un latido cada 4 s; si falta, se da por caída y se busca de nuevo.
+let es = null, sinConexionDesde = 0, turno = 0, ultimaSenal = 0, conLatido = false, tRecon = 0, buscando = false;
+const vivo = () => $('punto').classList.contains('ok');
+const pedir = (url, ms, op = {}) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return fetch(url, { cache: 'no-store', ...op, signal: c.signal }).finally(() => clearTimeout(t)); };
+const sirve = (b) => /^https?:\/\//.test(b || '') && !(location.protocol === 'https:' && b.startsWith('http:'));
+// ¿Quién responde en esa dirección? null = nadie; { id: '' } = un Respondo antiguo, que aún no sabe decirlo
+async function quien(dir, ms = 3000) {
+  try { const r = await pedir(dir + '/api/quien', ms); if (r.ok) { const d = await r.json(); return d.app === 'respondo' ? d : null; } return r.status === 401 ? { id: '' } : null; } catch { return null; }
+}
+/** Busca la dirección en la que está ahora ese ordenador. Devuelve '' si no responde en ninguna. */
+async function localizar(base) {
+  const e = eq(base) || { base }, dirs = new Set([e.dir, base, ...(e.dirs || []), e.remota].filter(sirve));
+  const visto = new Set();
+  return new Promise((ok) => {
+    let quedan = 1; const fin = () => { if (!--quedan) ok(''); };
+    const probar = (dir) => {
+      if (visto.has(dir)) return; visto.add(dir); quedan++;
+      quien(dir).then((q) => {
+        // Con identidad conocida solo vale ese mismo ordenador; un Respondo antiguo solo vale en su dirección de siempre
+        if (q && (q.id ? (!e.id || q.id === e.id) : dir === base || dir === e.dir)) ok(dir);
+        fin();
+      });
+    };
+    dirs.forEach(probar);
+    // A la vez, se pregunta a los otros ordenadores encendidos: también saben dónde está
+    if (e.id) for (const b of [...new Set([CASA, ...equipos.map((x) => x.dir || x.base)])].filter((x) => sirve(x) && !dirs.has(x)).slice(0, 4)) {
+      const t = tokenDe(b) || (equipos.find((x) => x.dir === b)?.token || ''); if (!t) continue;
+      quedan++;
+      pedir(b + '/api/equipos', 2000, { headers: { 'X-Token': t } }).then((r) => (r.ok ? r.json() : {})).then((d) => { for (const o of d.otros || []) if (o.id === e.id) [o.base, o.remota].filter(sirve).forEach(probar); }).catch(() => {}).finally(fin);
     }
+    fin();
+  });
+}
+async function rechazado(base) {
+  // Un «no te conozco» puede venir de otro ordenador que ahora tiene esa IP: el emparejamiento nunca se borra por eso
+  const e = eq(base), q = await quien(DIR);
+  if (base !== BASE) return;
+  if (e?.id && q?.id && q.id !== e.id) { caida(turno); return; }
+  recordarEquipo(base, { rechazado: true });
+  if (base === BASE) { turno++; clearTimeout(tRecon); es?.close(); es = null; cerrarWs(); $('punto').classList.remove('ok'); $('desconectado').hidden = true; $('emparejar').hidden = false; }
+}
+function caida(n, ya) {
+  if (n !== turno) return;
+  turno++; es?.close(); es = null; cerrarWs(); $('punto').classList.remove('ok');
+  if (!sinConexionDesde) sinConexionDesde = Date.now();
+  const largo = Date.now() - sinConexionDesde > 6000;
+  $('frente').textContent = largo ? 'Desconectado' : 'Reconectando…';
+  if (largo && $('desconectado').hidden) {
+    const nom = eq(BASE)?.nombre;
+    $('descTxt').textContent = `No encuentro ${nom ? '«' + nom + '»' : 'el ordenador'}. ¿Está encendido, con Respondo abierto y en esta misma wifi? Cuando vuelva, me conecto solo.`;
+    $('errDesc').textContent = ''; pintarOtros(); $('desconectado').hidden = false;
+  }
+  clearTimeout(tRecon); const base = BASE;
+  tRecon = setTimeout(async () => { const d = await localizar(base); if (base !== BASE || es) return; if (d) { DIR = d; conectar(); } else caida(turno); }, ya ? 30 : largo ? 3000 : 800);
+}
+// En la pantalla «Desconectado», los otros ordenadores emparejados a un toque
+function pintarOtros() {
+  const L = $('descOtros'); L.innerHTML = '';
+  for (const e of equipos) if (e.base !== BASE && esEmparejado(e.base)) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Usar ' + (e.nombre || e.base); b.onclick = () => cambiarA(e.base); L.append(b); }
+}
+function conectar() {
+  const n = ++turno, base = BASE; clearTimeout(tRecon); es?.close(); conLatido = false; ultimaSenal = Date.now();
+  const senal = () => { if (n === turno) ultimaSenal = Date.now(); };
+  const f = es = new EventSource(DIR + '/api/eventos?t=' + encodeURIComponent(token));
+  f.onopen = () => {
+    if (n !== turno) return f.close();
+    senal(); $('punto').classList.add('ok'); sinConexionDesde = 0; $('frente').textContent = 'Conectado'; $('desconectado').hidden = true; $('emparejar').hidden = true;
+    // Canal del trackpad nuevo: el anterior pudo quedar colgado del ordenador apagado
+    cerrarWs(); if (!$('track').hidden || padEnStudio() || !$('escribir').hidden) abrirWs();
+    saludar(n, base);
   };
-  es.addEventListener('app', (e) => { const d = JSON.parse(e.data); $('frente').textContent = d.alFrente || 'Escritorio'; });
+  // El navegador no reintenta si recibe un error (por ejemplo, Tailscale listo antes que Respondo): reintentamos nosotros
+  f.onerror = async () => {
+    if (n !== turno) return;
+    const q = await pedir(DIR + '/api/equipos', 3000, { headers: { 'X-Token': token } }).catch(() => null);
+    if (n !== turno) return;
+    if (q?.status === 401) rechazado(base); else caida(n);
+  };
+  f.addEventListener('latido', () => { if (n === turno) { conLatido = true; senal(); } });
+  f.addEventListener('app', (e) => { if (n !== turno) return; senal(); const d = JSON.parse(e.data); $('frente').textContent = d.alFrente || 'Escritorio'; });
+}
+function saludar(n, base) {
   api('hola').then((d) => {
+    if (n !== turno || base !== BASE) return; // respuesta tardía de un ordenador que ya no es el elegido
+    const e = eq(base);
+    if (e?.id && d.id && d.id !== e.id) return caida(n); // esa IP es ahora de otro ordenador
     $('equipo').textContent = d.equipo;
     $('eqTrackN').textContent = ' ' + d.equipo;
     if (d.version) $('superficie').dataset.version = 'Respondo ' + d.version;
-    recordarEquipo(BASE, { nombre: d.equipo, ...(d.remota ? { remota: d.remota } : {}) });
+    recordarEquipo(base, { nombre: d.equipo, dir: DIR, rechazado: false, ...(d.id ? { id: d.id } : {}), ...(d.dirs ? { dirs: d.dirs } : {}), ...(d.remota ? { remota: d.remota } : {}) });
+    quitarRepetidos();
     $('frente').textContent = d.alFrente || 'Conectado';
     const mac = d.sistema === 'mac';
     sistemaMac = mac; pintarEdicion();
-    if (!mac) { $('mCmd').textContent = 'Ctrl'; $('mCmd').dataset.mod = 'Control'; $('mCtrl').textContent = 'Win'; $('mCtrl').dataset.mod = 'Command'; $('mAlt').textContent = 'Alt'; }
+    $('mCmd').textContent = mac ? '⌘' : 'Ctrl'; $('mCmd').dataset.mod = mac ? 'Command' : 'Control';
+    $('mCtrl').textContent = mac ? '⌃' : 'Win'; $('mCtrl').dataset.mod = mac ? 'Control' : 'Command';
+    $('mAlt').textContent = mac ? '⌥' : 'Alt';
     $('kDictar').textContent = (d.atajoDictado || 'Alt+Space').replace(/Alt|Option/i, mac ? '⌥' : 'Alt').replace(/Control/i, mac ? '⌃' : 'Ctrl').replace(/Command/i, '⌘').replace(/Shift/i, '⇧').replace(/\+/g, ' ').replace('Space', 'Espacio');
   }).catch(() => {});
 }
+// El mismo ordenador guardado dos veces (por nombre y por IP): se queda el que está en uso
+function quitarRepetidos() {
+  let a = eq(BASE); if (!a?.id) return;
+  const casa = eq(CASA);
+  if (BASE !== CASA && casa?.id === a.id && tokenCasa && !casa.rechazado) { Object.assign(casa, { dir: a.dir, dirs: a.dirs, remota: a.remota }); BASE = CASA; token = tokenCasa; guardarElegido(CASA); a = casa; }
+  const l = equipos.filter((e) => e === a || e.id !== a.id || e.base === CASA);
+  if (l.length !== equipos.length) { equipos = l; guardarEquipos(); }
+}
+// Vigilante: sin latido, se comprueba de verdad si el ordenador sigue ahí
+setInterval(async () => {
+  if (!es || buscando || document.hidden || !vivo()) return;
+  const calla = Date.now() - ultimaSenal, n = turno;
+  if (conLatido) { if (calla > 10000) caida(n); return; }
+  if (calla < 8000) return;
+  buscando = true; const r = await pedir(DIR + '/api/equipos', 4000, { headers: { 'X-Token': token } }).catch(() => null); buscando = false;
+  if (n !== turno) return;
+  if (r?.ok) ultimaSenal = Date.now(); else caida(n);
+}, 2000);
+// Al volver a la app, iOS pudo cortar la conexión sin decirlo: se abre una nueva
+let ocultaDesde = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { ocultaDesde = Date.now(); return; }
+  if (!token || !$('emparejar').hidden) return;
+  if (es && vivo() && Date.now() - ocultaDesde < 3000) { ultimaSenal = Date.now(); return; }
+  sinConexionDesde = 0; caida(turno, true);
+});
 
 // ---------- tarjetas ----------
 function tarjeta(html, clase = '') {
@@ -747,12 +853,15 @@ $('caja').addEventListener('keydown', (e) => {
 let ws = null, wsAbierto = false, sistemaMac = true;
 function abrirWs() {
   if (ws && ws.readyState <= 1) return;
-  const u = new URL(BASE);
-  ws = new WebSocket(`${u.protocol === 'https:' ? 'wss' : 'ws'}://${u.host}/api/ws?t=${encodeURIComponent(token)}`);
-  ws.onopen = () => { wsAbierto = true; tx({ t: 'p', on: punteroOn }); };
-  ws.onclose = () => { wsAbierto = false; if (!$('track').hidden || padEnStudio() || !$('escribir').hidden) setTimeout(abrirWs, 800); };
+  if (!token) return;
+  const u = new URL(DIR);
+  // Cada aviso se comprueba contra el canal en uso: el cierre tardío del ordenador anterior no debe apagar el nuevo
+  const w = ws = new WebSocket(`${u.protocol === 'https:' ? 'wss' : 'ws'}://${u.host}/api/ws?t=${encodeURIComponent(token)}`);
+  w.onopen = () => { if (w !== ws) return w.close(); wsAbierto = true; tx({ t: 'p', on: punteroOn }); };
+  w.onclose = () => { if (w !== ws) return; wsAbierto = false; ws = null; if (!$('track').hidden || padEnStudio() || !$('escribir').hidden) setTimeout(abrirWs, 800); };
 }
-const tx = (m) => { if (wsAbierto) ws.send(JSON.stringify(m)); };
+function cerrarWs() { const w = ws; ws = null; wsAbierto = false; try { w?.close(); } catch {} }
+const tx = (m) => { if (wsAbierto && ws) ws.send(JSON.stringify(m)); };
 // «Plegado»: se activa solo si el sistema dice que la pantalla está doblada (segmentos de pantalla o postura),
 // o a mano con el botón 📖. Se recuerda en este aparato.
 let plegadoManual = (() => { try { return localStorage.getItem('consola:plegado'); } catch { return null; } })(); // '1', '0' o null (automático)
@@ -1083,14 +1192,15 @@ bBorrar.addEventListener('pointerdown', (e) => {
 // ---------- selector de ordenadores ----------
 const normalizarBase = (t) => { t = t.trim(); if (!t) return ''; if (!/^https?:\/\//.test(t)) t = 'http://' + t; const u = new URL(t); if (!u.port) u.port = '7781'; return u.origin; };
 function cambiarA(b) {
-  BASE = b; token = tokenDe(b);
-  try { localStorage.setItem('consola:actual', b); } catch {}
-  es?.close(); try { ws?.close(); } catch {} ws = null; wsAbierto = false;
+  BASE = b; DIR = sirve(eq(b)?.dir) ? eq(b).dir : b; token = tokenDe(b);
+  guardarElegido(b);
+  turno++; clearTimeout(tRecon); es?.close(); es = null; cerrarWs(); $('punto').classList.remove('ok');
   $('equipo').textContent = equipos.find((e) => e.base === b)?.nombre || '…';
   $('selector').hidden = true;
+  $('frente').textContent = 'Conectando…';
+  $('desconectado').hidden = true; sinConexionDesde = 0;
   if (!token) { $('emparejar').hidden = false; return; }
-  $('emparejar').hidden = true; $('desconectado').hidden = true; sinConexionDesde = 0;
-  conectar(); if (!$('track').hidden) abrirWs();
+  $('emparejar').hidden = true; caida(turno, true);
 }
 async function emparejarCon(b, codigo, nombre) {
   $('errSel').textContent = '';
@@ -1102,14 +1212,14 @@ async function emparejarCon(b, codigo, nombre) {
   const d = r ? await r.json().catch(() => ({})) : {};
   if (!r || !r.ok) { $('errSel').textContent = $('errDesc').textContent = d.error || 'No responde: ¿está encendido, con Respondo abierto y en esta wifi?'; return; }
   if (b === CASA) { tokenCasa = d.token; guardarToken(d.token); }
-  recordarEquipo(b, { token: d.token, nombre: d.equipo || nombre });
+  recordarEquipo(b, { token: d.token, nombre: d.equipo || nombre, dir: b, rechazado: false });
   cambiarA(b);
 }
 setTimeout(recuperarEquipos, 1500);
 async function pintarSelector() {
   await recuperarEquipos();
   let vistos = [];
-  try { const r = await fetch(BASE + '/api/equipos', { headers: { 'X-Token': token } }); if (r.ok) {
+  try { const r = await fetch(DIR + '/api/equipos', { headers: { 'X-Token': token } }); if (r.ok) {
     const d = await r.json();
     // Abierta con conexión segura (Tailscale), la Consola solo puede hablar con direcciones seguras: se usa la remota de cada ordenador
     const SEGURA = location.protocol === 'https:';
@@ -1120,12 +1230,12 @@ async function pintarSelector() {
   for (const e of equipos) todos.set(e.base, { ...e });
   for (const v of vistos) {
     // El mismo ordenador puede verse con otra dirección (nombre .local o IP): si ya está emparejado con ese nombre, no se repite
-    if (!todos.has(v.base) && [...todos.values()].some((e) => e.nombre === v.nombre && tokenDe(e.base))) continue;
+    if (!todos.has(v.base) && [...todos.values()].some((e) => (v.id && e.id === v.id) || (e.nombre === v.nombre && tokenDe(e.base)))) continue;
     todos.set(v.base, { ...(todos.get(v.base) || {}), ...v, visto: true });
   }
   $('listaEq').innerHTML = '';
   for (const e of todos.values()) {
-    const emparejado = !!tokenDe(e.base), fila = document.createElement('div');
+    const emparejado = esEmparejado(e.base), fila = document.createElement('div');
     fila.className = 'eq' + (e.base === BASE ? ' actual' : '');
     fila.innerHTML = `<div class="n"><b></b><small></small></div>`;
     fila.querySelector('b').textContent = e.nombre || e.base;
@@ -1146,16 +1256,20 @@ async function pintarSelector() {
     $('listaEq').append(fila);
   }
 }
+// ¿Están encendidos los otros? Se pregunta cada 10 s, solo con la app a la vista
+const ENCENDIDO = {};
+const mirarOtros = () => { if (!document.hidden) for (const e of equipos) if (e.base !== BASE && esEmparejado(e.base)) localizar(e.base).then((d) => { ENCENDIDO[e.base] = !!d; }); };
+setInterval(mirarOtros, 10000); setTimeout(mirarOtros, 1500);
 // Tablero del panel principal: los ordenadores guardados, cuál está en uso y si responde
 function pintarDash() {
   const L = $('dEquipos'); L.innerHTML = '';
   const todos = new Map(); if (!equipos.some((e) => e.base === CASA)) todos.set(CASA, { base: CASA, nombre: 'Este ordenador' });
   for (const e of equipos) todos.set(e.base, e);
   for (const e of todos.values()) {
-    const actual = e.base === BASE, emp = !!tokenDe(e.base), f = document.createElement('div'); f.className = 'eq' + (actual ? ' actual' + ($('punto').classList.contains('ok') ? ' ok' : '') : '');
+    const actual = e.base === BASE, emp = esEmparejado(e.base), f = document.createElement('div'); f.className = 'eq' + (actual ? ' actual' + ($('punto').classList.contains('ok') ? ' ok' : '') : '');
     f.innerHTML = '<span class="pt"></span><div class="n"><b></b><small></small></div>';
     f.querySelector('b').textContent = (actual && $('equipo').textContent.length > 1 ? $('equipo').textContent : e.nombre) || e.base;
-    f.querySelector('small').textContent = actual ? ($('punto').classList.contains('ok') ? 'En uso · conectado' : 'En uso · sin respuesta') : emp ? 'Emparejado' : 'Sin emparejar';
+    f.querySelector('small').textContent = actual ? ($('punto').classList.contains('ok') ? 'En uso · conectado' : 'En uso · sin respuesta') : emp ? (ENCENDIDO[e.base] === undefined ? 'Emparejado' : ENCENDIDO[e.base] ? 'Emparejado · encendido' : 'Emparejado · no responde') : 'Sin emparejar';
     if (!actual) { const b = document.createElement('button'); b.className = 'btn' + (emp ? ' pri' : ''); b.textContent = emp ? 'Usar' : 'Emparejar'; b.onclick = () => (emp ? cambiarA(e.base) : $('equipo').onclick()); f.append(b); }
     L.append(f);
   }
@@ -1249,14 +1363,17 @@ $('fotoQR').onchange = async () => {
   } catch (e) { falloQR(e.message || 'No pude leer el QR.'); }
 };
 $('bOtroEq').onclick = () => $('equipo').onclick();
-$('bReintentar').onclick = () => { $('desconectado').hidden = true; sinConexionDesde = 0; conectar(); };
+$('bReintentar').onclick = () => { $('desconectado').hidden = true; sinConexionDesde = 0; caida(turno, true); };
 
 // ---------- arranque ----------
 // El código del QR se quita de la dirección en cuanto se lee: si la página se recarga
 // (por ejemplo, al cambiar de app con cuatro dedos), no se vuelve a probar un código ya usado.
 const c = new URLSearchParams(location.search).get('c');
 if (c) history.replaceState(null, '', '/');
-if (c) { BASE = CASA; token = tokenCasa; try { localStorage.setItem('consola:actual', CASA); } catch {} }
+if (c) { BASE = DIR = CASA; token = tokenCasa; guardarElegido(CASA); }
+else if (BASE !== CASA && sirve(eq(BASE)?.dir)) DIR = eq(BASE).dir;
+// Si iPadOS borró la lista de ordenadores, se recupera de este y se vuelve al que estaba elegido
+if (!c && ELEGIDO !== BASE) recuperarEquipos().then(() => { if (BASE === CASA && tokenDe(ELEGIDO)) cambiarA(ELEGIDO); });
 // El lector de QR se carga en cuanto hay conexión: si luego se apaga el ordenador, sigue disponible
 setTimeout(() => cargarJsQR().catch(() => {}), 2500);
 if (!token && c) emparejar(c);
@@ -1268,7 +1385,7 @@ else { conectar(); abrirTrackpad(); }
 const ST = { e: null, abierto: false, visto: false, canal: null, canalId: null, arrastrando: null, t: 0, descartado: false };
 const padEnStudio = () => !$('studio').hidden;   // en modo Studio el canal de teclado sigue abierto: Dictar, Intro y Borrar lo usan
 async function studio(tipo, datos) {
-  const r = await fetch(BASE + '/api/studio', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ tipo, datos }) });
+  const r = await fetch(DIR + '/api/studio', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ tipo, datos }) });
   if (!r.ok) return { abierto: false }; return r.json().catch(() => ({ abierto: false }));
 }
 const sOrden = async (tipo, datos) => { const r = await studio(tipo, datos); if (r && r.error) toast(r.error); sSondear(true); return r; };
@@ -1422,7 +1539,7 @@ async function sAbrirCanal(id) {
 async function sAbrirPads(id) {
   const d = await studio('pads', { id }); if (!d || d.error || !d.pads) return toast(d?.error || 'No pude abrir los pads.');
   ST.padsId = d.id; $('sPadsTit').textContent = 'Pads · ' + d.nombre; const G = $('sPads'); G.innerHTML = '';
-  const enviar = (i, on, v) => fetch(BASE + '/api/studio', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ tipo: 'pad', datos: { id: d.id, i, on, v } }) }).catch(() => {});
+  const enviar = (i, on, v) => fetch(DIR + '/api/studio', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Token': token }, body: JSON.stringify({ tipo: 'pad', datos: { id: d.id, i, on, v } }) }).catch(() => {});
   for (let fila = 3; fila >= 0; fila--) for (let col = 0; col < 4; col++) { const p = d.pads[fila * 4 + col], b = document.createElement('button'); b.className = 'sPad' + (p.lleno ? ' lleno' : ''); b.style.setProperty('--c', p.color); b.innerHTML = `<small>${p.i + 1}</small>`; b.append(p.nombre || '');
     if (p.lleno) { b.onpointerdown = (ev) => { ev.preventDefault(); try { b.setPointerCapture(ev.pointerId); } catch {} const r = b.getBoundingClientRect(); b.classList.add('toca'); enviar(p.i, true, Math.round(127 - 62 * Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)))); };
       b.onpointerup = b.onpointercancel = () => { if (!b.classList.contains('toca')) return; b.classList.remove('toca'); enviar(p.i, false, 0); }; }

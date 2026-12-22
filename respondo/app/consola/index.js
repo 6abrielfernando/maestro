@@ -20,6 +20,8 @@ function iniciar(d) {
   // d: { cfg, guardarConfig, generar, leerClave, mostrarIndicador, preload, ui }
   const { cfg } = d;
   if (!Array.isArray(cfg.aparatos)) cfg.aparatos = [];
+  // Identidad fija de este ordenador: la dirección IP puede cambiar al reiniciar, esto no
+  if (!cfg.consolaId) { cfg.consolaId = crypto.randomBytes(8).toString('hex'); d.guardarConfig(); }
   const pendientes = new Map();     // id → plan por confirmar
   let ultimosArchivos = [];
   let dictando = null;              // temporizador de seguridad mientras se mantiene el dictado
@@ -166,7 +168,7 @@ function iniciar(d) {
 
   async function accion(nombre, datos) {
     switch (nombre) {
-      case 'hola': return { ok: true, version: (() => { try { return require('../package.json').version; } catch { return ''; } })(), equipo: srv.nombre(), remota: srv.remota(), sistema: MAC ? 'mac' : 'win', alFrente, atajoDictado: cfg.atajoDictado };
+      case 'hola': return { ok: true, version: (() => { try { return require('../package.json').version; } catch { return ''; } })(), equipo: srv.nombre(), id: cfg.consolaId, dirs: srv.direcciones(), remota: srv.remota(), sistema: MAC ? 'mac' : 'win', alFrente, atajoDictado: cfg.atajoDictado };
       case 'dictar': {
         const abajo = datos.estado === 'abajo';
         clearTimeout(dictando);
@@ -204,6 +206,7 @@ function iniciar(d) {
   // ---------------- servidor ----------------
   const srv = servidor.crear({
     puerto: cfg.consolaPuerto,
+    id: cfg.consolaId,
     tokens: () => cfg.aparatos.map((a) => a.t),
     // La lista va por nombre de aparato («iPad»): así la comparten Safari y la app de la pantalla de inicio, y sobrevive a volver a emparejar
     equiposDe: (t) => { const a = cfg.aparatos.find((x) => x.t === t); return (a && cfg.consolaEquipos?.[a.nombre]) || []; },
