@@ -139,12 +139,13 @@ async function nuevoProyecto(preguntar = true) {
 async function abrirProyecto(ruta) {
   if (!(await confirmarCambios())) return;
   const r = await window.est.abrir(ruta); if (!r) return; if (r.error) return aviso(r.error);
-  const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo);
+  const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo); movilAvisar();
 }
 async function guardar(como) {
   A.P.loc = A.loc; A.P.vista = await capturarVista(); if (motorEsNativo()) await A.motor.estados();
   if (!A.archivo || como) {
     const r = await window.est.guardarComo(A.dir, serieProyecto(), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
+    if (A.archivo) delete A.P.movil;   // una copia del proyecto viaja al móvil por su cuenta
     A.dir = r.dir; A.archivo = r.archivo; A.P.nombre = r.nombre;
   }
   await window.est.guardar(A.dir, A.archivo, serieProyecto()); A.sucio = false; titulo(); aviso('Proyecto guardado.', 2000); return true;
@@ -657,7 +658,7 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
-    plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), bounce: () => bouncePista(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), bounce: () => bouncePista(), movilEnviar: () => movilEnviar(), movilTraer: () => movilTraer(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
     cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, serieProyecto()); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
   }[id];
   if (c) c();
@@ -669,7 +670,7 @@ function alternarEdGrupo() {
 // ---------- atajos de teclado: tabla de órdenes, valores por defecto y ventana para cambiarlos ----------
 const ATAJOS = [
   ['Transporte', 'play', 'Iniciar / detener', ['Espacio']], ['Transporte', 'grabar', 'Grabar', ['Num*', 'R']], ['Transporte', 'inicio', 'Ir al inicio', ['Num.', 'Home']], ['Transporte', 'ciclo', 'Ciclo', ['Num/']], ['Transporte', 'metronomo', 'Metrónomo', ['C']], ['Transporte', 'locSel', 'Localizadores a la selección', ['P']],
-  ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []],
+  ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []], ['Archivo', 'movilEnviar', 'Enviar al móvil…', []], ['Archivo', 'movilTraer', 'Traer las tomas del móvil', []],
   ['Edición', 'deshacer', 'Deshacer', ['Ctrl+Z']], ['Edición', 'rehacer', 'Rehacer', ['Ctrl+Shift+Z', 'Ctrl+Y']], ['Edición', 'cortar', 'Cortar', ['Ctrl+X']], ['Edición', 'copiar', 'Copiar', ['Ctrl+C']], ['Edición', 'pegar', 'Pegar', ['Ctrl+V']], ['Edición', 'duplicar', 'Duplicar', ['Ctrl+D']], ['Edición', 'suprimir', 'Suprimir', ['Delete', 'Backspace']],
   ['Edición', 'dividir', 'Dividir en el cursor', ['Alt+X']], ['Edición', 'silenciarEv', 'Enmudecer eventos', ['Shift+M']], ['Edición', 'fundidoCruzado', 'Fundido cruzado entre los eventos seleccionados', ['X']], ['Edición', 'todo', 'Seleccionar todo', ['Ctrl+A']], ['Edición', 'nada', 'Deseleccionar', ['Ctrl+Shift+A']], ['Edición', 'cuantizar', 'Cuantizar', ['Q']], ['Edición', 'transponer', 'Transponer…', []], ['Audio', 'bounce', 'Bounce de las pistas seleccionadas o de toda la mezcla', ['Ctrl+B']], ['Edición', 'edGrupo', 'Edición en grupo', ['K']],
   ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMagia', 'Selección mágica (IA)', ['9']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Imán: activar o desactivar el ajuste a la rejilla', ['J']], ['Herramientas', 'seguirAlt', 'Seguir la línea de reproducción', ['F']],
