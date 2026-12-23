@@ -38,7 +38,7 @@ function marcarSucio() { A.sucio = true; titulo(); }
 function titulo() { document.title = `${A.sucio ? '● ' : ''}${A.P.nombre} — Studio`; $('nomProy').textContent = A.P.nombre + (A.sucio ? ' •' : ''); }
 async function restaurar(json) {
   const sonaba = A.motor.sonando, pos = A.motor.posBeat(); A.motor.stop();
-  A.P = JSON.parse(json); A.motor.P = A.P; A.selClips.clear(); if (!pista(A.selPista)) A.selPista = A.P.pistas[0]?.id || null;
+  const { nube, movil } = A.P; A.P = JSON.parse(json); if (nube) A.P.nube = nube; else delete A.P.nube; A.P.movil ||= movil; A.motor.P = A.P; A.selClips.clear(); if (!pista(A.selPista)) A.selPista = A.P.pistas[0]?.id || null;
   const idEd = A.editor?.clip.id, modoEd = A.editor?.modoActual?.();
   // La vista del editor (zoom y posición) se conserva: al deshacer o rehacer se sigue viendo el mismo sitio
   const vistaEd = {}; if (A.editor) for (const k of ['zoom', 'sx', 'sy', 'ny', 'alto', 'herr', 'cuant']) if (typeof A.editor[k] === 'number' || typeof A.editor[k] === 'string') vistaEd[k] = A.editor[k];
@@ -98,7 +98,7 @@ async function ponerProyecto(P, dir, archivo) {
   P.rack ||= []; const conv = P.asistente; delete P.asistente; if (typeof iaCargar === 'function') iaCargar(conv);
   A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
-  await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } A.motor = crearMotor(P); pintarMotor();
+  await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } await plugAjustar(P); A.motor = crearMotor(P); pintarMotor();
   todo();
   const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') { for (const c of t.clips) archivos.add(c.archivo); for (const k of t.capas || []) for (const c of k.clips) archivos.add(c.archivo); } for (const t of P.pistas) if (t.inst === 'Pads') for (const p of t.pads || []) if (p) archivos.add(p.archivo);
   let k = 0;
@@ -127,10 +127,12 @@ async function reprocesar(c, silencioso) {
   const nueva = bufDe(c).duration; if (completo && !silencioso) c.dur = nueva - c.off; else c.dur = Math.min(c.dur, nueva - c.off);
   if (!silencioso) { estado(''); if (A.motor.sonando) { const p = A.motor.posBeat(); A.motor.play(p); } pintar(); }
 }
-async function confirmarCambios() {
-  if (!A.sucio) return true;
-  const r = await window.est.confirmar(`¿Guardar los cambios de «${A.P.nombre}»?`, 'Si no los guardas, se perderán.', ['Guardar', 'No guardar', 'Cancelar']);
-  if (r === 2) return false; if (r === 0) return guardar(); return true;
+/** Pregunta si se guardan los cambios. La casilla «Subir también a la nube» viene marcada según el ajuste. alSalir: la subida la espera quien cierra. */
+async function confirmarCambios(alSalir) {
+  A.subirAlSalir = nubeAuto(); if (!A.sucio) return true; const casilla = !A.P.nubeNo && (await nubeCuenta()) ? { texto: 'Subir también a la nube', marcada: nubeAuto() } : null;
+  const r = await window.est.confirmar(`¿Guardar los cambios de «${A.P.nombre}»?`, 'Si no los guardas, se perderán.', ['Guardar', 'No guardar', 'Cancelar'], casilla), q = casilla ? r.boton : r; A.subirAlSalir = q === 0 && !!casilla && r.casilla;
+  if (q === 2) return false; if (q !== 0) return true;
+  if (!(await guardar())) return false; NUBE.guardados.add(A.archivo); if (!alSalir && A.subirAlSalir) nubeTrasGuardar(true); return true;
 }
 async function nuevoProyecto(preguntar = true) {
   if (preguntar && !(await confirmarCambios())) return;
@@ -139,13 +141,13 @@ async function nuevoProyecto(preguntar = true) {
 async function abrirProyecto(ruta) {
   if (!(await confirmarCambios())) return;
   const r = await window.est.abrir(ruta); if (!r) return; if (r.error) return aviso(r.error);
-  const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo); movilAvisar();
+  const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo); movilAvisar(); nubeAvisar();
 }
 async function guardar(como) {
   A.P.loc = A.loc; A.P.vista = await capturarVista(); if (motorEsNativo()) await A.motor.estados();
   if (!A.archivo || como) {
     const r = await window.est.guardarComo(A.dir, serieProyecto(), A.P.nombre === 'Sin título' ? '' : A.P.nombre); if (!r) return false;
-    if (A.archivo) delete A.P.movil;   // una copia del proyecto viaja al móvil por su cuenta
+    if (A.archivo) { delete A.P.movil; delete A.P.nube; }   // una copia del proyecto viaja al móvil y a la nube por su cuenta
     A.dir = r.dir; A.archivo = r.archivo; A.P.nombre = r.nombre;
   }
   await window.est.guardar(A.dir, A.archivo, serieProyecto()); A.sucio = false; titulo(); aviso('Proyecto guardado.', 2000); return true;
@@ -648,7 +650,7 @@ async function dialogoTempo() {
 function comando(id) {
   if (typeof id === 'object') { if (id.id === 'abrirRuta') abrirProyecto(id.ruta); return; }
   const c = {
-    nuevo: () => nuevoProyecto(), abrir: () => abrirProyecto(), guardar: () => guardar(), guardarComo: () => guardar(true),
+    nuevo: () => nuevoProyecto(), abrir: () => abrirProyecto(), guardar: () => guardarUsuario(), guardarComo: () => guardarUsuario(true),
     importarAudio: async () => importarArchivos(await window.est.elegirArchivos('audio'), pista(A.selPista), A.cursor), importarMidi: async () => importarArchivos(await window.est.elegirArchivos('midi'), null, 0),
     exportar: exportarMezcla, deshacer, rehacer, cortar: () => copiar(true), copiar: () => copiar(false), pegar, suprimir, dividir: () => dividirEn(ajustar(A.cursor)), duplicar, silenciarEv: enmudecerEventos,
     todo: seleccionarTodo, nada: () => { A.selClips.clear(); pintar(); }, edGrupo: alternarEdGrupo,
@@ -658,8 +660,8 @@ function comando(id) {
     variaudio: () => conEditorAudio((e) => e.modo('afin')), warpQuitar: () => conEditorAudio((e) => e.quitarWarp()), separar: () => ordenIA('separar'), aMidi: () => ordenIA('midi'),
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
-    plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), bounce: () => bouncePista(), movilEnviar: () => movilEnviar(), movilTraer: () => movilTraer(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
-    cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, serieProyecto()); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
+    plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), bounce: () => bouncePista(), movilEnviar: () => movilEnviar(), movilTraer: () => movilTraer(), nubeSubir: () => nubeSubir(), nubeAbrir: () => nubeAbrir(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
+    cerrando: async () => { if (A.saliendo) return; A.saliendo = true; try { const limpio = !A.sucio; if (!(await confirmarCambios(true))) return; const subir = A.subirAlSalir; if (subir && nubeToca() && (await nubeCuenta())) nubeDatos(); try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, serieProyecto()); } } catch {} if (!(await nubeAntesDeSalir(subir))) return; A.cerrando = true; window.est.cerrarYa(); } finally { A.saliendo = false; } },
   }[id];
   if (c) c();
 }
@@ -670,7 +672,7 @@ function alternarEdGrupo() {
 // ---------- atajos de teclado: tabla de órdenes, valores por defecto y ventana para cambiarlos ----------
 const ATAJOS = [
   ['Transporte', 'play', 'Iniciar / detener', ['Espacio']], ['Transporte', 'grabar', 'Grabar', ['Num*', 'R']], ['Transporte', 'inicio', 'Ir al inicio', ['Num.', 'Home']], ['Transporte', 'ciclo', 'Ciclo', ['Num/']], ['Transporte', 'metronomo', 'Metrónomo', ['C']], ['Transporte', 'locSel', 'Localizadores a la selección', ['P']],
-  ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []], ['Archivo', 'movilEnviar', 'Enviar al móvil…', []], ['Archivo', 'movilTraer', 'Traer las tomas del móvil', []],
+  ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []], ['Archivo', 'nubeSubir', 'Subir a la nube', []], ['Archivo', 'nubeAbrir', 'Abrir desde la nube…', []], ['Archivo', 'movilEnviar', 'Enviar al móvil…', []], ['Archivo', 'movilTraer', 'Traer las tomas del móvil', []],
   ['Edición', 'deshacer', 'Deshacer', ['Ctrl+Z']], ['Edición', 'rehacer', 'Rehacer', ['Ctrl+Shift+Z', 'Ctrl+Y']], ['Edición', 'cortar', 'Cortar', ['Ctrl+X']], ['Edición', 'copiar', 'Copiar', ['Ctrl+C']], ['Edición', 'pegar', 'Pegar', ['Ctrl+V']], ['Edición', 'duplicar', 'Duplicar', ['Ctrl+D']], ['Edición', 'suprimir', 'Suprimir', ['Delete', 'Backspace']],
   ['Edición', 'dividir', 'Dividir en el cursor', ['Alt+X']], ['Edición', 'silenciarEv', 'Enmudecer eventos', ['Shift+M']], ['Edición', 'fundidoCruzado', 'Fundido cruzado entre los eventos seleccionados', ['X']], ['Edición', 'todo', 'Seleccionar todo', ['Ctrl+A']], ['Edición', 'nada', 'Deseleccionar', ['Ctrl+Shift+A']], ['Edición', 'cuantizar', 'Cuantizar', ['Q']], ['Edición', 'transponer', 'Transponer…', []], ['Audio', 'bounce', 'Bounce de las pistas seleccionadas o de toda la mezcla', ['Ctrl+B']], ['Edición', 'edGrupo', 'Edición en grupo', ['K']],
   ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMagia', 'Selección mágica (IA)', ['9']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Imán: activar o desactivar el ajuste a la rejilla', ['J']], ['Herramientas', 'seguirAlt', 'Seguir la línea de reproducción', ['F']],
