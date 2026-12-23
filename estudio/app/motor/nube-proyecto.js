@@ -5,7 +5,7 @@
 //   _proyectos/<id>/trozos/<sha1>.flac|json  el contenido, en trozos de unos 4 MB con el nombre de su contenido: solo sube lo que cambió
 // Nada se pisa sin red: al abrir, un archivo local distinto se aparta en audio/_anterior; si hay cambios sin subir, se descarga como copia aparte.
 const fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { Worker } = require('worker_threads');
-const RAIZ_NUBE = '_proyectos', TROZO = 4 * 1048576, GUARDADAS = 3, A_LA_VEZ = 5;
+const RAIZ_NUBE = '_proyectos', TROZO = 4 * 1048576, GUARDADAS = 3, A_LA_VEZ = 5, GRANDE = +process.env.ESTUDIO_NUBE_GRANDE || 1073741824;
 const sha1 = (b) => crypto.createHash('sha1').update(b).digest('hex');
 /** Huella de lo que importa del proyecto. No cuentan la vista, los localizadores ni en qué archivo está cada plugin: cambian solos al abrir o cerrar. */
 const huella = (P) => { const { vista, loc, nube, metronomo, ...x } = P; return sha1(JSON.stringify(x, (k, v) => (k === 'id' && typeof v === 'string' ? v.replace(/^([^-]+-.*-)[0-9a-f]+(-[0-9a-f]+)$/i, '$1*$2') : v))); };
@@ -68,12 +68,12 @@ module.exports = function nubeProyectos({ op, enviar, RAIZ, datosUsuario, limpia
     const r = new Map(), andar = (x) => { if (typeof x === 'string') { if (x.length < 300) { const f = hay.get(x.normalize('NFC')); if (f) r.set(x, path.join(d, f)); } } else if (x && typeof x === 'object') for (const v of Object.values(x)) andar(v); }; andar(P); return r;
   }
 
-  async function subir({ dir, archivo, id, version, forzar }) {
+  async function subir({ dir, archivo, id, version, forzar, sola }) {
     const b = base(id), antes = await manifiesto(id); if (antes && antes.version !== version && !forzar) return { conflicto: { equipo: antes.equipo, fecha: antes.fecha } };
     const ya = antes && antes.version === version && aqui(id, leerEstado()); if (ya && !ya.cambiado && ya.archivo === archivo) return { version, sinCambios: true };
     const est = leerEstado(), H = hilos(), P = proyDe(archivo); if (!P) throw new Error('No se pudo leer el proyecto guardado.');
     try {
-      const nueva = crypto.randomUUID(), fecha = new Date().toISOString(), lista = usados(P, dir), total = [...lista.values()].reduce((s, f) => s + fs.statSync(f).size, 0); let leido = 0;
+      const nueva = crypto.randomUUID(), fecha = new Date().toISOString(), lista = usados(P, dir), total = [...lista.values()].reduce((s, f) => s + fs.statSync(f).size, 0); let leido = 0; if (sola && !antes && total > GRANDE) return { grande: total };   // se pregunta antes de una primera subida enorme que nadie pidió
       const sumar = (n) => { leido += n; enviar('nube', { texto: 'Revisando el audio', hecho: leido, total }); }, archivos = [];
       for (const [n, ruta] of lista) { sigue(); archivos.push(await describir(H, ruta, n, est.sumas, sumar)); }
       // El proyecto viaja con su versión nueva dentro; en el disco se anota solo cuando la subida ha terminado
@@ -143,6 +143,7 @@ module.exports = function nubeProyectos({ op, enviar, RAIZ, datosUsuario, limpia
 
   const ordenes = {
     lista, subir, bajar,
+    pendiente: ({ id, archivo }) => { const a = aqui(id, leerEstado()); return { pendiente: !a || a.archivo !== archivo || a.cambiado }; },
     mirar: async ({ id, version }) => { const m = await manifiesto(id); return { nueva: m && m.version !== version ? { equipo: m.equipo, fecha: m.fecha } : null }; },
     versiones: async ({ id }) => { const l = (await listar(base(id) + '/versiones')).filter((n) => n.endsWith('.json')).sort().reverse(), r = []; for (const n of l) { const m = await leeJson(base(id) + '/versiones/' + n); if (m) r.push({ archivo: n, fecha: m.fecha, equipo: m.equipo }); } return { lista: r }; },
     quitar: async ({ id }) => { const b = base(id), r = [b + '/manifiesto.json']; for (const d of ['versiones', 'trozos']) r.push(...(await listar(b + '/' + d)).map((n) => b + '/' + d + '/' + n)); await op({ op: 'borrar', rutas: r }); return {}; },

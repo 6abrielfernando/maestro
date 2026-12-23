@@ -591,7 +591,11 @@ ipcMain.handle('analisis:ruta', () => rutaAnalisis);
 ipcMain.handle('analisis:leer', () => { try { return fs.readFileSync(rutaAnalisis); } catch { return null; } });
 ipcMain.handle('exportar:ruta', async (_e, nombre) => { const r = await dialog.showSaveDialog(ventana, { title: 'Exportar mezcla de audio', defaultPath: path.join(app.getPath('music'), (limpiar(nombre) || 'Mezcla') + '.wav'), filters: [{ name: 'WAV', extensions: ['wav'] }] }); rutaExport = r.canceled ? null : r.filePath; return rutaExport; });
 ipcMain.handle('exportar:mostrar', (_e, f) => { if (f && f === rutaExport && fs.existsSync(f)) shell.showItemInFolder(f); });
-ipcMain.handle('confirmar', async (_e, mensaje, detalle, botones) => (await dialog.showMessageBox(ventana, { type: 'question', message: mensaje, detail: detalle || '', buttons: botones || ['Aceptar', 'Cancelar'], defaultId: 0, cancelId: (botones || [0, 0]).length - 1 })).response);
+// Con casilla devuelve { boton, casilla }; sin ella, solo el número del botón
+ipcMain.handle('confirmar', async (_e, mensaje, detalle, botones, casilla) => {
+  const r = await dialog.showMessageBox(ventana, { type: 'question', message: mensaje, detail: detalle || '', buttons: botones || ['Aceptar', 'Cancelar'], defaultId: 0, cancelId: (botones || [0, 0]).length - 1, ...(casilla ? { checkboxLabel: casilla.texto, checkboxChecked: !!casilla.marcada } : {}) });
+  return casilla ? { boton: r.response, casilla: !!r.checkboxChecked } : r.response;
+});
 ipcMain.handle('carpeta', (_e, p) => shell.openPath(p));
 
 // ---------- actualizaciones ----------

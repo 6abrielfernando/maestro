@@ -127,10 +127,12 @@ async function reprocesar(c, silencioso) {
   const nueva = bufDe(c).duration; if (completo && !silencioso) c.dur = nueva - c.off; else c.dur = Math.min(c.dur, nueva - c.off);
   if (!silencioso) { estado(''); if (A.motor.sonando) { const p = A.motor.posBeat(); A.motor.play(p); } pintar(); }
 }
-async function confirmarCambios() {
-  if (!A.sucio) return true;
-  const r = await window.est.confirmar(`¿Guardar los cambios de «${A.P.nombre}»?`, 'Si no los guardas, se perderán.', ['Guardar', 'No guardar', 'Cancelar']);
-  if (r === 2) return false; if (r === 0) return guardar(); return true;
+/** Pregunta si se guardan los cambios. La casilla «Subir también a la nube» viene marcada según el ajuste. alSalir: la subida la espera quien cierra. */
+async function confirmarCambios(alSalir) {
+  A.subirAlSalir = nubeAuto(); if (!A.sucio) return true; const casilla = !A.P.nubeNo && (await nubeCuenta()) ? { texto: 'Subir también a la nube', marcada: nubeAuto() } : null;
+  const r = await window.est.confirmar(`¿Guardar los cambios de «${A.P.nombre}»?`, 'Si no los guardas, se perderán.', ['Guardar', 'No guardar', 'Cancelar'], casilla), q = casilla ? r.boton : r; A.subirAlSalir = q === 0 && !!casilla && r.casilla;
+  if (q === 2) return false; if (q !== 0) return true;
+  if (!(await guardar())) return false; NUBE.guardados.add(A.archivo); if (!alSalir && A.subirAlSalir) nubeTrasGuardar(true); return true;
 }
 async function nuevoProyecto(preguntar = true) {
   if (preguntar && !(await confirmarCambios())) return;
@@ -648,7 +650,7 @@ async function dialogoTempo() {
 function comando(id) {
   if (typeof id === 'object') { if (id.id === 'abrirRuta') abrirProyecto(id.ruta); return; }
   const c = {
-    nuevo: () => nuevoProyecto(), abrir: () => abrirProyecto(), guardar: () => guardar(), guardarComo: () => guardar(true),
+    nuevo: () => nuevoProyecto(), abrir: () => abrirProyecto(), guardar: () => guardarUsuario(), guardarComo: () => guardarUsuario(true),
     importarAudio: async () => importarArchivos(await window.est.elegirArchivos('audio'), pista(A.selPista), A.cursor), importarMidi: async () => importarArchivos(await window.est.elegirArchivos('midi'), null, 0),
     exportar: exportarMezcla, deshacer, rehacer, cortar: () => copiar(true), copiar: () => copiar(false), pegar, suprimir, dividir: () => dividirEn(ajustar(A.cursor)), duplicar, silenciarEv: enmudecerEventos,
     todo: seleccionarTodo, nada: () => { A.selClips.clear(); pintar(); }, edGrupo: alternarEdGrupo,
@@ -659,7 +661,7 @@ function comando(id) {
     cuantizar: () => A.editor?.cuantizar?.(), transponer: () => A.editor?.transponer?.(),
     play: alternarPlay, grabar, inicio: () => irA(0), ciclo: () => { A.loc.ciclo = !A.loc.ciclo; pintarTransporte(); pintar(); }, metronomo: () => { A.P.metronomo = !A.P.metronomo; A.motor.ponerMetronomo?.(); pintarTransporte(); }, locSel: locALaSeleccion,
     plugins: () => abrirPlugins(), rack: () => abrirRack(), asistente: () => abrirAsistente(), bounce: () => bouncePista(), movilEnviar: () => movilEnviar(), movilTraer: () => movilTraer(), nubeSubir: () => nubeSubir(), nubeAbrir: () => nubeAbrir(), mezclador: () => zonaInferior('mezcla', true), mezclaVentana: () => separar('mezcla'), editorVentana: () => separar('editor'), zonaInf: () => zonaInferior(null), configEstudio, buscarAct: () => window.est.buscarAct(), atajos: mostrarAtajos,
-    cerrando: async () => { const limpio = !A.sucio; if (!(await confirmarCambios())) return; try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, serieProyecto()); } } catch {} A.cerrando = true; window.est.cerrarYa(); },
+    cerrando: async () => { if (A.saliendo) return; A.saliendo = true; try { const limpio = !A.sucio; if (!(await confirmarCambios(true))) return; const subir = A.subirAlSalir; if (subir && nubeToca() && (await nubeCuenta())) nubeDatos(); try { const v = await capturarVista(); A.aj = await window.est.ajustes({ vista: v }); if (limpio && A.archivo) { A.P.vista = v; await window.est.guardar(A.dir, A.archivo, serieProyecto()); } } catch {} if (!(await nubeAntesDeSalir(subir))) return; A.cerrando = true; window.est.cerrarYa(); } finally { A.saliendo = false; } },
   }[id];
   if (c) c();
 }
