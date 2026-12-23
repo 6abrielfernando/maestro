@@ -274,3 +274,7 @@ body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
 /* pistas congeladas */
 .cab.congelada{background:linear-gradient(90deg,#1c2433,#1a1a22 70%)}.cab.congelada.sel{background:linear-gradient(90deg,#24304a,#24242f 70%)}.cab.congelada .nombre{color:#bfdbfe}
 .cab .f2 button.cg.on{background:#38bdf8;border-color:#38bdf8;color:#0b1220}#cabArriba .cg.on{background:#38bdf8;border-color:#38bdf8;color:#0b1220}#cabArriba .cg{opacity:.8;cursor:pointer}
+
+.nubeDlg{width:560px}.nubeLista{height:auto;min-height:120px;max-height:min(420px,60vh)}
+.nubeFila{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:9px 10px;border-bottom:1px solid #1a1a22}.nubeFila>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nubeFila b,.nubeFila .nota{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nubeEst{font-size:11px;color:#8b8b99}.nubeEst.e-igual{color:#4ade80}.nubeEst.e-viejo{color:#c4b5fd}.nubeEst.e-cambios,.nubeEst.e-distinto{color:#fbbf24}

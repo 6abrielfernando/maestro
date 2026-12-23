@@ -35,9 +35,9 @@ function menu() {
   const plantilla = [
     ...(MAC ? [{ role: 'appMenu' }] : []),
     { label: 'Archivo', submenu: [
-      c('nuevo', 'Nuevo proyecto…', 'Ctrl+N'), c('abrir', 'Abrir…', 'Ctrl+O'),
+      c('nuevo', 'Nuevo proyecto…', 'Ctrl+N'), c('abrir', 'Abrir…', 'Ctrl+O'), c('nubeAbrir', 'Abrir desde la nube…'),
       { label: 'Proyectos recientes', enabled: rec.length > 0, submenu: rec.map((f) => ({ label: path.basename(f, '.estudio'), sublabel: f, click: () => enviar('menu', { id: 'abrirRuta', ruta: f }) })) },
-      { type: 'separator' }, c('guardar', 'Guardar', 'Ctrl+S'), c('guardarComo', 'Guardar como…', 'Ctrl+Shift+S'),
+      { type: 'separator' }, c('guardar', 'Guardar', 'Ctrl+S'), c('guardarComo', 'Guardar como…', 'Ctrl+Shift+S'), c('nubeSubir', 'Subir a la nube'),
       { type: 'separator' },
       { label: 'Importar', submenu: [c('importarAudio', 'Archivo de audio…'), c('importarMidi', 'Archivo MIDI…')] },
       { label: 'Exportar', submenu: [c('exportar', 'Mezcla de audio…'), c('movilEnviar', 'Enviar al móvil…'), no('Archivo MIDI…')] },
@@ -310,8 +310,7 @@ ipcMain.handle('movil:cuenta', async (_e, d) => {
   try { if (d?.salir) { nube = null; nubeLeida = true; await nubeGuardar(); } else if (d?.email) await nubeEntrar('password', { email: String(d.email).trim(), password: String(d.clave || '') }); else await nubeLeer(); return { ok: true, email: nube?.email || '' }; } catch (e) { return { ok: false, email: '', error: /fetch|net::/i.test(e.message) ? 'No hay conexión con la nube.' : e.message }; }
 });
 // op: listar | leer | subir | borrar. La ruta es siempre relativa a la carpeta de la cuenta.
-ipcMain.handle('movil:nube', async (_e, { op, ruta, datos, tipo, rutas } = {}) => {
-  try {
+async function nubeOp({ op, ruta, datos, tipo, rutas } = {}) {
     const bien = (x) => { if (typeof x !== 'string' || !/^[\w.\-/]*$/.test(x) || x.includes('..')) throw new Error('Ruta no válida.'); return x; };
     const n = await nubeAcceso(), base = NUBE + '/storage/v1/object', cab = { apikey: NUBE_CLAVE, Authorization: 'Bearer ' + n.acceso }, { net } = require('electron');
     const pedir = async (url, o) => { for (let i = 0; ; i++) { try { const r = await net.fetch(url, o); if (r.status >= 500 && i < 3) throw new Error('El servidor respondió ' + r.status); return r; } catch (e) { if (i >= 3) throw e; await new Promise((q) => setTimeout(q, 800 * (i + 1))); } } };
@@ -321,7 +320,13 @@ ipcMain.handle('movil:nube', async (_e, { op, ruta, datos, tipo, rutas } = {}) =
     if (op === 'subir') { const r = await pedir(base + '/studio/' + n.uid + '/' + bien(ruta), { method: 'POST', headers: { ...cab, 'Content-Type': tipo === 'json' ? 'application/json' : 'audio/flac', 'x-upsert': 'true', 'cache-control': tipo === 'json' ? 'no-cache' : 'max-age=31536000' }, body: tipo === 'json' ? datos : Buffer.from(datos) }); if (!r.ok) await falla(r); return { ok: true }; }
     if (op === 'borrar') { for (let i = 0; i < rutas.length; i += 200) { const r = await pedir(base + '/studio', { method: 'DELETE', headers: { ...cab, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: rutas.slice(i, i + 200).map((x) => n.uid + '/' + bien(x)) }) }); if (!r.ok) await falla(r); } return { ok: true }; }
     throw new Error('Operación desconocida.');
-  } catch (e) { return { ok: false, sesion: !!e.sesion, error: /fetch|net::/i.test(e.message) ? 'No hay conexión con la nube.' : e.message }; }
+}
+ipcMain.handle('movil:nube', async (_e, o) => { try { return await nubeOp(o); } catch (e) { return { ok: false, sesion: !!e.sesion, error: /fetch|net::/i.test(e.message) ? 'No hay conexión con la nube.' : e.message }; } });
+// Proyectos completos en la nube, para seguir en otro ordenador
+let nubeProy = null;
+ipcMain.handle('nube:proyecto', (e, que, d = {}) => {
+  if (que === 'subir') { dirOk(d.dir); if (path.dirname(path.resolve(d.archivo)) !== path.resolve(d.dir)) return { ok: false, error: 'Ruta no válida.' }; }
+  nubeProy ||= require('./motor/nube-proyecto')({ op: nubeOp, enviar, RAIZ, datosUsuario: app.getPath('userData'), limpiar, libre, recordar }); return nubeProy(e, que, d);
 });
 // WAV PCM de 16 bits a mono (para que una referencia larga quepa en la petición)
 function wavAMono(b) {

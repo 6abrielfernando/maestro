@@ -11,8 +11,8 @@ class MotorNativo {
   enviar() { clearTimeout(this.tEnv); this.tEnv = setTimeout(() => this.enviarYa(), 80); }
   // Los eventos con warp o afinación se procesan en Studio y el motor lee el resultado de un archivo
   async archivoProcesado(c) {
-    const buf = A.proc.get(c.id); if (!buf) return null; const firma = firmaProc(c), ya = MotorNativo.procesados.get(c.id); if (ya && ya.firma === firma) return ya.nombre;
-    const nombre = await window.est.escribirAudio(A.dir, `_proc-${c.id}.wav`, aWav(buf, 24)); MotorNativo.procesados.set(c.id, { firma, nombre }); return nombre;
+    const buf = A.proc.get(c.id); if (!buf) return null; const firma = firmaProc(c), ya = MotorNativo.procesados.get(c.id); if (ya && ya.firma === firma && ya.dir === A.dir) return ya.nombre;
+    const nombre = await window.est.escribirAudio(A.dir, `_proc-${c.id}.wav`, aWav(buf, 24)); MotorNativo.procesados.set(c.id, { firma, nombre, dir: A.dir }); return nombre;
   }
   async enviarYa() {
     clearTimeout(this.tEnv); if (!A.dir) return; const pistas = [];
