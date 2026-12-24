@@ -159,6 +159,8 @@ setInterval(async () => {
 }, 4000);
 
 async function movilNuevas() { const m = A.P?.movil; if (!m) return []; return (await movilNube({ op: 'listar', ruta: m.id + '/tomas' })).lista.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)).filter((id) => !m.traidas.includes(id)); }
+/** Notas tarareadas en el móvil, comprobadas una a una */
+const movilNotas = (m) => { const l = (Array.isArray(m?.notas) ? m.notas : []).slice(0, 5000).map((x) => ({ t: movilNum(x.t, 0, 1e5, 0), d: movilNum(x.d, 0.02, 1e4, 0.25), n: Math.round(movilNum(x.n, 0, 127, 60)), v: Math.round(movilNum(x.v, 1, 127, 90)) })); return l.length ? { notas: l, inst: Object.hasOwn(SINTES, m.inst) ? m.inst : 'Piano eléctrico' } : null; };
 /** Trae las tomas como pistas nuevas. solo: al abrir el proyecto, sin preguntas ni avisos si no hay nada. */
 async function movilTraer(solo) {
   if (A.grab) return; const m = A.P?.movil, archivo = A.archivo; if (!m) return solo ? null : aviso('Este proyecto aún no ha pasado por el móvil.');
@@ -172,12 +174,13 @@ async function movilTraer(solo) {
     if (A.archivo !== archivo || A.P.movil?.id !== m.id || A.grab) return; if (!listas.length) return solo ? null : aviso('Las tomas todavía se están subiendo desde el móvil. Prueba en un momento.');
     antes(); let ult = null;
     for (const { id, d, buf } of listas.sort((x, y) => String(x.d.creada).localeCompare(String(y.d.creada)))) {
-      const nombre = String(d.nombre || 'Toma').slice(0, 60), archivo = await window.est.escribirAudio(A.dir, 'Móvil ' + nombre + '.wav', aWav(buf, 24)); A.bufs.set(archivo, buf);
+      const nombre = String(d.nombre || 'Toma').slice(0, 60), archivo = d.mid ? null : await window.est.escribirAudio(A.dir, 'Móvil ' + nombre + '.wav', aWav(buf, 24)); if (archivo) A.bufs.set(archivo, buf);
       // El inicio llega en segundos desde el principio; si cae antes del cero, se recorta
-      const ini = Number(d.ini) || 0, off = Math.max(0, -ini), t = nuevaPista('audio', (d.gen ? '' : '📱 ') + nombre), nivel = clamp(Number(d.nivel) || 0, -40, 6); t.vol = clamp((Number(d.vol) || 0) + nivel, -60, 6); t.mute = !!d.mute; if (d.eq || d.ins) movilPonerSonido(t, d.eq, d.ins);
-      t.clips.push({ id: uid(), archivo, nombre, ini: Math.max(0, ini) * A.P.bpm / 60, off, dur: buf.duration - off, gan: -nivel || 0 });
+      const ini = Number(d.ini) || 0, off = Math.max(0, -ini), t = nuevaPista('audio', (d.gen || d.mid ? '' : '📱 ') + nombre), nivel = clamp(Number(d.nivel) || 0, -40, 6); t.vol = clamp((Number(d.vol) || 0) + nivel, -60, 6); t.mute = !!d.mute; if (d.eq || d.ins) movilPonerSonido(t, d.eq, d.ins);
+      const mid = movilNotas(d.mid); if (mid) { const u = Math.max(...mid.notas.map((x) => x.t + x.d)); Object.assign(t, { tipo: 'inst', inst: mid.inst }); delete t.entrada; t.clips.push({ id: uid(), nombre, ini: Math.max(0, ini) * A.P.bpm / 60, len: Math.max(compas(), Math.ceil(u / compas() - 0.01) * compas()), notas: mid.notas }); }   // tarareado: entra como MIDI
+      else t.clips.push({ id: uid(), archivo, nombre, ini: Math.max(0, ini) * A.P.bpm / 60, off, dur: buf.duration - off, gan: -nivel || 0 });
       // Un cambio hecho con Lyria ocupa el sitio de otra pista en ese tramo: allí sus eventos quedan en silencio, no se borran
-      const o = d.tapa && A.P.pistas.find((x) => x.id === d.tapa.id || (x.toma && x.toma === d.tapa.id)); t.toma = id; if (o) { t.carpeta = o.carpeta; if (!t.mute) { const s = A.P.bpm / 60, a = Math.max(0, Number(d.tapa.a) * s || 0), b = Number(d.tapa.b) * s || 0; for (const q of [a, b]) for (const c of [...o.clips]) dividirClip(o, c, q); for (const c of o.clips) if (c.ini >= a - 0.001 && c.ini + largoClip(o, c) <= b + 0.001) c.mute = true; } A.P.pistas.splice(A.P.pistas.indexOf(o) + 1, 0, t); } else A.P.pistas.push(t); A.P.movil.traidas.push(id); ult = t;
+      const o = d.tapa && A.P.pistas.find((x) => x.id === d.tapa.id || (x.toma && x.toma === d.tapa.id)); t.toma = id; if (o) { const quienes = [o, ...A.P.pistas.filter((x) => x.tapaDe === d.tapa.id && x !== o)]; t.tapaDe = d.tapa.id; t.carpeta = o.carpeta; if (!t.mute) for (const o of quienes) { const s = A.P.bpm / 60, a = Math.max(0, Number(d.tapa.a) * s || 0), b = Number(d.tapa.b) * s || 0; for (const q of [a, b]) for (const c of [...o.clips]) dividirClip(o, c, q); for (const c of o.clips) if (c.ini >= a - 0.001 && c.ini + largoClip(o, c) <= b + 0.001) c.mute = true; } A.P.pistas.splice(A.P.pistas.indexOf(quienes.at(-1)) + 1, 0, t); } else A.P.pistas.push(t); A.P.movil.traidas.push(id); ult = t;
     }
     A.selPista = ult.id; A.selPistas = null; estructura(); aviso((listas.length === 1 ? 'Añadí una toma del móvil como pista nueva.' : `Añadí ${listas.length} tomas del móvil como pistas nuevas.`) + ' Guarda para conservarla' + (listas.length === 1 ? '.' : 's.'), 9000);
   } catch (e) { if (solo) return; if (e.sesion) { if (await movilEntrar(e.message)) return movilTraer(); return; } aviso('No se pudo traer: ' + e.message, 9000); }
