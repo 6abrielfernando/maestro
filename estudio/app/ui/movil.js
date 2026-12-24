@@ -24,7 +24,7 @@ const movilViaja = (t) => movilHoja(t) && (t.movil ?? !t.mute);
 /** Las pistas que van al móvil, en su orden, cada una por separado. */
 function movilPlan() {
   movilMigrar(); const grupo = (t) => { const c = t.carpeta && A.P.pistas.find((x) => x.id === t.carpeta); return c ? c.nombre : ''; };
-  return A.P.pistas.filter(movilViaja).slice(0, MOVIL_MAX).map((t) => ({ id: t.id, nombre: t.nombre, color: t.color, mute: !!t.mute, grupo: grupo(t), sonido: JSON.parse(JSON.stringify(movilSonido(t))), ids: new Set([t.id]) }));
+  return A.P.pistas.filter(movilViaja).slice(0, MOVIL_MAX).map((t) => ({ id: t.id, nombre: t.nombre, color: t.color, mute: !!t.mute, grupo: grupo(t), sonido: JSON.parse(JSON.stringify({ ...movilSonido(t), midi: t.tipo === 'inst' ? true : undefined, evs: movilEventos(t), evh: movilHuellaEv([t]) })), ids: new Set([t.id]) }));
 }
 function movilEstado(t) {
   if (t.tipo !== 'carpeta') { if (!movilHoja(t)) return { vacia: true, txt: 'La pista está vacía: no hay nada que enviar al móvil' }; const on = movilViaja(t); return { on, txt: on ? 'Viaja al móvil. Clic: no enviarla' : 'No viaja al móvil. Clic: enviarla' }; }
@@ -56,6 +56,29 @@ const movilNum = (v, a, b, d) => (Number.isFinite(+v) ? clamp(+v, a, b) : d);
 function movilEq(e) { const d = eqDefecto(); if (!Array.isArray(e?.bandas)) return d; return { on: e.on !== false, bandas: d.bandas.map((b, i) => { const x = e.bandas[i] || {}; return { ...b, tipo: ['highpass', 'lowpass', 'peaking', 'lowshelf', 'highshelf', 'notch', 'bandpass'].includes(x.tipo) ? x.tipo : b.tipo, f: movilNum(x.f, 20, 20000, b.f), g: movilNum(x.g, -24, 24, 0), q: movilNum(x.q, 0.1, 20, b.q), on: x.on === undefined ? b.on : !!x.on }; }) }; }
 const movilIns = (l) => (Array.isArray(l) ? l : []).filter((x) => x && Object.hasOwn(FX, x.tipo)).slice(0, 4).map((x) => ({ tipo: x.tipo, ...(x.lim ? { lim: true } : {}), on: x.on !== false, p: Object.fromEntries(Object.entries(FX[x.tipo].p).map(([k, [a, b, d]]) => [k, movilNum(x.p?.[k], a, b, d)])) }));
 function movilPonerSonido(t, eq, ins) { t.eq = movilEq(eq); const k = movilCorte(t), n = Math.max(4, t.inserts.length); t.inserts = [...t.inserts.slice(0, k), ...movilIns(ins).slice(0, n - k)]; while (t.inserts.length < n) t.inserts.push(null); }
+
+// ---------- los eventos, para poder cortarlos en el móvil ----------
+// El móvil ve cada evento como un trozo y manda una lista: qué parte del canal suena y dónde. Aquí se repite sobre los eventos de verdad, de audio o MIDI.
+const movilResumen = (o) => { const j = JSON.stringify(o); let h = 2166136261; for (let i = 0; i < j.length; i++) h = Math.imul(h ^ j.charCodeAt(i), 16777619); return (h >>> 0).toString(36) + j.length.toString(36); };
+const movilHuellaEv = (l) => movilResumen([A.P.bpm, l.map((t) => [t.id, t.clips.map((c) => ({ ...c, nombre: undefined, color: undefined, sel: undefined }))])]);
+function movilEventos(t) { const s = 60 / A.P.bpm, l = []; for (const [a, b] of t.clips.filter((c) => !c.mute).map((c) => [c.ini, c.ini + largoClip(t, c)]).sort((x, y) => x[0] - y[0])) { const u = l.at(-1); if (u && a < u[1] - 0.005) u[1] = Math.max(u[1], b); else l.push([a, b]); } return l.map(([a, b]) => [Math.round(a * s * 1e5) / 1e5, Math.round(b * s * 1e5) / 1e5]); }
+const movilFuera = () => { const van = new Set(movilPlan().map((p) => p.id)); return A.P.pistas.filter((t) => (t.tipo === 'audio' || t.tipo === 'inst') && t.clips.length && !van.has(t.id)); };
+const movilRegs = (l) => (Array.isArray(l) ? l : []).slice(0, 4000).filter((r) => Array.isArray(r) && r.slice(0, 7).every(Number.isFinite) && r[2] > 0.004 && r[0] >= -0.01).map(([i, o, d, , g, e, s]) => ({ i, o, d, g: clamp(g, -60, 24), e: Math.max(0, e), s: Math.max(0, s) }));
+/** El móvil siguió editando sobre una versión (b) que aquí ya se aplicó: lo nuevo (a) se pasa a los eventos de ahora. */
+function movilRebasa(a, b) { const out = []; for (const r of a) { const c = b.filter((q) => r[1] >= q[1] - 0.002 && r[1] + r[2] <= q[1] + q[2] + 0.002).sort((x, y) => Math.abs(x[0] - r[0]) - Math.abs(y[0] - r[0]))[0]; if (c) { const n = [...r]; n[1] = c[0] + r[1] - c[1]; n[4] = r[4] - c[4]; out.push(n); } } return out; }
+/** Lista de trozos que hay que aplicar: null si no hay nada nuevo, 'viejo' si los eventos cambiaron aquí después */
+function movilCortes(mon, resta, evh, tras) { if (!mon?.r || (resta?.r && JSON.stringify(mon.r) === JSON.stringify(resta.r))) return null; if (mon.de === evh) return movilRegs(mon.r); return resta?.r && tras === evh && movilRegs(mon.r).length === mon.r.length ? movilRegs(movilRebasa(mon.r, resta.r)) : 'viejo'; }
+/** Rehace los eventos de una pista según la lista del móvil. cuales: qué eventos entran (los demás se quedan como están). */
+function movilRemontar(t, regs, cuales = () => true) {
+  const k = A.P.bpm / 60, orig = t.clips.filter(cuales), resto = t.clips.filter((c) => !cuales(c)), sale = [], usados = new Set(), clona = (c) => { const d = JSON.parse(JSON.stringify(c)); d.id = uid(); if (A.proc.has(c.id)) A.proc.set(d.id, A.proc.get(c.id)); return d; };
+  for (const r of regs) { const a = r.o * k, b = (r.o + r.d) * k, dif = (r.i - r.o) * k;
+    for (const c of orig) {
+      const fin = c.ini + largoClip(t, c); if (fin <= a + 0.003 || c.ini >= b - 0.003) continue; const corta0 = c.ini < a - 0.003, corta1 = fin > b + 0.003; let x = c;
+      if (corta0 || corta1 || Math.abs(dif) > 1e-4 || r.g || r.e || r.s || usados.has(c)) { x = clona(c); const tmp = { ...t, clips: [x] }; if (corta0) x = dividirClip(tmp, x, a) || x; if (corta1) dividirClip(tmp, x, b); } usados.add(c);
+      if (x !== c) { x.ini = Math.max(0, x.ini + dif); if (t.tipo === 'audio') { if (r.g) x.gan = clamp((x.gan || 0) + r.g, -60, 24); if (r.e && c.ini <= a + 0.003) x.fin = Math.min(r.e, x.dur); if (r.s && fin >= b - 0.003) x.fout = Math.min(r.s, x.dur); } } sale.push(x);
+    } }
+  t.clips = [...resto, ...sale].sort((a, b) => a.ini - b.ini);
+}
 
 /** Copia del proyecto en la que solo suenan esas pistas. Con instrumentos del rack, callan las demás pistas que tocan el mismo. */
 function movilSolo(ids, base = A.P) {
@@ -95,7 +118,7 @@ async function movilEnviar() {
 }
 /** Prepara y sube la copia del móvil. Solo mezcla las pistas que cambiaron desde la última vez, en este ordenador o en otro. sigue(): si devuelve false, se deja donde esté. */
 async function movilSubir(pistas, { sigue = () => true, avance } = {}) {
-  const P = JSON.parse(JSON.stringify(A.P)), archivo = A.archivo, dir = P.movil.id, version = NUBE.vers[P.nube?.id] || P.nube?.version || null, para = () => { if (!sigue()) throw Object.assign(new Error('Interrumpido.'), { parado: true }); };
+  const P = JSON.parse(JSON.stringify(A.P)), archivo = A.archivo, dir = P.movil.id, version = NUBE.vers[P.nube?.id] || P.nube?.version || null, evhG = movilHuellaEv(movilFuera()), para = () => { if (!sigue()) throw Object.assign(new Error('Interrumpido.'), { parado: true }); };
   const di = (i, t) => { estado('📱 ' + t); avance?.(i, pistas.length + 1, t); }; di(0, 'Mirando qué cambió para el móvil…');
   const ant = (await movilNube({ op: 'leer', ruta: dir + '/proyecto.json' })).datos, prev = ant ? JSON.parse(new TextDecoder().decode(ant)) : null, hay = new Set((await movilNube({ op: 'listar', ruta: dir + '/audio' })).lista);
   const sr = prev?.sr || Math.min(48000, A.ctx.sampleRate), neg = 60 / P.bpm, fin = finProyecto(P), largo = Math.ceil((fin * neg + 3) * sr), finCola = fin + 3 / neg, usados = new Set(), hechos = MOVIL.hechos.get(dir) || new Map(); MOVIL.hechos.set(dir, hechos);
@@ -124,7 +147,7 @@ async function movilSubir(pistas, { sigue = () => true, avance } = {}) {
     await Promise.all(cola); cola = []; hechos.set(id, x);   // si se interrumpe, esto ya está hecho
   }
   await Promise.all(cola); para();
-  const man = { v: 1, id: dir, nombre: P.nombre, bpm: P.bpm, compas: P.compas, sr, tramo: MOVIL_TRAMO, muestras: largo, bytes: salida.reduce((s, x) => s + (x.bytes || 0), 0), nube: version, pistas: salida, mezcla, traidas: P.movil.traidas, mezclaAplicada: P.movil.mezcla || null };
+  const man = { v: 1, id: dir, nombre: P.nombre, bpm: P.bpm, compas: P.compas, sr, tramo: MOVIL_TRAMO, muestras: largo, bytes: salida.reduce((s, x) => s + (x.bytes || 0), 0), nube: version, pistas: salida, mezcla, traidas: P.movil.traidas, mezclaAplicada: P.movil.mezcla || null, evhG };
   const igual = prev && JSON.stringify({ ...prev, actualizado: 0 }) === JSON.stringify({ ...man, actualizado: 0 });
   if (!igual) await movilNube({ op: 'subir', ruta: dir + '/proyecto.json', tipo: 'json', datos: JSON.stringify({ ...man, actualizado: new Date().toISOString() }) });
   // Limpieza: tramos que ya no usa nadie y tomas que ya están en el proyecto
@@ -179,6 +202,7 @@ async function movilTraer(solo) {
       const ini = Number(d.ini) || 0, off = Math.max(0, -ini), t = nuevaPista('audio', (d.gen || d.mid ? '' : '📱 ') + nombre), nivel = clamp(Number(d.nivel) || 0, -40, 6); t.vol = clamp((Number(d.vol) || 0) + nivel, -60, 6); t.mute = !!d.mute; if (d.eq || d.ins) movilPonerSonido(t, d.eq, d.ins);
       const mid = movilNotas(d.mid); if (mid) { const u = Math.max(...mid.notas.map((x) => x.t + x.d)); Object.assign(t, { tipo: 'inst', inst: mid.inst }); delete t.entrada; t.clips.push({ id: uid(), nombre, ini: Math.max(0, ini) * A.P.bpm / 60, len: Math.max(compas(), Math.ceil(u / compas() - 0.01) * compas()), notas: mid.notas }); }   // tarareado: entra como MIDI
       else t.clips.push({ id: uid(), archivo, nombre, ini: Math.max(0, ini) * A.P.bpm / 60, off, dur: buf.duration - off, gan: -nivel || 0 });
+      if (d.mon) movilRemontar(t, movilRegs(d.mon.map?.((r) => (Array.isArray(r) ? [r[0] + Math.max(0, ini), r[1] + Math.max(0, ini), ...r.slice(2)] : null))));
       // Un cambio hecho con Lyria ocupa el sitio de otra pista en ese tramo: allí sus eventos quedan en silencio, no se borran
       const o = d.tapa && A.P.pistas.find((x) => x.id === d.tapa.id || (x.toma && x.toma === d.tapa.id)); t.toma = id; if (o) { const quienes = [o, ...A.P.pistas.filter((x) => x.tapaDe === d.tapa.id && x !== o)]; t.tapaDe = d.tapa.id; t.carpeta = o.carpeta; if (!t.mute) for (const o of quienes) { const s = A.P.bpm / 60, a = Math.max(0, Number(d.tapa.a) * s || 0), b = Number(d.tapa.b) * s || 0; for (const q of [a, b]) for (const c of [...o.clips]) dividirClip(o, c, q); for (const c of o.clips) if (c.ini >= a - 0.001 && c.ini + largoClip(o, c) <= b + 0.001) c.mute = true; } A.P.pistas.splice(A.P.pistas.indexOf(quienes.at(-1)) + 1, 0, t); } else A.P.pistas.push(t); A.P.movil.traidas.push(id); ult = t;
     }
@@ -193,18 +217,21 @@ async function movilMezcla(pedida) {
   const m = A.P?.movil, archivo = A.archivo; if (!m) return; const z = await movilLee(m.id + '/mezcla.json'); if (!z?.pistas || z.sello === m.mezcla) return;
   // El móvil cuenta desde la copia que tiene. Si esa copia aún no lleva la última mezcla aplicada, se descuenta lo que ya se aplicó.
   const base = z.base || null; let resta = {}; if (base !== (m.mezcla || null)) { if (base !== (m.mezBase || null) || !m.mezAj) return; resta = m.mezAj; }
-  const man = await movilLee(m.id + '/proyecto.json'); if (!man || A.archivo !== archivo) return; const por = new Map(A.P.pistas.map((t) => [t.id, t])), cambios = [];
+  const man = await movilLee(m.id + '/proyecto.json'); if (!man || A.archivo !== archivo) return; const por = new Map(A.P.pistas.map((t) => [t.id, t])), cambios = [], viejos = [], guiaZ = z.pistas['*']?.mon, fuera = guiaZ ? movilFuera() : [], regsV = guiaZ ? movilCortes(guiaZ, resta['*']?.mon, movilHuellaEv(fuera), m.mezEv?.['*']) : null, guia = regsV, sigueGuia = Array.isArray(regsV) && fuera.length > 0, regsG = Array.isArray(regsV) ? regsV : [];
   for (const p of man.pistas) {
     const a = z.pistas[p.id] || { vol: 0, mute: p.mute }, b = resta[p.id] || { vol: 0, mute: !!(z.pistas[p.id] ? a.m0 : p.mute) }, calla = (x) => !!x.mute || x.vol <= -40, dv = calla(a) || calla(b) ? 0 : (+a.vol || 0) - (+b.vol || 0), mute = calla(a) !== calla(b) ? calla(a) : null, u = por.get(p.id);
     const hojas = (p.ids || (u ? (u.tipo === 'carpeta' ? descendientes(u).map((t) => t.id) : [u.id]) : [])).map((id) => por.get(id)).filter((t) => t && (t.tipo === 'audio' || t.tipo === 'inst'));
     const fx = hojas.length === 1 && a.fx && movilVivo(hojas[0]) ? a.fx : null, ahora = fx && movilSonido(hojas[0]), eq = !!fx && JSON.stringify(movilEq(fx.eq)) !== JSON.stringify(movilEq(ahora.eq)), ins = !!fx && JSON.stringify(movilIns(fx.ins)) !== JSON.stringify(movilIns(ahora.ins));
     if (hojas.length && (Math.abs(dv) > 0.05 || mute !== null || eq || ins)) cambios.push({ nombre: p.nombre, dv, mute, hojas, fx: eq || ins ? fx : null, eq, ins });
+    const regs = hojas.length === 1 ? movilCortes(a.mon, resta[p.id]?.mon, movilHuellaEv([hojas[0]]), m.mezEv?.[p.id]) : null; if (regs) { if (regs === 'viejo') viejos.push(p.nombre); else { let c = cambios.find((x) => x.hojas[0] === hojas[0]); if (!c) cambios.push((c = { nombre: p.nombre, dv: 0, mute: null, hojas })); c.regs = regs; } }
   }
-  const hecho = () => { A.P.movil.mezBase = base; A.P.movil.mezcla = z.sello; A.P.movil.mezAj = z.pistas; }; if (!cambios.length) return;
-  const q = await window.est.confirmar('Cambiaste la mezcla en el móvil', cambios.map((c) => `${c.nombre}: ${c.mute === true ? 'en silencio' : (c.mute === false ? 'suena otra vez' : '') + (c.mute === false && c.dv ? ', ' : '') + (c.dv ? (c.dv > 0 ? '+' : '−') + Math.abs(c.dv).toFixed(1).replace('.', ',') + ' dB' : '')}${(c.mute !== null || c.dv) && c.fx ? ', ' : ''}${[c.eq && 'ecualizador', c.ins && (c.fx.ins?.length ? 'efectos (' + movilIns(c.fx.ins).map((x) => (x.lim ? 'Limitador' : FX[x.tipo].nombre)).join(', ') + ')' : 'sin efectos')].filter(Boolean).join(', ')}`).join('\n') + '\n\n¿La aplico aquí? Se puede deshacer.', ['Aplicar', 'Descartar', 'Ahora no']);
+  const hecho = () => { A.P.movil.mezBase = base; A.P.movil.mezcla = z.sello; A.P.movil.mezAj = z.pistas; }; if (!cambios.length) { if (viejos.length && pedida) aviso(`Los cortes hechos en el móvil en ${viejos.join(', ')} no se aplican: esos eventos cambiaron después en este ordenador.`, 9000); return; }
+  const q = await window.est.confirmar(cambios.some((c) => c.regs) ? 'Hiciste cambios en el móvil' : 'Cambiaste la mezcla en el móvil', cambios.map((c) => `${c.nombre}: ${c.mute === true ? 'en silencio' : (c.mute === false ? 'suena otra vez' : '') + (c.mute === false && c.dv ? ', ' : '') + (c.dv ? (c.dv > 0 ? '+' : '−') + Math.abs(c.dv).toFixed(1).replace('.', ',') + ' dB' : '')}${(c.mute !== null || c.dv) && c.fx ? ', ' : ''}${[c.eq && 'ecualizador', c.ins && (c.fx.ins?.length ? 'efectos (' + movilIns(c.fx.ins).map((x) => (x.lim ? 'Limitador' : FX[x.tipo].nombre)).join(', ') + ')' : 'sin efectos')].filter(Boolean).join(', ')}${c.regs ? (c.mute !== null || c.dv || c.fx ? ', ' : '') + 'cortes y movimientos' : ''}`).join('\n') + (sigueGuia ? '\nLos canales que no viajan al móvil siguen los cambios hechos con «Todos».' : guia && fuera.length ? '\nOjo: los canales que no viajan al móvil no siguen los cambios de estructura, porque sus eventos cambiaron aquí.' : '') + (viejos.length ? `\nNo se aplican los cortes de ${viejos.join(', ')}: esos eventos cambiaron después en este ordenador.` : '') + '\n\n¿La aplico aquí? Se puede deshacer.', ['Aplicar', 'Descartar', 'Ahora no']);
   if (q === 2 || A.archivo !== archivo) return; antes(); hecho(); if (q === 0) for (const c of cambios) if (c.mute) for (const h of c.hojas) h.movil ??= true; if (q === 1) return aviso('Descartada. El móvil volverá a la mezcla de este ordenador cuando guardes.', 6000);
   for (const c of cambios) for (const { id } of c.hojas) { const t = A.P.pistas.find((x) => x.id === id); if (c.mute !== null) t.mute = c.mute; if (c.fx) movilPonerSonido(t, c.fx.eq, c.fx.ins); if (c.dv) { t.vol = clamp(t.vol + c.dv, -60, 6); const a = t.auto?.vol; if (a?.puntos?.length) for (const p of a.puntos) p.v = clamp(p.v + c.dv, -60, 6); } }
-  estructura(); aviso('Mezcla del móvil aplicada. Guarda para conservarla.', 7000);
+  for (const c of cambios) if (c.regs) { const t = A.P.pistas.find((x) => x.id === c.hojas[0].id); movilRemontar(t, c.regs, (e) => !e.mute); if (regsG.length) movilRemontar(t, regsG, (e) => !!e.mute); } if (sigueGuia) for (const t of fuera) movilRemontar(t, regsG);
+  { const ev = {}; for (const p of man.pistas) { const t = A.P.pistas.find((x) => x.id === p.id); if (t) ev[p.id] = movilHuellaEv([t]); } ev['*'] = movilHuellaEv(movilFuera()); A.P.movil.mezEv = ev; }
+  A.selClips = new Set(); estructura(); aviso('Cambios del móvil aplicados. Guarda para conservarlos.', 7000);
 }
 /** Al abrir un proyecto: primero, si otro ordenador subió algo más nuevo; después, lo que llegó del móvil. En silencio si no hay conexión o cuenta. */
 async function movilAlAbrir() {

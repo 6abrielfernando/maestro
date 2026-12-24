@@ -1,6 +1,6 @@
 {
- "version": "0.12.1",
- "notas": "Lo que tarareas en el móvil entra como pista MIDI.",
+ "version": "0.13.0",
+ "notas": "Los cortes y movimientos hechos en el móvil se aplican a los eventos del proyecto, de audio y MIDI.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -8,7 +8,7 @@
   "main.js": "47ce79f26c7f1bcb8353e3f922687ccab5a3c4ce99a0a959643b6d73bb44a043",
   "preload.js": "682b0a98741dab7341b19baeab5749e5f954e2142d8f7cf24ea966c04b603ba1",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "2e273fb9b3c57e8e16bcbe5f0c09939bc5c5120f301868b38e370d2330289e4a",
+  "package.json": "29858b1caf083af876c04b7e479dd2f315e9291b3e9c1773d7a85dab74f20f06",
   "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "motor/nube-flac.js": "f972adce90ef05f2b8e4d0f111109df42734fd55e8b21f26c9310845e05321c7",
   "motor/nube-proyecto.js": "26b52206f733612ba4822304044ddf6b0ba802d3e0cf126d04b0f2e0341a1949",
@@ -27,7 +27,7 @@
   "ui/mezcla.js": "28be0de7b11c9e89f35dc9341322ad5712ff036c4df38b3767084f55627a076a",
   "ui/motor-audio.js": "9972592b769821849deeaf997a6dd2e93a035666531cb0fee858f34fd13e7390",
   "ui/motor-nativo.js": "20825ad367b2ed6681bcf6e2b46672cc5af6bafa6501863b50ae9f4bb21d1c70",
-  "ui/movil.js": "502fe31a75703346527e5795db2bc38cbe1aa7fbc7fbffe763a4ea465a9c48ab",
+  "ui/movil.js": "5cfa3d0be657c37d6f9285555cab07daa91a3d26834f218962ab2fff891b7b08",
   "ui/nube.js": "7dc947b2a7c07c04ecf8c8a805157624891351760b3cda57de24480cd54ad576",
   "ui/pads.js": "a60450687eb7afa50f153e93ca5c0a860a6c0ac3b02e81d8b85164a65d68677f",
   "ui/proceso.js": "fcb6c9a52d20a9129c247c3b1dce994994209ab778f939f62416405eff8df6fe",
