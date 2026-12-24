@@ -86,6 +86,7 @@ const SVG_TIPO = {
   inst: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6 8.5V13M10 8.5V13"/><path d="M5 3h2v5.5H5zM9 3h2v5.5H9z" fill="currentColor"/>',
   fx: '<circle cx="8" cy="8" r="5.5"/><path d="M8 8l2.8-2.8"/><circle cx="8" cy="8" r="1" fill="currentColor"/>',
   grupo: '<path d="M2 3.5h3c2.6 0 2.6 4.5 5.2 4.5H14M2 12.5h3c2.6 0 2.6-4.5 5.2-4.5M2 8h12M11.8 5.8L14 8l-2.2 2.2"/>',
+  movil: '<rect x="4.5" y="1.5" width="7" height="13" rx="1.6"/><path d="M7.2 12.3h1.6"/>',
   carpeta: '<path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.5 1.6H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/>',
   ia: '<path d="M8 2l1.5 4.5L14 8l-4.5 1.5L8 14l-1.5-4.5L2 8l4.500-1.500z"/>',
 };
