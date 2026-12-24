@@ -46,10 +46,10 @@ function ranurasEnvio(t, compacto) {
 // ---------- inspector ----------
 function pintarInspector() {
   const c = $('inspector'); c.innerHTML = ''; const t = pista(A.selPista); if (!t) { c.append(el('div', { class: 'vacio', text: 'Añade una pista con «＋ Pista» o arrastra un audio al proyecto.' })); return; }
-  if (t.tipo === 'carpeta') { c.append(el('div', { class: 'insTit', style: `border-color:${t.color}` }, icono('carpeta'), el('b', { text: t.nombre })), el('div', { class: 'vacio', text: 'Una carpeta solo ordena la lista de pistas. No es un bus: para sumar el audio de varias pistas usa un canal de grupo.' })); return; }
+  if (t.tipo === 'carpeta') { c.append(el('div', { class: 'insTit', style: `border-color:${t.color}` }, icono('carpeta'), el('b', { text: t.nombre }), movilBoton(t)), el('div', { class: 'vacio', text: 'Una carpeta solo ordena la lista de pistas. No es un bus: para sumar el audio de varias pistas usa un canal de grupo.' }), el('div', { class: 'vacio', text: 'Con el botón del móvil encendido, la carpeta viaja como una sola pista. Apagado, decide el botón de cada pista.' })); return; }
   const sec = (tit, ...h) => el('section', {}, el('h4', { text: tit }), ...h);
   const selec = (ops, val, fn) => { const s = el('select', { onchange: (e) => { fn(e.target.value); e.target.blur(); } }); for (const o of ops) s.append(el('option', { value: o.v ?? o, text: o.t ?? o })); s.value = val; return s; };
-  c.append(el('div', { class: 'insTit', style: `border-color:${t.color}` }, icono(t.id === 'master' ? 'grupo' : t.tipo), el('b', { text: t.nombre }), el('button', { class: 'e', text: 'e', title: 'Configuraciones de canal', onclick: () => abrirCanal(t) })));
+  c.append(el('div', { class: 'insTit', style: `border-color:${t.color}` }, icono(t.id === 'master' ? 'grupo' : t.tipo), el('b', { text: t.nombre }), t.tipo === 'audio' || t.tipo === 'inst' ? movilBoton(t) : null, el('button', { class: 'e', text: 'e', title: 'Configuraciones de canal', onclick: () => abrirCanal(t) })));
   c.append(sec('Canal',
     el('label', { class: 'lin' }, el('span', { text: 'Volumen' }), desliz({ min: 0, max: 1, valor: dbAFader(t.vol), doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') }), el('span', { class: 'val', 'data-vol': t.id, text: fmtDb(t.vol) })),
     el('label', { class: 'lin' }, el('span', { text: 'Panorama' }), desliz({ min: -1, max: 1, valor: t.pan, doble: 0, cambio: (v) => cambiarPan(t, v), fin: () => soltar(t, 'pan') }), el('span', { class: 'val', 'data-pan': t.id, text: fmtPan(t.pan) })),
