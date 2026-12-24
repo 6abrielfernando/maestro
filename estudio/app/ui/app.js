@@ -141,7 +141,7 @@ async function nuevoProyecto(preguntar = true) {
 async function abrirProyecto(ruta) {
   if (!(await confirmarCambios())) return;
   const r = await window.est.abrir(ruta); if (!r) return; if (r.error) return aviso(r.error);
-  const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo); movilAvisar(); nubeAvisar();
+  const P = r.datos; P.master ||= proyectoVacio().master; await ponerProyecto(P, r.dir, r.archivo); movilAlAbrir();
 }
 async function guardar(como) {
   A.P.loc = A.loc; A.P.vista = await capturarVista(); if (motorEsNativo()) await A.motor.estados();
@@ -150,6 +150,7 @@ async function guardar(como) {
     if (A.archivo) { delete A.P.movil; delete A.P.nube; }   // una copia del proyecto viaja al móvil y a la nube por su cuenta
     A.dir = r.dir; A.archivo = r.archivo; A.P.nombre = r.nombre;
   }
+  if (nubeAuto() && !A.P.nubeNo) { A.P.nube ||= { id: crypto.randomUUID() }; A.P.movil ||= { id: crypto.randomUUID(), traidas: [] }; }   // sus códigos en la nube y en el móvil
   await window.est.guardar(A.dir, A.archivo, serieProyecto()); A.sucio = false; titulo(); aviso('Proyecto guardado.', 2000); return true;
 }
 
@@ -408,7 +409,7 @@ function notaMidi(on, n, v) {
   else { (sonandoMidi.get(n) || []).forEach((h) => h?.off(A.ctx.currentTime)); sonandoMidi.delete(n); const o = A.grab?.abiertas[n]; if (o) { o.d = A.motor.posBeat() - o.t; delete A.grab.abiertas[n]; } }
 }
 async function iniciarMidi() {
-  try { const m = await navigator.requestMIDIAccess(); const enganchar = () => { for (const e of m.inputs.values()) e.onmidimessage = (ev) => { const [s, n, v] = ev.data, tipo = s & 0xf0; if (tipo === 0x90 && v > 0) notaMidi(true, n, v); else if (tipo === 0x80 || tipo === 0x90) notaMidi(false, n, 0); }; }; enganchar(); m.onstatechange = enganchar; } catch { /* sin MIDI */ }
+  try { const m = await navigator.requestMIDIAccess(); const enganchar = () => { for (const e of m.inputs.values()) e.onmidimessage = (ev) => { const [s, n, v] = ev.data, tipo = s & 0xf0; if (s < 0xf0) movilActivo(); if (tipo === 0x90 && v > 0) notaMidi(true, n, v); else if (tipo === 0x80 || tipo === 0x90) notaMidi(false, n, 0); }; }; enganchar(); m.onstatechange = enganchar; } catch { /* sin MIDI */ }
 }
 
 // ---------- exportar ----------
@@ -648,6 +649,7 @@ async function dialogoTempo() {
 
 // ---------- menús y teclado ----------
 function comando(id) {
+  movilActivo();
   if (typeof id === 'object') { if (id.id === 'abrirRuta') abrirProyecto(id.ruta); return; }
   const c = {
     nuevo: () => nuevoProyecto(), abrir: () => abrirProyecto(), guardar: () => guardarUsuario(), guardarComo: () => guardarUsuario(true),

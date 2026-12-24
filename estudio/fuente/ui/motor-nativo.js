@@ -44,14 +44,14 @@ class MotorNativo {
   datosFx(t, i) { return this.fxDatos[t.id + '/' + i] || null; }
   ponerMetronomo() { this.orden({ cmd: 'mezcla', id: 'master', metronomo: !!this.P.metronomo }); }
   // Mezcla a un archivo sin pasar por la tarjeta
-  exportar(desde, hasta, archivo) { return new Promise((res) => { MotorNativo.alBounce = (e) => { MotorNativo.alBounce = null; res(e); }; this.enviarYa().then(() => this.orden({ cmd: 'bounce', desde, hasta, archivo })); }); }
+  exportar(desde, hasta, archivo) { const r = MotorNativo.cola.then(() => new Promise((res) => { MotorNativo.alBounce = (e) => { MotorNativo.alBounce = null; res(e); }; this.enviarYa().then(() => this.orden({ cmd: 'bounce', desde, hasta, archivo })); })); MotorNativo.cola = r.catch(() => {}); return r; }
   alcanza(...a) { return Motor.prototype.alcanza.apply(this, a); }
   // Parámetros de un plugin VST: aplica los cambios (si hay) y devuelve cómo quedan. ranura -1: el instrumento. Necesita el motor 0.6.1.
   parametros(idPista, ranura, cambios, filtro) { return new Promise((res) => { const fin = (v) => { if (MotorNativo.alParametros === fin) MotorNativo.alParametros = null; res(v); }; MotorNativo.alParametros = fin; this.orden({ cmd: 'parametros', pista: idPista, ranura, cambios: cambios || [], filtro: filtro || '' }); setTimeout(() => fin(null), 4000); }); }
   // Pide al motor el estado de cada plugin y lo guarda en el proyecto, para que se abra igual la próxima vez
   estados() { return new Promise((res) => { MotorNativo.alEstados = (l) => { for (const x of l) { const t = this.P.pistas.find((q) => q.id === x.pista) || (this.P.rack || []).find((q) => q.id === x.pista); if (!t) continue; if (x.ranura < 0) { if (t.vsti) t.vsti.estado = x.estado; } else if (t.inserts[x.ranura]?.tipo === 'vst') t.inserts[x.ranura].estado = x.estado; } MotorNativo.alEstados = null; res(true); }; this.orden({ cmd: 'estados' }); setTimeout(() => { if (MotorNativo.alEstados) { MotorNativo.alEstados = null; res(false); } }, 2500); }); }
 }
-MotorNativo.procesados = new Map();
+MotorNativo.procesados = new Map(); MotorNativo.cola = Promise.resolve();
 const motorEsNativo = () => !!A.motor?.nativo;
 // El motor nativo se usa siempre que esté instalado. Sin él (o con uno antiguo, sin los efectos internos) queda el motor interno.
 const MOTOR_MIN = '0.3.0';
