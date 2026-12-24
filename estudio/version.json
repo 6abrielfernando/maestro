@@ -1,6 +1,6 @@
 {
- "version": "0.11.0",
- "notas": "El móvil y los ordenadores comparten proyecto: la copia del móvil se prepara sola, las tomas entran al abrir y la mezcla del móvil llega como propuesta.",
+ "version": "0.11.1",
+ "notas": "Las pistas de una carpeta viajan sueltas al móvil si caben en ocho, y las enmudecidas llegan en silencio.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -8,7 +8,7 @@
   "main.js": "47ce79f26c7f1bcb8353e3f922687ccab5a3c4ce99a0a959643b6d73bb44a043",
   "preload.js": "682b0a98741dab7341b19baeab5749e5f954e2142d8f7cf24ea966c04b603ba1",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "60ce132d9a86fb9125a576c2b742f21f299d4ef1686fdc4a0474630d21d5e292",
+  "package.json": "20c823fe78fc69fbeac42b8cadf88bf0fb4c823aa4ed1e4830d1b16baaf3daa1",
   "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "motor/nube-flac.js": "f972adce90ef05f2b8e4d0f111109df42734fd55e8b21f26c9310845e05321c7",
   "motor/nube-proyecto.js": "26b52206f733612ba4822304044ddf6b0ba802d3e0cf126d04b0f2e0341a1949",
@@ -27,7 +27,7 @@
   "ui/mezcla.js": "57a3102e2b11b7410cbb695a92054844180583f4d654a6d86a3c5f7148864404",
   "ui/motor-audio.js": "9972592b769821849deeaf997a6dd2e93a035666531cb0fee858f34fd13e7390",
   "ui/motor-nativo.js": "20825ad367b2ed6681bcf6e2b46672cc5af6bafa6501863b50ae9f4bb21d1c70",
-  "ui/movil.js": "231f3c7efe26bb6ac563103cf220a589b6e025f10fca65da460ced3132a1c428",
+  "ui/movil.js": "b4d398f392b6128cb8ffab7177ec96a49ba303aaa2ae6301e0f9fc1574a58b90",
   "ui/nube.js": "7dc947b2a7c07c04ecf8c8a805157624891351760b3cda57de24480cd54ad576",
   "ui/pads.js": "a60450687eb7afa50f153e93ca5c0a860a6c0ac3b02e81d8b85164a65d68677f",
   "ui/proceso.js": "fcb6c9a52d20a9129c247c3b1dce994994209ab778f939f62416405eff8df6fe",
