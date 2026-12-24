@@ -81,7 +81,7 @@ function sincZoom() { const zh = $('zoomH').querySelector('input'), zv = $('zoom
 function pintarCabeceras() {
   if (typeof MED !== 'undefined') MED.cab = [];
   { const todas = [...A.P.pistas, ...(A.P.rack || [])]; $('bQuitaMute').classList.toggle('on', todas.some((t) => t.mute)); $('bQuitaSolo').classList.toggle('on', todas.some((t) => t.solo)); $('bCongelaTodo').classList.toggle('on', A.P.pistas.some((t) => t.congelado)); }
-  const viajan = movilPlan().como, c = $('cabInt'); c.innerHTML = ''; $('numPistas').textContent = `${A.P.pistas.length} pista${A.P.pistas.length === 1 ? '' : 's'}`;
+  const c = $('cabInt'); c.innerHTML = ''; $('numPistas').textContent = `${A.P.pistas.length} pista${A.P.pistas.length === 1 ? '' : 's'}`;
   for (const f of filas()) {
     const t = f.t;
     if (f.tipo === 'pista' && t.tipo === 'carpeta') {
@@ -90,7 +90,7 @@ function pintarCabeceras() {
       const cab = el('div', { class: 'cab carp' + (t.id === A.selPista ? ' sel' : '') + (hayVarias() && A.selPistas.has(t.id) ? ' selm' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id }, el('span', { class: 'col', style: `background:${t.color}` }),
         el('div', { class: 'cuerpo' }, el('div', { class: 'f1' },
           bt('av', t.cerrada ? '▸' : '▾', 'Abrir / cerrar la carpeta', false, () => { t.cerrada = !t.cerrada; marcarSucio(); todo(); }), icono('carpeta'),
-          el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }), movilMarca(t, viajan), el('span', { class: 'ruta', text: hs.length + (hs.length === 1 ? ' pista' : ' pistas') }),
+          el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }), movilMarca(t), el('span', { class: 'ruta', text: hs.length + (hs.length === 1 ? ' pista' : ' pistas') }),
           bt('m', 'M', 'Enmudecer todas sus pistas', todas('mute'), () => poner('mute')), bt('s', 'S', 'Solo de todas sus pistas', todas('solo'), () => poner('solo')))));
       cab.onclick = (e) => { elegirPista(t, e); pintarCabeceras(); pintarInspector(); };
       cab.ondblclick = (e) => { if (e.target.closest('button') || e.target.classList.contains('nombre')) return; renombrar(cab.querySelector('.nombre'), t); };
@@ -102,7 +102,7 @@ function pintarCabeceras() {
       const cab = el('div', { class: 'cab' + (t.id === A.selPista ? ' sel' : '') + (hayVarias() && A.selPistas.has(t.id) ? ' selm' : '') + (t.carpeta && pista(t.carpeta) ? ' hija' : '') + (t.congelado ? ' congelada' : ''), style: `height:${f.h}px;--niv:${nivelDe(t)}`, 'data-id': t.id },
         el('span', { class: 'col', style: `background:${t.color}` }),
         el('div', { class: 'cuerpo' },
-          el('div', { class: 'f1' }, icono(t.congelado ? 'inst' : t.tipo), el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }), t.tipo === 'audio' || t.tipo === 'inst' ? movilMarca(t, viajan) : null,
+          el('div', { class: 'f1' }, icono(t.congelado ? 'inst' : t.tipo), el('span', { class: 'nombre', text: t.nombre, title: 'Doble clic para renombrar', ondblclick: (e) => renombrar(e.target, t) }), t.tipo === 'audio' || t.tipo === 'inst' ? movilMarca(t) : null,
             el('span', { class: 'ruta', text: t.out !== 'master' ? '→ ' + (pista(t.out)?.nombre || '') : '' })),
           el('div', { class: 'f2' },
             bot('m', 'M', 'Enmudecer (M)', t.mute, () => { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }),

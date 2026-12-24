@@ -1,7 +1,7 @@
 // Studio en el móvil (avimusica.com/studio). El ordenador manda una «versión de viaje» del proyecto: cada pista ya grabada con sus plugins,
 // en FLAC de 16 bits (sin pérdidas), troceada en tramos de 15 s. Los tramos se nombran por su contenido: al reenviar, solo suben los que cambiaron.
 // Lo que se graba en el móvil vuelve como pistas de audio nuevas. El proyecto original no se toca.
-const MOVIL_WEB = 'avimusica.com/studio', MOVIL_TRAMO = 15, MOVIL_MAX = 8;
+const MOVIL_WEB = 'avimusica.com/studio', MOVIL_TRAMO = 15, MOVIL_MAX = 48;
 const movilNube = async (o) => { const r = await window.est.movilNube(o); if (!r.ok) { const e = new Error(r.error); e.sesion = r.sesion; throw e; } return r; };
 async function movilEntrar(motivo) {
   let error = motivo || '';
@@ -12,67 +12,35 @@ async function movilEntrar(motivo) {
 }
 async function movilSesion() { const r = await window.est.movilCuenta(); return r.email ? true : movilEntrar(); }
 // ---------- qué pistas viajan ----------
-// Cada pista tiene un 📱 en el inspector: encendido, viaja; apagado, no. Una carpeta encendida viaja como una sola pista.
-// t.movil: true | false | sin valor. Mientras nadie toque ningún 📱, viaja todo lo que suena.
+// Cada pista tiene un 📱 en el inspector: encendido, viaja al móvil en su propia pista; apagado, no viaja. El de una carpeta cambia el de todas sus pistas.
+// t.movil: true | false | sin valor. Sin valor, viaja si suena: así entran solas las pistas nuevas.
 const movilHoja = (t) => (t.tipo === 'audio' || t.tipo === 'inst') && t.clips.some((c) => !c.mute);
-function movilTapa(t) { let r = null, x = t; for (let k = 0; k < 20 && x?.carpeta; k++) { x = A.P.pistas.find((q) => q.id === x.carpeta && q.tipo === 'carpeta'); if (x?.movil === true) r = x; } return r; }
-function movilUnidad(t, hojas, carpeta) { return { id: t.id, nombre: t.nombre, color: t.color || hojas[0].color, carpeta, muda: hojas.every((h) => h.mute), hojas, peso: hojas.reduce((s, h) => s + h.clips.reduce((q, c) => q + (h.tipo === 'audio' ? c.dur * A.P.bpm / 60 : c.len), 0), 0) }; }
-function movilUnidades() {
-  const P = A.P, uni = [];
-  if (P.movil?.elige) { // de la 0.11.1, cuando se elegía en una ventana
-    const e = P.movil.elige; delete P.movil.elige;
-    for (const t of P.pistas) if (t.tipo === 'carpeta') t.movil = e[t.id] === 'p' || e[t.id] === 'r'; else if (t.id in e) t.movil = e[t.id] !== 'n'; else if (movilHoja(t) && P.pistas.some((c) => c.tipo === 'carpeta' && e[c.id] === 'n' && dentroDe(t, c))) t.movil = false;
-  }
-  const orden = new Map(P.pistas.map((t, k) => [t.id, k]));
-  if (P.pistas.some((t) => t.movil !== undefined)) {
-    const junta = new Map();
-    for (const t of P.pistas.filter(movilHoja)) { if (t.movil === false) continue; const c = t.movil ? null : movilTapa(t); if (c) junta.set(c, [...(junta.get(c) || []), t]); else if (t.movil || !t.mute) uni.push(movilUnidad(t, [t], false)); }
-    for (const [c, l] of junta) uni.push(movilUnidad(c, l.some((t) => !t.mute) ? l.filter((t) => !t.mute) : l, true));   // si toda la carpeta está en silencio, viaja en silencio
-  } else {
-    for (const t of P.pistas) { if (t.carpeta && P.pistas.some((x) => x.id === t.carpeta)) continue; const hojas = (t.tipo === 'carpeta' ? descendientes(t) : [t]).filter((h) => movilHoja(h) && !h.mute); if (hojas.length) uni.push(movilUnidad(t, hojas, t.tipo === 'carpeta')); }
-    // Si caben, las pistas de una carpeta viajan sueltas; primero las carpetas más pequeñas
-    for (const u of uni.filter((x) => x.carpeta).sort((a, b) => a.hojas.length - b.hojas.length)) if (uni.length - 1 + u.hojas.length <= MOVIL_MAX) uni.splice(uni.indexOf(u), 1, ...u.hojas.map((h) => movilUnidad(h, [h], false)));
-  }
-  return uni.sort((a, b) => orden.get(a.id) - orden.get(b.id));
+function movilMigrar() {
+  const P = A.P, e = P.movil?.elige; // 0.11.1: se elegía en una ventana. 0.11.2: una carpeta podía viajar como una sola pista
+  if (e) { delete P.movil.elige; for (const t of P.pistas) if (t.tipo !== 'carpeta') { if (t.id in e) t.movil = e[t.id] !== 'n'; else if (movilHoja(t) && P.pistas.some((c) => c.tipo === 'carpeta' && e[c.id] === 'n' && dentroDe(t, c))) t.movil = false; } }
+  for (const t of P.pistas) if (t.tipo === 'carpeta' && 'movil' in t) delete t.movil;
 }
-/** Pistas del móvil: hasta 8. Si hay más, las que menos suenan viajan juntas en «Resto». como: id → 'p' sola | 'c' con su carpeta | 'r' en «Resto». */
+const movilViaja = (t) => movilHoja(t) && (t.movil ?? !t.mute);
+/** Las pistas que van al móvil, en su orden, cada una por separado. */
 function movilPlan() {
-  const uni = movilUnidades(), vivas = uni.filter((u) => !u.muda), mudas = uni.filter((u) => u.muda).slice(0, MOVIL_MAX - (vivas.length ? 1 : 0)), hueco = MOVIL_MAX - mudas.length;
-  const solas = new Set([...mudas, ...(vivas.length <= hueco ? vivas : [...vivas].sort((a, b) => b.carpeta - a.carpeta || b.peso - a.peso).slice(0, hueco - 1))]), resto = vivas.filter((u) => !solas.has(u)), como = new Map();
-  for (const u of uni) { const v = solas.has(u) ? 'p' : u.muda ? null : 'r'; if (!v) continue; if (u.carpeta) como.set(u.id, v); for (const h of u.hojas) como.set(h.id, u.carpeta && v === 'p' ? 'c' : v); }
-  const pistas = uni.filter((u) => solas.has(u)).map((u) => ({ id: u.id, nombre: u.nombre, color: u.color, mute: u.muda, ids: new Set(u.hojas.map((h) => h.id)) }));
-  if (resto.length) pistas.push({ id: 'resto', nombre: 'Resto', color: resto[0].color, ids: new Set(resto.flatMap((u) => u.hojas.map((h) => h.id))) });
-  return { uni, como, pistas };
+  movilMigrar(); const grupo = (t) => { const c = t.carpeta && A.P.pistas.find((x) => x.id === t.carpeta); return c ? c.nombre : ''; };
+  return A.P.pistas.filter(movilViaja).slice(0, MOVIL_MAX).map((t) => ({ id: t.id, nombre: t.nombre, color: t.color, mute: !!t.mute, grupo: grupo(t), ids: new Set([t.id]) }));
 }
-/** Lo automático pasa a quedar escrito en cada pista, para poder cambiar una sin mover las demás. */
-function movilFijar() {
-  if (A.P.pistas.some((t) => t.movil !== undefined)) return; const { uni, como } = movilPlan(), juntas = new Set(uni.filter((u) => u.carpeta).map((u) => u.id));
-  for (const t of A.P.pistas) if (t.tipo === 'carpeta') t.movil = juntas.has(t.id); else if (movilHoja(t)) { if (como.has(t.id) && movilTapaDe(t, juntas)) delete t.movil; else t.movil = como.has(t.id); }
-}
-const movilTapaDe = (t, ids) => A.P.pistas.some((c) => ids.has(c.id) && dentroDe(t, c));
-/** on: viaja · medio: carpeta con algunas pistas que viajan sueltas · vacia: no hay nada que mandar */
-function movilEstado(t, como = movilPlan().como) {
-  if (t.tipo !== 'carpeta') { if (!movilHoja(t)) return { vacia: true, txt: 'La pista está vacía: no hay nada que enviar al móvil' }; const c = como.get(t.id); return { on: !!c, txt: c ? 'Viaja al móvil' + (c === 'c' ? ', junta con las de su carpeta' : c === 'r' ? ', en la pista «Resto»' : '') + '. Clic: no enviarla' : 'No viaja al móvil. Clic: enviarla' }; }
-  const hs = descendientes(t).filter(movilHoja), n = hs.filter((h) => como.has(h.id)).length; if (!hs.length) return { vacia: true, txt: 'La carpeta está vacía: no hay nada que enviar al móvil' };
-  if (como.has(t.id)) return { on: true, txt: 'La carpeta viaja al móvil como una sola pista. Clic: no enviarla' }; return { on: false, medio: n > 0, txt: (n ? `Viajan sueltas ${n} de sus ${hs.length} pistas. ` : 'No viaja al móvil. ') + 'Clic: enviar la carpeta como una sola pista' };
+function movilEstado(t) {
+  if (t.tipo !== 'carpeta') { if (!movilHoja(t)) return { vacia: true, txt: 'La pista está vacía: no hay nada que enviar al móvil' }; const on = movilViaja(t); return { on, txt: on ? 'Viaja al móvil. Clic: no enviarla' : 'No viaja al móvil. Clic: enviarla' }; }
+  const hs = descendientes(t).filter(movilHoja), n = hs.filter(movilViaja).length; if (!hs.length) return { vacia: true, txt: 'La carpeta está vacía: no hay nada que enviar al móvil' };
+  return { on: n === hs.length, medio: n > 0 && n < hs.length, txt: n === hs.length ? 'Todas sus pistas viajan al móvil. Clic: no enviar ninguna' : `Viajan ${n} de sus ${hs.length} pistas al móvil. Clic: enviarlas todas` };
 }
 function movilConmutar(t) {
-  if (movilEstado(t).vacia) return aviso(movilEstado(t).txt + '.', 4000); const on = !movilEstado(t).on, ts = (hayVarias() && A.selPistas.has(t.id) ? pistasSel() : [t]).filter((x) => x.tipo === 'carpeta' || movilHoja(x)); antes(); movilFijar(); let sin = 0;
-  const lleno = (x) => { const u = movilUnidades(); if (!on || u.length <= MOVIL_MAX || !u.find((q) => q.id === x.id)?.muda) return 0; x.movil = false; return 1; };   // una pista en silencio no puede ir en «Resto»: sonaría
-  for (const x of ts) {
-    if (x.tipo === 'carpeta') { x.movil = on; for (const h of A.P.pistas) if (h !== x && dentroDe(h, x) && !ts.includes(h)) { if (on && h.tipo !== 'carpeta') delete h.movil; else h.movil = false; } sin += lleno(x); continue; }
-    if (!on) { x.movil = false; continue; }
-    if (movilTapa(x) && !x.mute) { delete x.movil; continue; }
-    x.movil = true; sin += lleno(x);
-  }
-  pintarCabeceras(); pintarInspector(); const { pistas } = movilPlan();
-  if (sin) aviso(`Al móvil viajan ${MOVIL_MAX} pistas como máximo. Apaga antes el 📱 de otra.`, 5000); else if (on && pistas.some((p) => p.id === 'resto')) aviso(`Hay más de ${MOVIL_MAX}: las que menos suenan viajan juntas en la pista «Resto».`, 5000); else aviso(movilCuantas(pistas) + ' Guarda para actualizar el móvil.', 3000);
+  movilMigrar(); const e = movilEstado(t); if (e.vacia) return aviso(e.txt + '.', 4000); const on = !e.on, ts = new Set((hayVarias() && A.selPistas.has(t.id) ? pistasSel() : [t]).flatMap((x) => (x.tipo === 'carpeta' ? descendientes(x) : [x])).filter(movilHoja));
+  antes(); for (const x of A.P.pistas) if (movilHoja(x)) { if (ts.has(x)) x.movil = on; else x.movil ??= movilViaja(x); }   // las demás se quedan como están, aunque luego cambie su mute
+  pintarCabeceras(); pintarInspector(); const n = A.P.pistas.filter(movilViaja).length; aviso(n > MOVIL_MAX ? `Al móvil viajan ${MOVIL_MAX} pistas como máximo. Tienes ${n} encendidas: apaga alguna.` : movilCuantas(n) + ' Guarda para actualizar el móvil.', 4000);
 }
-const movilCuantas = (l) => (!l.length ? 'No viaja ninguna pista al móvil.' : l.length === 1 ? 'Viaja 1 pista al móvil.' : `Viajan ${l.length} pistas al móvil.`);
+const movilCuantas = (n) => (!n ? 'No viaja ninguna pista al móvil.' : n === 1 ? 'Viaja 1 pista al móvil.' : `Viajan ${n} pistas al móvil, cada una por separado.`);
 /** Botón del inspector */
 const movilBoton = (t) => { const e = movilEstado(t), b = el('button', { class: 'bViaja' + (e.on ? ' on' : e.medio ? ' medio' : '') + (e.vacia ? ' vacia' : ''), title: e.txt, 'aria-label': e.txt, 'aria-pressed': String(!!e.on), onclick: () => movilConmutar(t) }); b.append(icono('movil')); return b; };
 /** Marca pequeña en la lista de pistas: solo en las que viajan */
-const movilMarca = (t, como) => { const e = movilEstado(t, como); if (!e.on) return null; const s = icono('movil'); s.classList.add('viaja'); s.title = e.txt.replace(/ Clic:.*/, ''); return s; };
+const movilMarca = (t) => { const e = movilEstado(t); if (!e.on) return null; const s = icono('movil'); s.classList.add('viaja'); s.title = e.txt.replace(/ Clic:.*/, ''); return s; };
 
 /** Copia del proyecto en la que solo suenan esas pistas. Con instrumentos del rack, callan las demás pistas que tocan el mismo. */
 function movilSolo(ids, base = A.P) {
@@ -98,13 +66,13 @@ const respiro = () => new Promise((r) => setTimeout(r, 0));
 
 /** Preparar la copia ahora, sin esperar al reposo ni al cierre. */
 async function movilEnviar() {
-  if (A.grab || !A.P) return; if (!movilPlan().pistas.length) return aviso('No viaja ninguna pista. Enciende el 📱 de alguna en el inspector, a la izquierda.', 6000);
+  if (A.grab || !A.P) return; if (!movilPlan().length) return aviso('No viaja ninguna pista. Enciende el 📱 de alguna en el inspector, a la izquierda.', 6000);
   if (!(await movilSesion())) return; if (A.motor.sonando) stop(); A.P.movil ||= { id: crypto.randomUUID(), traidas: [] };
   // Antes se guarda: al terminar se quitan de la nube las tomas que ya están en el proyecto, así que tienen que estar en el disco
   if (!(await guardar())) return aviso('Para prepararlo para el móvil, guarda antes el proyecto.'); NUBE.guardados.add(A.archivo);
   for (;;) {
     MOVIL.parar = true; if (MOVIL.corre) await MOVIL.corre; MOVIL.parar = false; const archivo = A.archivo, nombre = A.P.nombre;
-    try { const r = await movilSubir(movilPlan().pistas, { sigue: () => A.archivo === archivo }); MOVIL.pend.delete(archivo); aviso(`«${nombre}» ya está en tu móvil: ${r.pistas} pistas${r.subidos ? ', ' + (r.bytes / 1048576).toFixed(1) + ' MB' : ' (sin cambios de audio)'}. Ábrelo en ${MOVIL_WEB}`, 10000); }
+    try { const r = await movilSubir(movilPlan(), { sigue: () => A.archivo === archivo }); MOVIL.pend.delete(archivo); aviso(`«${nombre}» ya está en tu móvil: ${r.pistas} pistas${r.subidos ? ', ' + (r.bytes / 1048576).toFixed(1) + ' MB' : ' (sin cambios de audio)'}. Ábrelo en ${MOVIL_WEB}`, 10000); }
     catch (e) { if (e.sesion) { estado(''); if (await movilEntrar(e.message)) continue; } else if (!e.parado) aviso('No se pudo preparar: ' + e.message, 9000); }
     finally { estado(''); if (motorEsNativo()) A.motor.enviar(); } break;
   }
@@ -123,7 +91,7 @@ async function movilSubir(pistas, { sigue = () => true, avance } = {}) {
   let mezcla = null;
   for (const [i, p] of [...pistas, null].entries()) {
     para(); const id = p ? p.id : 'mezcla', firma = await movilFirma(P, p?.ids, [sr, largo]), ya = deAntes(id, firma);
-    if (ya) { if (!p) mezcla = ya; else if (ya.segs.some(Boolean)) salida.push({ ...ya, nombre: p.nombre, color: p.color, mute: !!p.mute, ids: [...p.ids] }); continue; }
+    if (ya) { if (!p) mezcla = ya; else if (ya.segs.some(Boolean)) salida.push({ ...ya, nombre: p.nombre, color: p.color, mute: !!p.mute, grupo: p.grupo || '', ids: [...p.ids] }); continue; }
     di(i, p ? `Preparando «${p.nombre}» para el móvil (${i + 1} de ${pistas.length})…` : 'Preparando la mezcla para el móvil…');
     // La mezcla se oye tal como está en el ordenador (con sus solos y enmudecidos)
     mezclas++; const buf = await iaMezclar(p ? movilSolo(p.ids, P) : { ...JSON.parse(JSON.stringify(P)), metronomo: false }, 0, finCola, sigue); para();   // si alguien tocó algo mientras tanto, esta mezcla no es de fiar
@@ -136,7 +104,7 @@ async function movilSubir(pistas, { sigue = () => true, avance } = {}) {
         if (pico < 3e-5) { segs.push(null); continue; }   // tramo en silencio: no se sube
         const d = flacDe(t, sr), h = await sumar(d); await subir(h + '.flac', d); peso += d.length; segs.push(h); await respiro();
       }
-      x = { id: p.id, nombre: p.nombre, color: p.color, mute: !!p.mute, ids: [...p.ids], firma, bytes: peso, segs, picos: movilPicos(ch, sr) }; if (segs.some(Boolean)) salida.push(x);
+      x = { id: p.id, nombre: p.nombre, color: p.color, mute: !!p.mute, grupo: p.grupo || '', ids: [...p.ids], firma, bytes: peso, segs, picos: movilPicos(ch, sr) }; if (segs.some(Boolean)) salida.push(x);
     }
     await Promise.all(cola); cola = []; hechos.set(id, x);   // si se interrumpe, esto ya está hecho
   }
@@ -158,11 +126,11 @@ function movilVigilar(d) { for (const e of ['pointerdown', 'pointermove', 'keydo
 movilVigilar(document);
 const movilAuto = () => A.aj?.movilAuto !== false;
 /** ¿Este ordenador puede mezclar bien el proyecto? Si le falta un plugin o el motor es antiguo, no se pisa la copia buena que hizo otro. */
-function movilPuede() { if (!movilPlan().pistas.length) return false; const vst = plugsDe(A.P).some((x) => !x.callado); if (motorEsNativo() && verMenor(A.motorVersion, '0.8.0')) return false; return !vst || (motorEsNativo() && !A.faltanPlugins?.length); }
+function movilPuede() { if (!movilPlan().length) return false; const vst = plugsDe(A.P).some((x) => !x.callado); if (motorEsNativo() && verMenor(A.motorVersion, '0.8.0')) return false; return !vst || (motorEsNativo() && !A.faltanPlugins?.length); }
 /** Devuelve ok | no | parado | error. */
 async function movilPreparar({ cerrando, avance } = {}) {
   if (MOVIL.corre) { MOVIL.parar = true; await MOVIL.corre; } MOVIL.parar = false;
-  if (!A.P?.movil || A.P.nubeNo || !A.archivo || A.sucio || A.grab || !movilPuede()) return 'no'; const pistas = movilPlan().pistas; if (!pistas.length) return 'no';
+  if (!A.P?.movil || A.P.nubeNo || !A.archivo || A.sucio || A.grab || !movilPuede()) return 'no'; const pistas = movilPlan(); if (!pistas.length) return 'no';
   const archivo = A.archivo, acto = MOVIL.acto, motor = A.motor, sigue = () => A.archivo === archivo && !A.sucio && !A.grab && !A.motor.sonando && !MOVIL.parar && (cerrando || MOVIL.acto === acto); let mezclo = false;
   return (MOVIL.corre = (async () => {
     try { const r = await movilSubir(pistas, { sigue, avance }); mezclo = r.mezclas > 0; MOVIL.pend.delete(archivo); return 'ok'; }
@@ -198,7 +166,7 @@ async function movilTraer(solo) {
   } catch (e) { if (solo) return; if (e.sesion) { if (await movilEntrar(e.message)) return movilTraer(); return; } aviso('No se pudo traer: ' + e.message, 9000); }
   finally { estado(''); }
 }
-$('bMovil').onclick = async (e) => { const b = e.currentTarget, c = await window.est.movilCuenta(); menuFlotante(b, [['Preparar ahora', () => movilEnviar()], ['Qué pistas viajan', () => { const { pistas } = movilPlan(); aviso(movilCuantas(pistas) + (pistas.length ? ' ' + pistas.map((p) => p.nombre + (p.mute ? ' (en silencio)' : '')).join(' · ') + '.' : '') + ' Cámbialo con el 📱 del inspector, a la izquierda.', 12000); }], ['Traer lo grabado en el móvil', async () => { await movilTraer(); await movilMezcla(true); }], [(movilAuto() ? '✓ ' : '') + 'Preparar la copia del móvil automáticamente', async () => { A.aj = await window.est.ajustes({ movilAuto: !movilAuto() }); aviso(movilAuto() ? 'Studio preparará la copia del móvil en los ratos de reposo y al cerrar.' : 'La copia del móvil solo se prepara cuando la pidas aquí.', 6000); }], [c.email ? 'Salir de ' + c.email : 'Entrar en mi cuenta…', async () => { if (c.email) { await window.est.movilCuenta({ salir: true }); aviso('Has salido de la cuenta en este ordenador.'); } else if (await movilEntrar()) aviso('Ya estás dentro.'); }]]); };
+$('bMovil').onclick = async (e) => { const b = e.currentTarget, c = await window.est.movilCuenta(); menuFlotante(b, [['Preparar ahora', () => movilEnviar()], ['Qué pistas viajan', () => { const pistas = movilPlan(); aviso(movilCuantas(pistas.length) + (pistas.length ? ' ' + pistas.map((p) => p.nombre + (p.mute ? ' (en silencio)' : '')).join(' · ') + '.' : '') + ' Cámbialo con el 📱 del inspector, a la izquierda.', 12000); }], ['Traer lo grabado en el móvil', async () => { await movilTraer(); await movilMezcla(true); }], [(movilAuto() ? '✓ ' : '') + 'Preparar la copia del móvil automáticamente', async () => { A.aj = await window.est.ajustes({ movilAuto: !movilAuto() }); aviso(movilAuto() ? 'Studio preparará la copia del móvil en los ratos de reposo y al cerrar.' : 'La copia del móvil solo se prepara cuando la pidas aquí.', 6000); }], [c.email ? 'Salir de ' + c.email : 'Entrar en mi cuenta…', async () => { if (c.email) { await window.est.movilCuenta({ salir: true }); aviso('Has salido de la cuenta en este ordenador.'); } else if (await movilEntrar()) aviso('Ya estás dentro.'); }]]); };
 const movilLee = async (ruta) => { const d = (await movilNube({ op: 'leer', ruta })).datos; try { return d ? JSON.parse(new TextDecoder().decode(d)) : null; } catch { return null; } };
 /** El volumen y el mute que tocaste en el móvil llegan como propuesta. Son cambios sobre lo que hay aquí: +3 dB sube 3 dB la pista. */
 async function movilMezcla(pedida) {
@@ -209,11 +177,11 @@ async function movilMezcla(pedida) {
   for (const p of man.pistas) {
     const a = z.pistas[p.id] || { vol: 0, mute: p.mute }, b = resta[p.id] || { vol: 0, mute: !!(z.pistas[p.id] ? a.m0 : p.mute) }, calla = (x) => !!x.mute || x.vol <= -40, dv = calla(a) || calla(b) ? 0 : (+a.vol || 0) - (+b.vol || 0), mute = calla(a) !== calla(b) ? calla(a) : null, u = por.get(p.id);
     const hojas = (p.ids || (u ? (u.tipo === 'carpeta' ? descendientes(u).map((t) => t.id) : [u.id]) : [])).map((id) => por.get(id)).filter((t) => t && (t.tipo === 'audio' || t.tipo === 'inst'));
-    if (hojas.length && (Math.abs(dv) > 0.05 || mute !== null)) cambios.push({ nombre: p.nombre, dv, mute, hojas, de: u });
+    if (hojas.length && (Math.abs(dv) > 0.05 || mute !== null)) cambios.push({ nombre: p.nombre, dv, mute, hojas });
   }
   const hecho = () => { A.P.movil.mezBase = base; A.P.movil.mezcla = z.sello; A.P.movil.mezAj = z.pistas; }; if (!cambios.length) return;
   const q = await window.est.confirmar('Cambiaste la mezcla en el móvil', cambios.map((c) => `${c.nombre}: ${c.mute === true ? 'en silencio' : (c.mute === false ? 'suena otra vez' : '') + (c.mute === false && c.dv ? ', ' : '') + (c.dv ? (c.dv > 0 ? '+' : '−') + Math.abs(c.dv).toFixed(1).replace('.', ',') + ' dB' : '')}`).join('\n') + '\n\n¿La aplico aquí? Se puede deshacer.', ['Aplicar', 'Descartar', 'Ahora no']);
-  if (q === 2 || A.archivo !== archivo) return; antes(); hecho(); if (q === 0 && cambios.some((c) => c.mute)) { movilFijar(); for (const c of cambios) if (c.mute && c.de?.tipo === 'carpeta') for (const h of descendientes(pista(c.de.id))) if (h.movil === undefined && !c.hojas.some((x) => x.id === h.id)) h.movil = false; } if (q === 1) return aviso('Descartada. El móvil volverá a la mezcla de este ordenador cuando guardes.', 6000);
+  if (q === 2 || A.archivo !== archivo) return; antes(); hecho(); if (q === 0) for (const c of cambios) if (c.mute) for (const h of c.hojas) h.movil ??= true; if (q === 1) return aviso('Descartada. El móvil volverá a la mezcla de este ordenador cuando guardes.', 6000);
   for (const c of cambios) for (const { id } of c.hojas) { const t = A.P.pistas.find((x) => x.id === id); if (c.mute !== null) t.mute = c.mute; if (c.dv) { t.vol = clamp(t.vol + c.dv, -60, 6); const a = t.auto?.vol; if (a?.puntos?.length) for (const p of a.puntos) p.v = clamp(p.v + c.dv, -60, 6); } }
   estructura(); aviso('Mezcla del móvil aplicada. Guarda para conservarla.', 7000);
 }
