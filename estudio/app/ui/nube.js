@@ -37,7 +37,7 @@ async function nubeSubir(forzar) {
     const q = await window.est.confirmar(`«${d.nombre}» tiene una versión distinta en la nube`, NUBE_CONFLICTO(r.conflicto), ['Subir la mía', 'Abrir la de la nube', 'Cancelar']);
     if (q === 0) return nubeSubir(true); if (q === 1) return nubeBajar(d.id); return;
   }
-  if (r.sinCambios) return aviso(`«${d.nombre}» ya estaba al día en la nube.`, 4000);
+  MOVIL.pend.add(d.archivo); if (r.sinCambios) return aviso(`«${d.nombre}» ya estaba al día en la nube.`, 4000);
   aviso(`«${d.nombre}» está en la nube${r.trozos > 1 ? ` (${nubeMB(r.bytes)} subidos)` : ''}. En el otro ordenador: ☁ Nube → «Abrir desde la nube…».`, 9000);
 }
 const NUBE_CONFLICTO = (c) => `Se subió ${nubeDe(c)}, y este ordenador no la tiene.\n\nSi subes la tuya, la otra no se pierde: queda en «Versiones anteriores».`;
@@ -58,7 +58,7 @@ async function nubeTrasGuardar(marcada = nubeAuto()) {
   if (!(await nubeCuenta())) { if (!NUBE.avisado) { NUBE.avisado = true; aviso('Guardado en este ordenador. Para que también suba a la nube, entra en tu cuenta: ☁ Nube → «Entrar en mi cuenta…».', 9000); } return; }
   if (NUBE.espera === d.archivo) return; if (NUBE.fin) NUBE.espera = d.archivo; while (NUBE.fin) await NUBE.fin; NUBE.espera = null;
   const r = await nubeSola(d);
-  if (r.que === 'ok') aviso('Guardado y subido a la nube.', 2500);
+  if (r.que === 'ok') { MOVIL.pend.add(d.archivo); aviso('Guardado y subido a la nube.', 2500); }
   else if (r.que === 'conflicto') aviso(`Guardado solo en este ordenador: la nube tiene otra versión, de ${nubeDe(r.c)}. Pulsa ☁ Nube → «Subir a la nube» para decidir.`, 12000);
   else if (r.que === 'error') aviso(`Guardado en este ordenador, pero no subió a la nube. ${r.texto} Se intentará otra vez al guardar o al cerrar.`, 9000);
 }
@@ -67,14 +67,19 @@ async function guardarUsuario(como) { const ok = await guardar(como); if (ok) { 
 /** Antes de cerrar o de reiniciar: si queda algo por subir, lo sube a la vista. Devuelve true si se puede salir. */
 async function nubeAntesDeSalir(marcada) {
   if (!marcada || !nubeToca() || !(await nubeCuenta())) return true; const d = nubeDatos();
-  if (!NUBE.fin && !(await nubePide('pendiente', d).catch(() => ({ pendiente: true }))).pendiente) return true;
+  const movil = () => movilAuto() && MOVIL.pend.has(d.archivo) && NUBE.guardados.has(d.archivo) && movilPuede();
+  if (!NUBE.fin && !(await nubePide('pendiente', d).catch(() => ({ pendiente: true }))).pendiente && !movil()) return true;
   for (let extra; ;) {
-    const barra = el('i'), txt = el('p', { class: 'nota', text: 'Conectando…' }); let elegir; const boton = new Promise((r) => { elegir = r; });
-    const velo = el('div', { class: 'velo', tabindex: '-1' }, el('div', { class: 'dlg' }, el('h3', { text: `Subiendo «${d.nombre}» a la nube` }), el('div', { class: 'nubeBarra' }, barra), txt, el('p', { class: 'nota', text: 'El proyecto ya está guardado en este ordenador. Studio se cierra al terminar.' }), el('div', { class: 'bots' }, el('button', { text: 'Seguir en Studio', onclick: () => elegir('seguir') }), el('button', { text: 'Cerrar sin subir', onclick: () => elegir('salir') }))));
+    const barra = el('i'), txt = el('p', { class: 'nota', text: 'Conectando…' }), tit = el('h3', { text: `Subiendo «${d.nombre}» a la nube` }), pie = el('p', { class: 'nota', text: 'El proyecto ya está guardado en este ordenador. Studio se cierra al terminar.' }); let elegir; const boton = new Promise((r) => { elegir = r; });
+    const velo = el('div', { class: 'velo', tabindex: '-1' }, el('div', { class: 'dlg' }, tit, el('div', { class: 'nubeBarra' }, barra), txt, pie, el('div', { class: 'bots' }, el('button', { text: 'Seguir en Studio', onclick: () => elegir('seguir') }), el('button', { text: 'Cerrar ya', onclick: () => elegir('salir') }))));
     velo.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Escape') elegir('seguir'); }; document.body.append(velo); velo.focus();
     NUBE.alAvance = (x) => { const p = x.total ? Math.min(100, Math.floor(x.hecho / x.total * 100)) : 0; barra.style.width = p + '%'; txt.textContent = `${x.texto}… ${p} % de ${nubeMB(x.total)}`; };
-    const r = await Promise.race([boton, (async () => { while (NUBE.fin) await NUBE.fin; return nubeSola(d, extra); })()]); NUBE.alAvance = null; velo.remove();
-    if (r === 'salir') return true; if (r === 'seguir') return false;   // la subida sigue en segundo plano
+    const r = await Promise.race([boton, (async () => {
+      while (NUBE.fin) await NUBE.fin; const x = await nubeSola(d, extra); if (x.que !== 'ok') return x; if (!x.igual) MOVIL.pend.add(d.archivo); if (!movil()) return x;
+      tit.textContent = `Preparando «${d.nombre}» para el móvil`; pie.textContent = 'El proyecto ya está en la nube. Esto es solo la copia ligera del móvil: si cierras ya, se preparará la próxima vez.'; barra.style.width = '0%';
+      await movilPreparar({ cerrando: true, avance: (i, n, t) => { barra.style.width = Math.round(i / n * 100) + '%'; txt.textContent = t; } }); return x;
+    })()]); NUBE.alAvance = null; velo.remove();
+    if (r === 'salir') return true; if (r === 'seguir') { MOVIL.parar = true; return false; }   // la subida sigue en segundo plano; la copia del móvil, en otro rato
     if (r.que === 'ok' || r.que === 'no') return true;
     if (r.que === 'conflicto') { const q = await window.est.confirmar(`«${d.nombre}» tiene una versión distinta en la nube`, NUBE_CONFLICTO(r.c), ['Subir la mía y cerrar', 'Cerrar sin subir', 'Seguir en Studio']); if (q === 1) return true; if (q !== 0) return false; extra = { forzar: true }; continue; }
     const q = await window.est.confirmar('No se pudo subir a la nube', r.texto + '\n\nEl proyecto está guardado en este ordenador.', ['Reintentar', 'Cerrar sin subir', 'Seguir en Studio']); if (q === 1) return true; if (q !== 0) return false;
@@ -88,7 +93,7 @@ async function nubeBajar(id, extra = {}) {
   const r = await nubeLarga(() => { delete NUBE.vers[id]; return nubePide('bajar', { id, ...extra }); }); if (!r) return;
   if (r.conflicto) {
     const q = await window.est.confirmar('Hay cambios en los dos ordenadores', `La nube tiene una versión de ${nubeDe(r.conflicto)}. Aquí también hay cambios que no subiste.\n\nPuedes abrir la de la nube en una carpeta aparte: la de este ordenador no se toca.`, ['Abrir la de la nube aparte', 'Abrir la de este ordenador', 'Cancelar']);
-    if (q === 0) return nubeBajar(id, { copia: true }); if (q === 1) return abrirProyecto(r.archivo); return;
+    if (q === 0) return nubeBajar(id, { copia: true }); if (q === 1) { NUBE.sinMirar = r.archivo; return abrirProyecto(r.archivo); } return;
   }
   await abrirProyecto(r.archivo); if (r.yaEstaba && r.cambiado) aviso('Este ordenador tiene cambios que aún no has subido a la nube.', 7000);
 }
@@ -112,7 +117,8 @@ async function nubeAbrir() {
     if (v) nubeBajar(p.id, { anterior: v.v });
   };
   const quitar = async (p) => {
-    if ((await window.est.confirmar(`¿Quitar «${p.nombre}» de la nube?`, (p.aqui ? 'La copia de este ordenador se queda. ' : 'Este ordenador no tiene copia de este proyecto. ') + 'En la nube se borra con sus versiones anteriores y no se puede recuperar.', ['Quitar de la nube', 'Cancelar'])) !== 0) return;
+    const n = p.movil ? (await movilNube({ op: 'listar', ruta: p.movil + '/tomas' }).catch(() => ({ lista: [] }))).lista.filter((x) => x.endsWith('.json')).length : 0;
+    if ((await window.est.confirmar(`¿Quitar «${p.nombre}» de la nube?`, (p.aqui ? 'La copia de este ordenador se queda. ' : 'Este ordenador no tiene copia de este proyecto. ') + 'En la nube se borra con sus versiones anteriores y no se puede recuperar. También desaparece del móvil' + (n ? `, con ${n === 1 ? 'una toma' : n + ' tomas'} que aún no has traído` : '') + '.', ['Quitar de la nube', 'Cancelar'])) !== 0) return;
     try { await nubePide('quitar', { id: p.id }); delete NUBE.vers[p.id]; if (A.P.nube?.id === p.id) { delete A.P.nube; marcarSucio(); } } catch (e) { aviso(e.message, 8000); } pinta();
   };
   await pinta();
@@ -121,9 +127,6 @@ $('bNube').onclick = async (e) => {
   if (NUBE.ocupada) { estado('Cancelando…'); window.est.nubeProyecto('cancelar'); return; }
   const b = e.currentTarget, c = await nubeCuenta(); menuFlotante(b, [['Subir a la nube', () => nubeSubir()], ['Abrir desde la nube…', () => nubeAbrir()], ...(c ? [] : [['Entrar en mi cuenta…', async () => { if (await movilEntrar()) aviso('Ya estás dentro.'); }]])]);
 };
-/** Al abrir un proyecto que está en la nube: avisa si otro ordenador subió una versión distinta. En silencio si no hay conexión. */
-async function nubeAvisar() { try { const n = A.P?.nube; if (!n || !(await window.est.movilCuenta()).email) return; const r = await nubePide('mirar', n); if (r.nueva && A.P.nube?.id === n.id) aviso(`La nube tiene otra versión de este proyecto: ${nubeDe(r.nueva)}. Para verla: ☁ Nube → «Abrir desde la nube…».`, 12000); } catch {} }
-
 // ---------- plugins al cambiar de ordenador ----------
 // El motor identifica cada plugin por «formato-nombre-archivo-código». El archivo cambia de Windows a Mac, pero el código y el nombre son los mismos.
 const plugPartes = (id) => { const m = /^([^-]+)-(.*)-([0-9a-f]+)-([0-9a-f]+)$/i.exec(id || ''); return m && { formato: m[1], nombre: m[2].toLowerCase().trim(), uid: m[4].toLowerCase() }; };
@@ -138,10 +141,10 @@ function plugEquivalentes(P, lista) {
   return falta;
 }
 async function plugAjustar(P) {
-  if (!A.motorDisponible || !plugsDe(P).length) return;
+  A.faltanPlugins = []; if (!A.motorDisponible || !plugsDe(P).length) return;
   if (!PLUG.lista.length) { await window.est.motorOrden({ cmd: 'lista' }); for (let i = 0; i < 30 && !PLUG.lista.length; i++) await new Promise((r) => setTimeout(r, 100)); }
-  if (!PLUG.lista.length) return setTimeout(() => aviso('Este proyecto usa plugins y en este ordenador aún no se han buscado. Abre Estudio → Plugins VST, pulsa «Buscar plugins instalados» y vuelve a abrirlo.', 14000), 800);
-  const falta = plugEquivalentes(P, PLUG.lista); if (!falta.length) return;
+  if (!PLUG.lista.length) A.faltanPlugins = plugsDe(P); if (!PLUG.lista.length) return setTimeout(() => aviso('Este proyecto usa plugins y en este ordenador aún no se han buscado. Abre Estudio → Plugins VST, pulsa «Buscar plugins instalados» y vuelve a abrirlo.', 14000), 800);
+  const falta = (A.faltanPlugins = plugEquivalentes(P, PLUG.lista)); if (!falta.length) return;
   const n = [...new Set(falta.map((x) => x.nombre))], en = [...new Set(falta.map((x) => x.de))];
   setTimeout(() => aviso(`En este ordenador ${n.length === 1 ? 'falta' : 'faltan'}: ${n.join(', ')} (${en.slice(0, 4).join(', ')}${en.length > 4 ? '…' : ''}). Sus ajustes se conservan. Instálalos, o congela esas pistas (❄) en el otro ordenador.`, 14000), 1200);
 }

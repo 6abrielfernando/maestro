@@ -88,7 +88,7 @@ module.exports = function nubeProyectos({ op, enviar, RAIZ, datosUsuario, limpia
       });
       sigue(); const ahora = await manifiesto(id); if ((ahora?.version || null) !== (antes?.version || null)) return { conflicto: { equipo: ahora?.equipo, fecha: ahora?.fecha } };   // otro ordenador subió mientras tanto
       if (antes) await op({ op: 'subir', ruta: b + '/versiones/' + antes.fecha.replace(/[^\dT]/g, '').slice(0, 15) + '-' + antes.version.slice(0, 8) + '.json', datos: JSON.stringify(antes), tipo: 'json' });
-      const man = { v: 1, id, nombre: P.nombre, version: nueva, fecha, equipo, bpm: P.bpm, pistas: (P.pistas || []).filter((t) => t.tipo !== 'carpeta').length, bytes: total + texto.length, proyecto, archivos };
+      const man = { v: 1, id, movil: esId(P.movil?.id) ? P.movil.id : undefined, nombre: P.nombre, version: nueva, fecha, equipo, bpm: P.bpm, pistas: (P.pistas || []).filter((t) => t.tipo !== 'carpeta').length, bytes: total + texto.length, proyecto, archivos };
       await op({ op: 'subir', ruta: b + '/manifiesto.json', datos: JSON.stringify(man), tipo: 'json' }); fs.rmSync(tmp, { force: true });
       // En el disco queda anotada la versión subida. Si guardaste algo mientras subía, eso se respeta y cuenta como cambio pendiente.
       const disco = proyDe(archivo) || P, igual = JSON.stringify(disco) === JSON.stringify(P), final = igual ? texto : Buffer.from(JSON.stringify({ ...disco, nube: { id, version: nueva } }));
@@ -109,7 +109,7 @@ module.exports = function nubeProyectos({ op, enviar, RAIZ, datosUsuario, limpia
   function aqui(id, est) { const r = est.proy[id]; if (!r || !fs.existsSync(r.archivo)) return null; const P = proyDe(r.archivo); if (P?.nube?.id !== id) return null; return { archivo: r.archivo, version: P.nube.version, cambiado: huella(P) !== r.sha }; }
   async function lista() {
     const est = leerEstado(), ids = (await listar(RAIZ_NUBE)).filter(esId), l = [];
-    await varios(ids, 6, async (id) => { const m = await leeJson(base(id) + '/manifiesto.json'); if (!m) return; const a = aqui(id, est); l.push({ id, nombre: m.nombre, fecha: m.fecha, equipo: m.equipo, bytes: m.bytes, pistas: m.pistas, bpm: m.bpm, aqui: !a ? '' : a.version === m.version ? (a.cambiado ? 'cambios' : 'igual') : a.cambiado ? 'distinto' : 'viejo' }); });
+    await varios(ids, 6, async (id) => { const m = await leeJson(base(id) + '/manifiesto.json'); if (!m) return; const a = aqui(id, est); l.push({ id, movil: m.movil, nombre: m.nombre, fecha: m.fecha, equipo: m.equipo, bytes: m.bytes, pistas: m.pistas, bpm: m.bpm, aqui: !a ? '' : a.version === m.version ? (a.cambiado ? 'cambios' : 'igual') : a.cambiado ? 'distinto' : 'viejo' }); });
     return { lista: l.sort((a, b) => b.fecha.localeCompare(a.fecha)), equipo };
   }
 
@@ -146,7 +146,8 @@ module.exports = function nubeProyectos({ op, enviar, RAIZ, datosUsuario, limpia
     pendiente: ({ id, archivo }) => { const a = aqui(id, leerEstado()); return { pendiente: !a || a.archivo !== archivo || a.cambiado }; },
     mirar: async ({ id, version }) => { const m = await manifiesto(id); return { nueva: m && m.version !== version ? { equipo: m.equipo, fecha: m.fecha } : null }; },
     versiones: async ({ id }) => { const l = (await listar(base(id) + '/versiones')).filter((n) => n.endsWith('.json')).sort().reverse(), r = []; for (const n of l) { const m = await leeJson(base(id) + '/versiones/' + n); if (m) r.push({ archivo: n, fecha: m.fecha, equipo: m.equipo }); } return { lista: r }; },
-    quitar: async ({ id }) => { const b = base(id), r = [b + '/manifiesto.json']; for (const d of ['versiones', 'trozos']) r.push(...(await listar(b + '/' + d)).map((n) => b + '/' + d + '/' + n)); await op({ op: 'borrar', rutas: r }); return {}; },
+    quitar: async ({ id }) => { const b = base(id), r = [b + '/manifiesto.json'], mv = (await leeJson(b + '/manifiesto.json'))?.movil; if (esId(mv)) { r.push(mv + '/proyecto.json', mv + '/mezcla.json'); for (const d of ['audio', 'tomas']) r.push(...(await listar(mv + '/' + d)).map((n) => mv + '/' + d + '/' + n)); }
+      for (const d of ['versiones', 'trozos']) r.push(...(await listar(b + '/' + d)).map((n) => b + '/' + d + '/' + n)); await op({ op: 'borrar', rutas: r }); return {}; },
   };
   return async (_e, que, datos = {}) => {
     if (que === 'cancelar') { cancelado = true; return { ok: true }; } const larga = que === 'subir' || que === 'bajar';

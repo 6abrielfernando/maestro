@@ -133,7 +133,7 @@ function soltarPanel(k, sinRecordar) {
   const w = window.open('', 'studio-panel-' + k, `${pos}width=${Math.ceil(r.width)},height=${Math.ceil(r.height)}`); if (!w) return aviso('No se pudo abrir la ventana.');
   const d = w.document; d.title = P.tit + ' — Studio'; d.documentElement.lang = 'es'; d.body.className = 'cuerpoSuelto';
   d.head.append(Object.assign(d.createElement('link'), { rel: 'stylesheet', href: new URL('estilo.css', location.href).href }));
-  d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume()); soltarFoco(d);
+  d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume()); soltarFoco(d); movilVigilar(d);
   DOCS.push(d); sueltos[k] = w; P.el.classList.add('suelto'); d.body.append(P.el); if (!sinRecordar) recordar(true);
   let ult = null; const reloj = setInterval(() => {
     if (!w.closed) { if (w.outerWidth > 0) ult = { x: w.screenX, y: w.screenY }; return; }
@@ -422,7 +422,7 @@ function separar(z, lim) {
   const d = w.document; d.title = tit + ' — Studio'; d.documentElement.lang = 'es';
   d.head.append(Object.assign(d.createElement('link'), { rel: 'stylesheet', href: new URL('estilo.css', location.href).href }));
   nodo.hidden = false; d.body.append(nodo); DOCS.push(d); A.aparte[z] = w;
-  d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume()); soltarFoco(d);
+  d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume()); soltarFoco(d); movilVigilar(d);
   w.addEventListener('resize', () => { pintar(); A.editor?.dibujar(); });
   let reloj = 0, ult = null;
   const volver = () => {

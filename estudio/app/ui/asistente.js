@@ -510,7 +510,10 @@ function iaMedir(buf, segIni, segFin) {
   return { picoDb: +(20 * Math.log10(pico)).toFixed(1), rmsDb: db(s2 / n), crestaDb: +(20 * Math.log10(pico) - 10 * Math.log10(s2 / n)).toFixed(1), anchuraDb: db(ss / Math.max(sm, 1e-12)), correlacion: +(slr / Math.sqrt(Math.max(sl * sr2, 1e-20))).toFixed(2), frecuenciaDominanteHz: Math.round(maxK * sr / N), bandasDb: bandas };
 }
 // Mezcla el proyecto dado de ini a fin (negras) y devuelve un AudioBuffer, con el motor que esté en uso
-async function iaMezclar(P, ini, fin) {
+// De una en una: el motor solo puede mezclar un proyecto a la vez. ok: si al llegar el turno devuelve false, no se mezcla.
+let iaCola = Promise.resolve();
+function iaMezclar(P, ini, fin, ok) { const r = iaCola.then(() => { if (ok && !ok()) throw Object.assign(new Error('Interrumpido.'), { parado: true }); return iaMezclarYa(P, ini, fin); }); iaCola = r.catch(() => {}); return r; }
+async function iaMezclarYa(P, ini, fin) {
   if (!motorEsNativo()) return mezclar(P, A.bufs, A.proc, A.ctx.sampleRate, ini, fin);
   const f = await window.est.analisisRuta(), m = Object.create(A.motor); m.P = P; await m.exportar(ini, fin, f);
   const d = await window.est.analisisLeer(); if (!d) throw new Error('El motor no entregó la mezcla.'); return A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength));
