@@ -24,7 +24,7 @@ const movilViaja = (t) => movilHoja(t) && (t.movil ?? !t.mute);
 /** Las pistas que van al móvil, en su orden, cada una por separado. */
 function movilPlan() {
   movilMigrar(); const grupo = (t) => { const c = t.carpeta && A.P.pistas.find((x) => x.id === t.carpeta); return c ? c.nombre : ''; };
-  return A.P.pistas.filter(movilViaja).slice(0, MOVIL_MAX).map((t) => ({ id: t.id, nombre: t.nombre, color: t.color, mute: !!t.mute, grupo: grupo(t), ids: new Set([t.id]) }));
+  return A.P.pistas.filter(movilViaja).slice(0, MOVIL_MAX).map((t) => ({ id: t.id, nombre: t.nombre, color: t.color, mute: !!t.mute, grupo: grupo(t), sonido: JSON.parse(JSON.stringify(movilSonido(t))), ids: new Set([t.id]) }));
 }
 function movilEstado(t) {
   if (t.tipo !== 'carpeta') { if (!movilHoja(t)) return { vacia: true, txt: 'La pista está vacía: no hay nada que enviar al móvil' }; const on = movilViaja(t); return { on, txt: on ? 'Viaja al móvil. Clic: no enviarla' : 'No viaja al móvil. Clic: enviarla' }; }
@@ -42,10 +42,25 @@ const movilBoton = (t) => { const e = movilEstado(t), b = el('button', { class: 
 /** Marca pequeña en la lista de pistas: solo en las que viajan */
 const movilMarca = (t) => { const e = movilEstado(t); if (!e.on) return null; const s = icono('movil'); s.classList.add('viaja'); s.title = e.txt.replace(/ Clic:.*/, ''); return s; };
 
+// ---------- el sonido del canal viaja «en vivo» ----------
+// El ecualizador y los efectos propios de Studio no van dentro del audio: viajan como valores y el móvil los aplica al sonar. Así se pueden tocar allí.
+// Los plugins VST sí van dentro, y con ellos los efectos que haya antes (el orden importa).
+const movilCorte = (t) => { const l = t.inserts || []; let k = l.length; while (k > 0 && (!l[k - 1] || FX[l[k - 1].tipo])) k--; return k; };
+const movilVivo = (t) => !(t.tipo === 'inst' && t.rack && (A.P.rack || []).some((r) => r.id === t.rack));   // varias pistas comparten el instrumento: su canal es del rack
+function movilSonido(t) {
+  const k = movilCorte(t), l = t.inserts || []; if (!movilVivo(t)) return { vivo: false, eq: eqDefecto(), ins: [], fijos: [], nivel: t.vol };
+  return { eq: t.eq, ins: l.slice(k).filter(Boolean).map((x) => ({ tipo: x.tipo, ...(x.lim ? { lim: true } : {}), on: x.on !== false, p: x.p })), fijos: l.slice(0, k).filter(Boolean).map((x) => x.nombre || FX[x.tipo]?.nombre || 'Plugin'), nivel: t.vol };
+}
+const movilNum = (v, a, b, d) => (Number.isFinite(+v) ? clamp(+v, a, b) : d);
+/** Lo que llega del móvil se comprueba valor por valor. */
+function movilEq(e) { const d = eqDefecto(); if (!Array.isArray(e?.bandas)) return d; return { on: e.on !== false, bandas: d.bandas.map((b, i) => { const x = e.bandas[i] || {}; return { ...b, tipo: ['highpass', 'lowpass', 'peaking', 'lowshelf', 'highshelf', 'notch', 'bandpass'].includes(x.tipo) ? x.tipo : b.tipo, f: movilNum(x.f, 20, 20000, b.f), g: movilNum(x.g, -24, 24, 0), q: movilNum(x.q, 0.1, 20, b.q), on: x.on === undefined ? b.on : !!x.on }; }) }; }
+const movilIns = (l) => (Array.isArray(l) ? l : []).filter((x) => x && Object.hasOwn(FX, x.tipo)).slice(0, 4).map((x) => ({ tipo: x.tipo, ...(x.lim ? { lim: true } : {}), on: x.on !== false, p: Object.fromEntries(Object.entries(FX[x.tipo].p).map(([k, [a, b, d]]) => [k, movilNum(x.p?.[k], a, b, d)])) }));
+function movilPonerSonido(t, eq, ins) { t.eq = movilEq(eq); const k = movilCorte(t), n = Math.max(4, t.inserts.length); t.inserts = [...t.inserts.slice(0, k), ...movilIns(ins).slice(0, n - k)]; while (t.inserts.length < n) t.inserts.push(null); }
+
 /** Copia del proyecto en la que solo suenan esas pistas. Con instrumentos del rack, callan las demás pistas que tocan el mismo. */
 function movilSolo(ids, base = A.P) {
   const P = JSON.parse(JSON.stringify(base)); P.metronomo = false; const racks = new Set(P.pistas.filter((t) => ids.has(t.id) && t.rack).map((t) => t.rack));
-  for (const t of P.pistas) { t.solo = ids.has(t.id); if (t.solo) t.mute = false; if (!ids.has(t.id) && t.rack && racks.has(t.rack)) t.mute = true; }
+  for (const t of P.pistas) { t.solo = ids.has(t.id); if (t.solo) { t.mute = false; if (movilVivo(t)) { const k = movilCorte(t); t.eq = { ...eqDefecto(), on: false }; t.inserts = (t.inserts || []).map((x, i) => (i < k ? x : null)); } } if (!ids.has(t.id) && t.rack && racks.has(t.rack)) t.mute = true; }
   for (const r of P.rack || []) r.solo = racks.has(r.id);
   return P;
 }
@@ -91,7 +106,7 @@ async function movilSubir(pistas, { sigue = () => true, avance } = {}) {
   let mezcla = null;
   for (const [i, p] of [...pistas, null].entries()) {
     para(); const id = p ? p.id : 'mezcla', firma = await movilFirma(P, p?.ids, [sr, largo]), ya = deAntes(id, firma);
-    if (ya) { if (!p) mezcla = ya; else if (ya.segs.some(Boolean)) salida.push({ ...ya, nombre: p.nombre, color: p.color, mute: !!p.mute, grupo: p.grupo || '', ids: [...p.ids] }); continue; }
+    if (ya) { if (!p) mezcla = ya; else if (ya.segs.some(Boolean)) salida.push({ ...ya, nombre: p.nombre, color: p.color, mute: !!p.mute, grupo: p.grupo || '', vivo: undefined, ...p.sonido, ids: [...p.ids] }); continue; }
     di(i, p ? `Preparando «${p.nombre}» para el móvil (${i + 1} de ${pistas.length})…` : 'Preparando la mezcla para el móvil…');
     // La mezcla se oye tal como está en el ordenador (con sus solos y enmudecidos)
     mezclas++; const buf = await iaMezclar(p ? movilSolo(p.ids, P) : { ...JSON.parse(JSON.stringify(P)), metronomo: false }, 0, finCola, sigue); para();   // si alguien tocó algo mientras tanto, esta mezcla no es de fiar
@@ -104,7 +119,7 @@ async function movilSubir(pistas, { sigue = () => true, avance } = {}) {
         if (pico < 3e-5) { segs.push(null); continue; }   // tramo en silencio: no se sube
         const d = flacDe(t, sr), h = await sumar(d); await subir(h + '.flac', d); peso += d.length; segs.push(h); await respiro();
       }
-      x = { id: p.id, nombre: p.nombre, color: p.color, mute: !!p.mute, grupo: p.grupo || '', ids: [...p.ids], firma, bytes: peso, segs, picos: movilPicos(ch, sr) }; if (segs.some(Boolean)) salida.push(x);
+      x = { id: p.id, nombre: p.nombre, color: p.color, mute: !!p.mute, grupo: p.grupo || '', ...p.sonido, ids: [...p.ids], firma, bytes: peso, segs, picos: movilPicos(ch, sr) }; if (segs.some(Boolean)) salida.push(x);
     }
     await Promise.all(cola); cola = []; hechos.set(id, x);   // si se interrumpe, esto ya está hecho
   }
@@ -159,8 +174,10 @@ async function movilTraer(solo) {
     for (const { id, d, buf } of listas.sort((x, y) => String(x.d.creada).localeCompare(String(y.d.creada)))) {
       const nombre = String(d.nombre || 'Toma').slice(0, 60), archivo = await window.est.escribirAudio(A.dir, 'Móvil ' + nombre + '.wav', aWav(buf, 24)); A.bufs.set(archivo, buf);
       // El inicio llega en segundos desde el principio; si cae antes del cero, se recorta
-      const ini = Number(d.ini) || 0, off = Math.max(0, -ini), t = nuevaPista('audio', '📱 ' + nombre); t.vol = clamp(Number(d.vol) || 0, -60, 6);
-      t.clips.push({ id: uid(), archivo, nombre, ini: Math.max(0, ini) * A.P.bpm / 60, off, dur: buf.duration - off, gan: 0 }); A.P.pistas.push(t); A.P.movil.traidas.push(id); ult = t;
+      const ini = Number(d.ini) || 0, off = Math.max(0, -ini), t = nuevaPista('audio', (d.gen ? '' : '📱 ') + nombre), nivel = clamp(Number(d.nivel) || 0, -40, 6); t.vol = clamp((Number(d.vol) || 0) + nivel, -60, 6); t.mute = !!d.mute; if (d.eq || d.ins) movilPonerSonido(t, d.eq, d.ins);
+      t.clips.push({ id: uid(), archivo, nombre, ini: Math.max(0, ini) * A.P.bpm / 60, off, dur: buf.duration - off, gan: -nivel || 0 });
+      // Un cambio hecho con Lyria ocupa el sitio de otra pista en ese tramo: allí sus eventos quedan en silencio, no se borran
+      const o = d.tapa && A.P.pistas.find((x) => x.id === d.tapa.id || (x.toma && x.toma === d.tapa.id)); t.toma = id; if (o) { t.carpeta = o.carpeta; if (!t.mute) { const s = A.P.bpm / 60, a = Math.max(0, Number(d.tapa.a) * s || 0), b = Number(d.tapa.b) * s || 0; for (const q of [a, b]) for (const c of [...o.clips]) dividirClip(o, c, q); for (const c of o.clips) if (c.ini >= a - 0.001 && c.ini + largoClip(o, c) <= b + 0.001) c.mute = true; } A.P.pistas.splice(A.P.pistas.indexOf(o) + 1, 0, t); } else A.P.pistas.push(t); A.P.movil.traidas.push(id); ult = t;
     }
     A.selPista = ult.id; A.selPistas = null; estructura(); aviso((listas.length === 1 ? 'Añadí una toma del móvil como pista nueva.' : `Añadí ${listas.length} tomas del móvil como pistas nuevas.`) + ' Guarda para conservarla' + (listas.length === 1 ? '.' : 's.'), 9000);
   } catch (e) { if (solo) return; if (e.sesion) { if (await movilEntrar(e.message)) return movilTraer(); return; } aviso('No se pudo traer: ' + e.message, 9000); }
@@ -177,12 +194,13 @@ async function movilMezcla(pedida) {
   for (const p of man.pistas) {
     const a = z.pistas[p.id] || { vol: 0, mute: p.mute }, b = resta[p.id] || { vol: 0, mute: !!(z.pistas[p.id] ? a.m0 : p.mute) }, calla = (x) => !!x.mute || x.vol <= -40, dv = calla(a) || calla(b) ? 0 : (+a.vol || 0) - (+b.vol || 0), mute = calla(a) !== calla(b) ? calla(a) : null, u = por.get(p.id);
     const hojas = (p.ids || (u ? (u.tipo === 'carpeta' ? descendientes(u).map((t) => t.id) : [u.id]) : [])).map((id) => por.get(id)).filter((t) => t && (t.tipo === 'audio' || t.tipo === 'inst'));
-    if (hojas.length && (Math.abs(dv) > 0.05 || mute !== null)) cambios.push({ nombre: p.nombre, dv, mute, hojas });
+    const fx = hojas.length === 1 && a.fx && movilVivo(hojas[0]) ? a.fx : null, ahora = fx && movilSonido(hojas[0]), eq = !!fx && JSON.stringify(movilEq(fx.eq)) !== JSON.stringify(movilEq(ahora.eq)), ins = !!fx && JSON.stringify(movilIns(fx.ins)) !== JSON.stringify(movilIns(ahora.ins));
+    if (hojas.length && (Math.abs(dv) > 0.05 || mute !== null || eq || ins)) cambios.push({ nombre: p.nombre, dv, mute, hojas, fx: eq || ins ? fx : null, eq, ins });
   }
   const hecho = () => { A.P.movil.mezBase = base; A.P.movil.mezcla = z.sello; A.P.movil.mezAj = z.pistas; }; if (!cambios.length) return;
-  const q = await window.est.confirmar('Cambiaste la mezcla en el móvil', cambios.map((c) => `${c.nombre}: ${c.mute === true ? 'en silencio' : (c.mute === false ? 'suena otra vez' : '') + (c.mute === false && c.dv ? ', ' : '') + (c.dv ? (c.dv > 0 ? '+' : '−') + Math.abs(c.dv).toFixed(1).replace('.', ',') + ' dB' : '')}`).join('\n') + '\n\n¿La aplico aquí? Se puede deshacer.', ['Aplicar', 'Descartar', 'Ahora no']);
+  const q = await window.est.confirmar('Cambiaste la mezcla en el móvil', cambios.map((c) => `${c.nombre}: ${c.mute === true ? 'en silencio' : (c.mute === false ? 'suena otra vez' : '') + (c.mute === false && c.dv ? ', ' : '') + (c.dv ? (c.dv > 0 ? '+' : '−') + Math.abs(c.dv).toFixed(1).replace('.', ',') + ' dB' : '')}${(c.mute !== null || c.dv) && c.fx ? ', ' : ''}${[c.eq && 'ecualizador', c.ins && (c.fx.ins?.length ? 'efectos (' + movilIns(c.fx.ins).map((x) => (x.lim ? 'Limitador' : FX[x.tipo].nombre)).join(', ') + ')' : 'sin efectos')].filter(Boolean).join(', ')}`).join('\n') + '\n\n¿La aplico aquí? Se puede deshacer.', ['Aplicar', 'Descartar', 'Ahora no']);
   if (q === 2 || A.archivo !== archivo) return; antes(); hecho(); if (q === 0) for (const c of cambios) if (c.mute) for (const h of c.hojas) h.movil ??= true; if (q === 1) return aviso('Descartada. El móvil volverá a la mezcla de este ordenador cuando guardes.', 6000);
-  for (const c of cambios) for (const { id } of c.hojas) { const t = A.P.pistas.find((x) => x.id === id); if (c.mute !== null) t.mute = c.mute; if (c.dv) { t.vol = clamp(t.vol + c.dv, -60, 6); const a = t.auto?.vol; if (a?.puntos?.length) for (const p of a.puntos) p.v = clamp(p.v + c.dv, -60, 6); } }
+  for (const c of cambios) for (const { id } of c.hojas) { const t = A.P.pistas.find((x) => x.id === id); if (c.mute !== null) t.mute = c.mute; if (c.fx) movilPonerSonido(t, c.fx.eq, c.fx.ins); if (c.dv) { t.vol = clamp(t.vol + c.dv, -60, 6); const a = t.auto?.vol; if (a?.puntos?.length) for (const p of a.puntos) p.v = clamp(p.v + c.dv, -60, 6); } }
   estructura(); aviso('Mezcla del móvil aplicada. Guarda para conservarla.', 7000);
 }
 /** Al abrir un proyecto: primero, si otro ordenador subió algo más nuevo; después, lo que llegó del móvil. En silencio si no hay conexión o cuenta. */
