@@ -272,7 +272,7 @@ async function iaEjecutar(nombre, e) {
       const f = await window.est.exportar(aWav(buf, 24), A.P.nombre); return f ? 'Mezcla exportada (WAV de 24 bits) en ' + f : 'El usuario canceló la exportación.'; }
     case 'importar': {
       const rutas = await window.est.elegirArchivos(e.tipo === 'midi' ? 'midi' : 'audio'); if (!rutas.length) return 'El usuario no eligió ningún archivo.';
-      const antesN = A.P.pistas.length; await importarArchivos(rutas, e.tipo === 'midi' ? null : (e.pista ? iaPista(e.pista) : null), e.tipo === 'midi' ? 0 : num(e.inicio, 0, 1e6, A.cursor));
+      const antesN = A.P.pistas.length; await importarArchivos(rutas, e.tipo === 'midi' ? null : (e.pista ? iaPista(e.pista) : null), e.tipo === 'midi' ? 0 : num(e.inicio, 0, 1e6, A.cursor), true);
       return `Importados ${rutas.length} archivos: ${rutas.map((r) => r.split(/[\\/]/).pop()).join(', ')}. Pistas nuevas: ${A.P.pistas.length - antesN}.`; }
     case 'analizar_sonido': return JSON.stringify(await iaAnalizar(e));
     case 'cargar_referencia': {

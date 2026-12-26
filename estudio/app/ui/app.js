@@ -263,14 +263,41 @@ async function importarAudio(ruta, pistaDestino, ini) {
   if (!t) { t = nuevaPista('audio', nombre.slice(0, 40)); const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); }
   const c = { id: uid(), archivo: r.nombre, nombre, ini: ini ?? A.cursor, off: 0, dur: buf.duration, gan: 0 }; t.clips.push(c); return { t, c };
 }
-async function importarArchivos(rutas, pistaDestino, ini) {
-  if (!rutas.length) return; antes(); let n = 0;
+/** mudo: sin preguntar por el tempo (lo usa el asistente) */
+async function importarArchivos(rutas, pistaDestino, ini, mudo) {
+  if (!rutas.length) return; antes(); let n = 0; const nuevos = [];
   for (const f of rutas) {
     estado(`Importando ${++n} de ${rutas.length}…`);
     if (/\.midi?$/i.test(f)) await importarMidi(f, ini);
-    else { const r = await importarAudio(f, rutas.length === 1 ? pistaDestino : null, ini); if (r) A.selPista = r.t.id; }
+    else { const r = await importarAudio(f, rutas.length === 1 ? pistaDestino : null, ini); if (r) { A.selPista = r.t.id; nuevos.push(r.c); } }
   }
-  estado(''); estructura();
+  estado(''); estructura(); if (nuevos.length && !mudo) await importarTempo(nuevos);
+}
+/** Mide el tempo en otro hilo; si no se puede, aquí mismo. */
+function tempoHilo(x, sr, dado) {
+  return new Promise((ok) => {
+    const aqui = () => setTimeout(() => ok(tempoDe(x, sr, dado)), 30); let w; try { w = new Worker(URL.createObjectURL(new Blob([[tempoAtaques, tempoPeriodo, tempoGolpes, tempoDe].join('\n') + `\nconst tempoMediana=${tempoMediana},TEMPO_ATAQUE=${TEMPO_ATAQUE};onmessage=({data:d})=>postMessage(tempoDe(d.x,d.sr,d.dado));`], { type: 'text/javascript' }))); } catch { return aqui(); }
+    w.onmessage = (e) => { w.terminate(); ok(e.data); }; w.onerror = () => { w.terminate(); aqui(); }; w.postMessage({ x, sr, dado });
+  });
+}
+/** Audios recién importados: si tienen tempo y no van con la grilla, pregunta si se ajustan. Se ajustan con marcadores de warp: el archivo no se toca y se puede deshacer. */
+async function importarTempo(clips) {
+  const archivo = A.archivo, P0 = A.P, l = clips.map((c) => ({ c, buf: A.bufs.get(c.archivo), dur: A.bufs.get(c.archivo)?.duration || 0 })).filter((q) => q.dur > 2.6 && q.dur < 1200); if (!l.length) return; const sigo = () => A.P === P0 && A.archivo === archivo;
+  estado('Escuchando el tempo…'); const partes = []; for (const ids of tempoGrupos(l)) { const q = ids.map((i) => l[i]), m = tempoMono(q.map((a) => a.buf)), n = Math.max(0, ...q.map((a) => tempoNombre(a.c.nombre))); let r = await tempoHilo(m.x, m.sr); if (n && (!r || r.confianza < 0.3)) r = tempoDado(await tempoHilo(m.x, m.sr, n), n); if (!sigo()) return estado(''); if (r && r.confianza >= TEMPO_CLARO) partes.push({ q, r, ...m, dur: q[0].dur }); }
+  estado(''); const bpm = A.P.bpm, seg1 = 60 / bpm, enc = (g) => tempoEncaje(g.r, g.dur, bpm, g.k), pend = partes.filter((g) => { const e = enc(g), s = tempoSitio(g.q[0].c.ini * seg1, e.golpe, seg1, g.x, g.sr, e.razon); return !g.r.fijo || Math.abs(e.razon - 1) * g.dur > 0.012 || Math.abs(s - g.q[0].c.ini * seg1) > 0.02; }); if (!pend.length) return;
+  const solo = pend.length === 1 && partes.length === 1 && !A.P.pistas.some((t) => t.clips?.some((c) => !clips.includes(c))), campos = [{ tipo: 'nota', etiqueta: `El proyecto va a ${tempoCifra(bpm)} BPM.` }];
+  pend.forEach((g, i) => { const e = enc(g), lg = Math.log2(g.r.bpm / bpm), dudo = Math.abs(Math.abs(lg - Math.floor(lg)) - 0.5) < 0.16; campos.push({ tipo: 'nota', etiqueta: `«${g.q.length > 1 ? g.q.map((a) => a.c.nombre).join('», «') : g.q[0].c.nombre}»: ${g.r.fijo ? 'el tempo es estable' : 'el tempo varía un poco y sigo sus golpes'}. ${tempoCambio(e.razon, g.dur)}` }, { id: 'b' + i, etiqueta: 'Su tempo (BPM)', tipo: 'num', valor: Math.round(e.va * 100) / 100, min: 30, max: 300, paso: 0.01 },
+    { id: 'q' + i, etiqueta: 'Qué hago', tipo: 'sel', valor: String(e.k), opciones: [...(dudo ? [{ v: String(Math.ceil(lg)), t: `Ajustarlo a ${tempoCifra(bpm)} (más rápido)` }, { v: String(Math.floor(lg)), t: `Ajustarlo a ${tempoCifra(bpm)} (más lento)` }] : [{ v: String(e.k), t: `Ajustarlo a ${tempoCifra(bpm)} BPM` }]), { v: 'no', t: 'Dejarlo como está' }, ...(solo && g.r.fijo ? [{ v: 'proy', t: 'Poner el proyecto a su tempo' }] : [])] }); });
+  const v = await dialogo('Tempo del audio importado', campos, 'Aceptar'); if (!v || !sigo()) return; let hubo = false;
+  for (const [i, g] of pend.entries()) {
+    const m = v['q' + i], b = v['b' + i]; if (m === 'no') continue; let k = +m, manual = Math.abs(b - Math.round(enc(g).va * 100) / 100) > 0.004 && b >= 30 && b <= 300; if (manual) { estado('Escuchando el tempo…'); g.r = tempoDado(await tempoHilo(g.x, g.sr, b), b); estado(''); if (!sigo()) return; k = undefined; }
+    if (!hubo) { antes(); hubo = true; } if (m === 'proy') { A.P.bpm = Math.round((manual ? b : enc(g).va) * 100) / 100; k = undefined; } const bp = A.P.bpm, s1 = 60 / bp, e = tempoEncaje(g.r, g.dur, bp, k), cambia = !g.r.fijo || Math.abs(e.razon - 1) * g.dur > 0.012;
+    for (const { c } of g.q) {
+      const c2 = clip(c.id); if (!c2) continue; const pos = c2.ini * s1, sitio = g.r.suelto ? pos : tempoSitio(pos, e.golpe, s1, g.x, g.sr, e.razon); if (cambia) { estado('Ajustando el tempo…'); c2.warp = e.pts.slice(1).map(([src, dst]) => ({ src, dst })); c2.off = 0; c2.dur = e.pts.at(-1)[1]; c2.bpmOrig = Math.round((g.r.dado || e.va) * 100) / 100; await reprocesar(c2, true); if (!sigo()) return estado(''); }
+      if (sitio < 0) { c2.off = -sitio; c2.dur -= -sitio; } c2.ini = Math.max(0, sitio) / s1;
+    }
+  }
+  estado(''); if (hubo) { estructura(); reiniciarSiSuena(); aviso('Listo: va con la grilla.', 3000); }
 }
 async function importarMidi(ruta, ini, bpmOrigen) {
   const d = await window.est.leerArchivo(ruta); let m; try { m = leerMidi(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); } catch (e) { aviso(e.message); return; }
