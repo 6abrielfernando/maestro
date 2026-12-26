@@ -448,7 +448,7 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
     const ritmo = +o.bpm > 20 ? ` Tempo: exactly ${Math.round(+o.bpm * 100) / 100} BPM, perfectly steady from start to end, no tempo drift, no rubato, on the grid.` : '';
     const base = `${txt(o.descripcion, 2000)}. Instrumental only, no vocals. Duration: about ${seg} seconds.${ritmo}`;
     let r;
-    if (o.tarea === 'aislar' || o.tarea === 'retoque') {
+    if (o.tarea === 'golpe') { r = await insiste([{ role: 'user', parts: [{ text: `Sample library recording of one single percussion sound, played as isolated one-shot hits: one hit, then about two seconds of complete silence, repeated. No rhythm, no groove, no music, no melody, no other instruments, no voices. Dry, close-miked, each hit rings out fully. The sound: ${txt(o.descripcion, 400)}.` }] }], true, 'Lyria 4: haciendo el sonido'); if (r.ok) llamadas++; } else if (o.tarea === 'aislar' || o.tarea === 'retoque') {
       if (!ref) return { ok: false, error: 'Falta el audio sobre el que trabajar.' };
       const f = (x) => { const s = Math.max(0, Math.round(+x || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
       const pide = o.tarea === 'aislar'

@@ -95,7 +95,7 @@ function padBajo(x, y) { const e = document.elementFromPoint(x, y)?.closest?.('.
 // ---------- ventana del instrumento: 16 pads a la izquierda y el editor del pad elegido a la derecha ----------
 function abrirPads(t) {
   if (!esPads(t)) return; if (paneles.pads) paneles.pads.cerrar(); padsDe(t); let sel = Math.max(0, t.pads.findIndex(Boolean));
-  const rejilla = el('div', { class: 'padRejilla' }), editor = el('div', { class: 'padEditor' }), cuerpo = el('div', { class: 'pads' }, rejilla, editor);
+  const rejilla = el('div', { class: 'padRejilla' }), editor = el('div', { class: 'padEditor' }), botones = el('div', { class: 'padIa' }, el('button', { text: '✦ Crear con IA…', title: 'Pide sonidos con tus palabras: el set entero o solo el pad elegido', onclick: () => padsPedirIA(t, sel) }), el('button', { text: '▦ Sets de Studio', title: 'Carga un set ya hecho: acústica, rumba y flamenco, 808…', onclick: (e) => padsMenuKits(e.currentTarget, t) })), cuerpo = el('div', { class: 'pads' }, el('div', {}, rejilla, botones), editor);
   const cambiar = (i, f, pesado = true) => { const p = t.pads[i]; if (!p) return; f(p); marcarSucio(); if (pesado) refrescarPad(t, i).then(() => pintarOnda()); else if (motorEsNativo()) A.motor.enviar(); };
   let pintarOnda = () => {};
   const pintarRejilla = () => {
@@ -149,6 +149,7 @@ function abrirPads(t) {
   };
   const pintarTodo = () => { pintarRejilla(); pintarEditor(); };
   const pn = panel('pads', `Pads — ${t.nombre}`, cuerpo, () => { if (PUENTE.pads === t.id) PUENTE.pads = null; });
+  pn.pistaId = t.id; pn.repintar = () => { if (A.P.pistas.includes(t)) pintarTodo(); };
   pn.padSoltado = (i) => { sel = i; pintarTodo(); };
   window.est.puenteRespondo().then((hay) => { const h = pn.querySelector('header'); if (!hay || h.querySelector('.aConsola')) return; h.insertBefore(el('button', { class: 'aConsola', text: '📱', title: 'Abrir estos pads en la consola de Respondo, para tocarlos en el iPad', onclick: async () => { PUENTE.pads = t.id; aviso('Pads abiertos en la consola de Respondo.', 4000); } }), h.querySelector('button')); });
   pintarTodo();

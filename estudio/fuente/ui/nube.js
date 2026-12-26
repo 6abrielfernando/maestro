@@ -105,7 +105,8 @@ async function nubeAbrir() {
   const pinta = async () => {
     caja.replaceChildren(el('div', { class: 'vacio', text: 'Buscando proyectos…' })); let r;
     try { r = await nubePide('lista'); } catch (e) { velo.remove(); if (e.sesion && (await movilEntrar(e.message))) return nubeAbrir(); if (!e.sesion) aviso(e.message, 8000); return; }
-    caja.replaceChildren(); if (!r.lista.length) caja.append(el('div', { class: 'vacio', text: 'Todavía no hay proyectos completos en la nube. Abre uno y pulsa ☁ Nube → «Subir a la nube».' }));
+    const nacidos = await movilNacidos(r.lista).catch(() => []); caja.replaceChildren(); if (!r.lista.length && !nacidos.length) caja.append(el('div', { class: 'vacio', text: 'Todavía no hay proyectos completos en la nube. Abre uno y pulsa ☁ Nube → «Subir a la nube».' }));
+    for (const p of nacidos) caja.append(el('div', { class: 'nubeFila' }, el('div', {}, el('b', { text: p.nombre }), el('span', { class: 'nota', text: `📱 Empezado en el móvil · ${nubeCuando(p.fecha)} · ${p.bpm} BPM · ${p.canales === 1 ? '1 canal' : p.canales + ' canales'}` })), el('button', { class: 'prim', text: 'Abrir', onclick: () => { velo.remove(); movilAbrirNacido(p); } })));
     for (const p of r.lista) caja.append(el('div', { class: 'nubeFila' }, el('div', {}, el('b', { text: p.nombre }), el('span', { class: 'nota', text: `${nubeDe(p)} · ${p.pistas} pistas · ${nubeMB(p.bytes)}` }), el('span', { class: 'nubeEst e-' + (p.aqui || 'no'), text: NUBE_AQUI[p.aqui] })),
       el('button', { class: 'prim', text: 'Abrir', onclick: () => { velo.remove(); nubeBajar(p.id); } }),
       el('button', { text: '⋯', title: 'Más opciones', onclick: (e) => menuFlotante(e.currentTarget, [['Versiones anteriores…', () => versiones(p)], ['Quitar de la nube…', () => quitar(p)]]) })));
