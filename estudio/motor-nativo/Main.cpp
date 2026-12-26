@@ -386,10 +386,12 @@ private:
       else if (tipo == "inst" && t["rack"].toString().isEmpty() && t["pads"].isArray()) {
         // Instrumento Pads: cada pad trae su muestra ya procesada por Studio
         n->pads = std::make_unique<interno::Pads>(); n->pads->preparar(sr);
-        for (auto& q : *t["pads"].getArray()) { const int i = (int) q.getProperty("i", -1); const String archivo = q["archivo"].toString(); if (i < 0 || i > 15 || archivo.isEmpty()) continue;
-          const File f = File::isAbsolutePath(archivo) ? File(archivo) : dirAudio.getChildFile(archivo); const String clave = f.getFullPathName() + "|" + String(f.getLastModificationTime().toMilliseconds()) + "|" + String(sr);
-          if (cacheAudio.find(clave) == cacheAudio.end()) { auto b = std::make_shared<AudioBuffer<float>>(); if (! leerAudio(f, sr, *b)) { fallos.add("No se pudo leer " + archivo); continue; } cacheAudio[clave] = b; }
-          auto& pd = n->pads->pad[i]; pd.buf = cacheAudio[clave]; pd.gan = dbAGan((double) q.getProperty("gan", 0.0)); pd.pan = (float) jlimit(-1.0, 1.0, (double) q.getProperty("pan", 0.0)); pd.paso = std::pow(2.0, jlimit(-24.0, 24.0, (double) q.getProperty("tono", 0.0)) / 12.0); pd.grupo = (int) q.getProperty("grupo", 0); pd.mantener = (bool) q.getProperty("mantener", false); }
+        auto muestra = [&](const String& archivo) -> std::shared_ptr<AudioBuffer<float>> { if (archivo.isEmpty()) return nullptr; const File f = File::isAbsolutePath(archivo) ? File(archivo) : dirAudio.getChildFile(archivo); const String clave = f.getFullPathName() + "|" + String(f.getLastModificationTime().toMilliseconds()) + "|" + String(sr);
+          if (cacheAudio.find(clave) == cacheAudio.end()) { auto b = std::make_shared<AudioBuffer<float>>(); if (! leerAudio(f, sr, *b)) { fallos.add("No se pudo leer " + archivo); return nullptr; } cacheAudio[clave] = b; } return cacheAudio[clave]; };
+        for (auto& q : *t["pads"].getArray()) { const int i = (int) q.getProperty("i", -1); if (i < 0 || i > 15) continue; auto& pd = n->pads->pad[i];
+          if (auto* l = q["capas"].getArray()) for (auto& c : *l) if (auto b = muestra(c["archivo"].toString())) pd.capas.push_back({ b, dbAGan((double) c.getProperty("gan", 0.0)), jlimit(1, 127, (int) c.getProperty("hasta", 127)) });
+          if (pd.capas.empty()) if (auto b = muestra(q["archivo"].toString())) pd.capas.push_back({ b, 1.0f, 127 });
+          pd.sens = (float) jlimit(0.0, 3.0, (double) q.getProperty("sens", 1.0)); pd.gan = dbAGan((double) q.getProperty("gan", 0.0)); pd.pan = (float) jlimit(-1.0, 1.0, (double) q.getProperty("pan", 0.0)); pd.paso = std::pow(2.0, jlimit(-24.0, 24.0, (double) q.getProperty("tono", 0.0)) / 12.0); pd.grupo = (int) q.getProperty("grupo", 0); pd.mantener = (bool) q.getProperty("mantener", false); }
       }
       else if (tipo == "inst" && t["rack"].toString().isEmpty()) { n->sinte = std::make_unique<interno::Sinte>(); n->sinte->p = interno::presetDe(t["inst"].toString()); n->sinte->preparar(sr); }
       if (n->sinte) { n->mono = true; if (auto* insM = t["inserts"].getArray()) for (auto& i : *insM) if (i.isObject() && (bool) i.getProperty("on", true) && (i["tipo"].toString() == "reverb" || i["tipo"].toString() == "comp" || i["tipo"].toString() == "vst")) n->mono = false; }   // el sinte interno es mono, como en el motor interno

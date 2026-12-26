@@ -65,7 +65,8 @@ module.exports = function nubeProyectos({ op, enviar, RAIZ, datosUsuario, limpia
   /** Archivos de audio que el proyecto nombra en cualquier sitio: eventos, capas, pads, pistas congeladas… Los procesados se rehacen solos. */
   function usados(P, dir) {
     const d = path.join(dir, 'audio'), hay = new Map(); for (const f of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) if (f.isFile() && !/^(\.|_proc-)/.test(f.name)) hay.set(f.name.normalize('NFC'), f.name);
-    const r = new Map(), andar = (x) => { if (typeof x === 'string') { if (x.length < 300) { const f = hay.get(x.normalize('NFC')); if (f) r.set(x, path.join(d, f)); } } else if (x && typeof x === 'object') for (const v of Object.values(x)) andar(v); }; andar(P); return r;
+    const r = new Map(), andar = (x) => { if (typeof x === 'string') { if (x.length < 300) { const f = hay.get(x.normalize('NFC')); if (f) r.set(x, path.join(d, f)); } } else if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) if (k !== 'proc') andar(v); }; andar(P);   // «proc» son las muestras ya procesadas de los pads: cada ordenador hace las suyas
+    return r;
   }
 
   async function subir({ dir, archivo, id, version, forzar, sola }) {

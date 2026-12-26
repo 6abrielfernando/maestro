@@ -154,6 +154,7 @@ async function iaEjecutar(nombre, e) {
       const t = iaPista(e.pista), b = t.eq?.bandas?.[e.banda | 0]; if (!b) throw new Error('Banda de EQ no válida (0 a 5).');
       if (e.f != null) b.f = num(e.f, 20, 20000, b.f); if (e.g != null) b.g = num(e.g, -18, 18, b.g); if (e.q != null) b.q = num(e.q, 0.3, 10, b.q); b.on = typeof e.activa === 'boolean' ? e.activa : true; t.eq.on = true;
       return `«${t.nombre}», EQ banda ${e.banda | 0}: ${Math.round(b.f)} Hz, ${b.g} dB, Q ${b.q}${b.on ? '' : ' (apagada)'}.`; }
+    case 'preparar_capas_pad': return await iaCapasPad(e);
     case 'crear_sonidos_bateria': return await iaSonidosBateria(e);
     case 'escribir_notas': {
       const t = iaPista(e.pista); if (t.tipo !== 'inst') throw new Error('Las notas van en una pista de instrumento.');

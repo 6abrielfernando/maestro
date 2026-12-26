@@ -160,26 +160,31 @@ struct Sinte {
     if (n > hecho) tramo(L + hecho, R + hecho, n - hecho);
   }
 };
-// ====================== Pads: 16 muestras disparadas por las notas 36 a 51 ======================
+// ====================== Pads: 16 sonidos disparados por las notas 36 a 51, con capas de fuerza ======================
 // Studio ya entrega cada muestra procesada (recorte, fundidos, punch, EQ y compresor). Aquí solo se dispara:
 // fuerza de la nota, volumen, panorama, tono, modo (golpe entero o mantener) y grupos de corte.
 struct Pads {
-  struct Pad { std::shared_ptr<juce::AudioBuffer<float>> buf; float gan = 1, pan = 0; double paso = 1; int grupo = 0; bool mantener = false; };
-  struct Voz { bool viva = false, suelta = false; int pad = -1; double pos = 0; float g = 0, cola = 1; };
+  // Una capa suena hasta cierta fuerza (1 a 127). Varias capas con la misma fuerza son variaciones: se turnan
+  struct Capa { std::shared_ptr<juce::AudioBuffer<float>> buf; float gan = 1; int hasta = 127; };
+  struct Pad { std::vector<Capa> capas; float gan = 1, pan = 0, sens = 1; double paso = 1; int grupo = 0, turno = 0; bool mantener = false; };
+  struct Voz { std::shared_ptr<juce::AudioBuffer<float>> buf; bool viva = false, suelta = false; int pad = -1; double pos = 0; float g = 0, cola = 1; };
   Pad pad[16]; Voz voces[32]; double sr = 48000; float kCola = 0.999f;
   void preparar(double s) { sr = s; kCola = (float) std::exp(-1.0 / (0.012 * sr)); }
   void callar() { for (auto& v : voces) if (v.viva) v.suelta = true; }
   void on(int n, int vel) {
-    const int i = n - 36; if (i < 0 || i > 15 || ! pad[i].buf || pad[i].buf->getNumSamples() < 2) return;
+    const int i = n - 36; if (i < 0 || i > 15 || pad[i].capas.empty() || vel < 1) return; auto& q = pad[i];
+    int hasta = 1000, tope = 0, cuantas = 0; for (auto& c : q.capas) { if (c.hasta >= vel) hasta = juce::jmin(hasta, c.hasta); tope = juce::jmax(tope, c.hasta); } if (hasta == 1000) hasta = tope;
+    for (auto& c : q.capas) if (c.hasta == hasta) ++cuantas; int toca = q.turno % cuantas; q.turno = (q.turno + 1) % 100000; const Capa* capa = nullptr; for (auto& c : q.capas) if (c.hasta == hasta && toca-- == 0) { capa = &c; break; }
+    if (capa == nullptr || ! capa->buf || capa->buf->getNumSamples() < 2) return;
     for (auto& v : voces) if (v.viva && (v.pad == i || (pad[i].grupo > 0 && pad[v.pad].grupo == pad[i].grupo))) v.suelta = true;   // redisparo y grupo de corte
     Voz* libre = nullptr; for (auto& v : voces) if (! v.viva) { libre = &v; break; }
     if (! libre) { libre = &voces[0]; for (auto& v : voces) if (v.pos > libre->pos) libre = &v; }
-    *libre = Voz(); libre->viva = true; libre->pad = i; libre->g = (float) std::pow(vel / 127.0, 1.5) * pad[i].gan;
+    *libre = Voz(); libre->viva = true; libre->pad = i; libre->buf = capa->buf; libre->g = (float) std::pow(vel / 127.0, 1.5 * q.sens) * q.gan * capa->gan;
   }
   void off(int n) { const int i = n - 36; if (i < 0 || i > 15 || ! pad[i].mantener) return; for (auto& v : voces) if (v.viva && v.pad == i) v.suelta = true; }
   void mensaje(const juce::MidiMessage& m) { if (m.isNoteOn()) on(m.getNoteNumber(), m.getVelocity()); else if (m.isNoteOff()) off(m.getNoteNumber()); else if (m.isAllNotesOff() || m.isAllSoundOff()) callar(); }
   void tramo(float* L, float* R, int n) {
-    for (auto& v : voces) { if (! v.viva) continue; const Pad& p = pad[v.pad]; const auto& b = *p.buf; const int largo = b.getNumSamples(); const bool estereo = b.getNumChannels() > 1;
+    for (auto& v : voces) { if (! v.viva) continue; const Pad& p = pad[v.pad]; const auto& b = *v.buf; const int largo = b.getNumSamples(); const bool estereo = b.getNumChannels() > 1;
       const float* a = b.getReadPointer(0); const float* c = estereo ? b.getReadPointer(1) : a;
       // Mismas leyes de panorama que Web Audio: mono a potencia constante, estéreo como balance
       const double x = p.pan <= 0 ? p.pan + 1.0 : p.pan, gi = std::cos(x * juce::MathConstants<double>::halfPi), gd = std::sin(x * juce::MathConstants<double>::halfPi), th = (p.pan + 1.0) * juce::MathConstants<double>::pi / 4.0;
