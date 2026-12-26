@@ -1,4 +1,4 @@
-// Pads: instrumento propio con 16 muestras, al estilo de un sampler de pads. Notas 36 a 51 (pad 1 = nota 36).
+// Pads: instrumento propio con 16 sonidos, al estilo de un sampler de pads. Cada pad puede llevar varias capas de fuerza (ver bateria.js). Notas 36 a 51 (pad 1 = nota 36).
 // Cada pad guarda el archivo original y sus ajustes. Studio calcula la muestra ya procesada (recorte, fundidos, punch, EQ, compresor)
 // y los dos motores solo la disparan: así suena igual en ambos y la onda que ves es la que oyes.
 const PAD_NOTA0 = 36, PAD_COLORES = ['#f472b6', '#fb923c', '#fbbf24', '#a3e635', '#34d399', '#22d3ee', '#60a5fa', '#a78bfa'];
@@ -19,10 +19,10 @@ function padFiltro(tipo, f, g, q, sr) {
   b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
   return (x) => { let z1 = 0, z2 = 0; for (let i = 0; i < x.length; i++) { const e = x[i], y = b0 * e + z1; z1 = b1 * e - a1 * y + z2; z2 = b2 * e - a2 * y; x[i] = y; } };
 }
-/** Devuelve la muestra del pad ya procesada, como AudioBuffer. */
-function procesarPad(buf, p) {
-  const sr = buf.sampleRate, a = clamp(Math.floor((p.ini || 0) * sr), 0, buf.length - 2), b = clamp(Math.ceil((p.fin || buf.duration) * sr), a + 2, buf.length), n = b - a, C = Math.min(2, buf.numberOfChannels);
-  const ch = []; for (let c = 0; c < C; c++) { const x = new Float32Array(n); x.set(buf.getChannelData(c).subarray(a, b)); if (p.reversa) x.reverse(); ch.push(x); }
+/** Devuelve la muestra del pad ya procesada, como AudioBuffer. capa: { ini, fin, deriva }, si no es la muestra principal */
+function procesarPad(buf, p, capa) {
+  const sr = buf.sampleRate, q = capa && !capa.deriva ? capa : p, a = clamp(Math.floor((q.ini || 0) * sr), 0, buf.length - 2), b = clamp(Math.ceil((q.fin || buf.duration) * sr), a + 2, buf.length), C = Math.min(2, buf.numberOfChannels);
+  let ch = []; for (let c = 0; c < C; c++) ch.push(buf.getChannelData(c).slice(a, b)); if (capa?.deriva) ch = RITMO.derivar(ch, sr, capa.deriva); if (p.reversa) for (const x of ch) x.reverse(); const n = ch[0].length;
   const pico = (i) => (C > 1 ? Math.max(Math.abs(ch[0][i]), Math.abs(ch[1][i])) : Math.abs(ch[0][i]));
   // Punch: compara una envolvente rápida con una lenta. Positivo realza el golpe inicial; negativo lo suaviza.
   if (p.punch) { const k = (ms) => Math.exp(-1 / (ms * 0.001 * sr)), aR = k(0.5), rR = k(15), aL = k(25), rL = k(150); let r = 0, l = 0;
@@ -47,11 +47,15 @@ function padWav(buf) {
 }
 // Recalcula un pad, guarda su archivo procesado (para el motor nativo) y avisa al motor. El guardado espera a que el usuario suelte el control.
 const padEscrituras = new Map();
+const padLeer = async (archivo) => { let b = A.bufs.get(archivo); if (!b) { const d = A.dir && await window.est.leerAudio(A.dir, archivo); if (!d) return null; b = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); A.bufs.set(archivo, b); } return b; };
+const padCapasNativo = () => motorEsNativo() && !verMenor(A.motorVersion, '0.9.0');
 async function refrescarPad(t, i, ya) {
-  const p = padsDe(t)[i], clave = t.id + '/' + i; if (!p) { A.padBufs.delete(clave); return; }
-  let orig = A.bufs.get(p.archivo); if (!orig) { const d = A.dir && await window.est.leerAudio(A.dir, p.archivo); if (!d) return; orig = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); A.bufs.set(p.archivo, orig); }
-  const buf = procesarPad(orig, p); A.padBufs.set(clave, buf);
-  const escribir = async () => { padEscrituras.delete(clave); const actual = padsDe(t)[i]; if (!actual || !A.dir) return; actual.proc = await window.est.sobrescribirAudio(A.dir, `pad-${t.id}-${i + 1}.wav`, padWav(A.padBufs.get(clave))); if (motorEsNativo()) A.motor.enviar(); };
+  const p = padsDe(t)[i], clave = t.id + '/' + i; for (let k = p?.capas?.length || 0; A.padBufs.delete(clave + '/' + k); k++); if (!p) { A.padBufs.delete(clave); return; }
+  const orig = await padLeer(p.archivo); if (!orig) return; A.padBufs.set(clave, procesarPad(orig, p));
+  // Con muchas capas, al mover un control se rehace primero la muestra principal; las capas, cuando el control se queda quieto
+  const capas = async () => { for (const [k, c] of (p.capas || []).entries()) { if (padsDe(t)[i] !== p) return; const b = c.deriva ? orig : await padLeer(c.archivo); if (b) A.padBufs.set(clave + '/' + k, procesarPad(b, p, c)); if (k % 6 === 5) await new Promise((q) => setTimeout(q, 0)); } };
+  const escribir = async () => { padEscrituras.delete(clave); await capas(); const actual = padsDe(t)[i]; if (!actual || !A.dir) return; actual.proc = await window.est.sobrescribirAudio(A.dir, `pad-${t.id}-${i + 1}.wav`, padWav(A.padBufs.get(clave)));
+    if (padCapasNativo()) for (const [k, c] of (actual.capas || []).entries()) { const b = A.padBufs.get(clave + '/' + k); if (b) c.proc = await window.est.sobrescribirAudio(A.dir, `pad-${t.id}-${i + 1}-c${k + 1}.wav`, padWav(b)); } if (motorEsNativo()) A.motor.enviar(); };
   clearTimeout(padEscrituras.get(clave)); if (ya) await escribir(); else padEscrituras.set(clave, setTimeout(escribir, 350));
 }
 async function prepararPads() { for (const t of A.P.pistas) if (esPads(t)) for (let i = 0; i < 16; i++) if (padsDe(t)[i]) { try { await refrescarPad(t, i, !padsDe(t)[i].proc || !A.padBufs.has(t.id + '/' + i)); } catch (e) { console.warn('pad', e); } } }
@@ -60,10 +64,10 @@ class PadsWeb {
   constructor(c, destino, t) { this.c = c; this.t = t; this.p = { bateria: true }; this.expr = c.createGain(); this.expr.connect(destino); this.modGan = c.createGain(); this.bend = { offset: c.createGain().gain }; this.brillo = { offset: c.createGain().gain }; this.vivas = new Set(); }
   reposo() { this.expr.gain.value = 1; }
   on(n, v, cuando) {
-    const i = n - PAD_NOTA0, p = this.t.pads?.[i], buf = A.padBufs.get(this.t.id + '/' + i); if (!p || !buf) return { off() {} };
+    const i = n - PAD_NOTA0, p = this.t.pads?.[i]; if (!p) return { off() {} }; const clave = this.t.id + '/' + i, turno = (this.turnos ||= {})[i] || 0, k = p.capas?.length ? RITMO.elige(p.capas, v, turno) : -1, capa = k >= 0 && A.padBufs.has(clave + '/' + k) ? p.capas[k] : null, buf = A.padBufs.get(capa ? clave + '/' + k : clave); this.turnos[i] = turno + 1; if (!buf) return { off() {} };
     const c = this.c, t0 = Math.max(cuando || 0, c.currentTime);
     for (const o of [...this.vivas]) if (o.i === i || (p.grupo > 0 && o.grupo === p.grupo)) o.cortar(t0);   // redisparo y grupo de corte
-    const s = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner(); s.buffer = buf; s.playbackRate.value = Math.pow(2, (p.tono || 0) / 12); g.gain.value = (v / 127) ** 1.5 * dbAGan(p.gan || 0); pan.pan.value = p.pan || 0;
+    const s = c.createBufferSource(), g = c.createGain(), pan = c.createStereoPanner(); s.buffer = buf; s.playbackRate.value = Math.pow(2, (p.tono || 0) / 12); g.gain.value = RITMO.nivelG(v, p.sens) * dbAGan((p.gan || 0) + (capa?.gan || 0)); pan.pan.value = p.pan || 0;
     s.connect(g); g.connect(pan); pan.connect(this.expr); s.start(t0);
     const o = { i, grupo: p.grupo, cortar: (t) => { try { g.gain.setTargetAtTime(0, Math.max(t, c.currentTime), 0.004); s.stop(Math.max(t, c.currentTime) + 0.05); } catch {} this.vivas.delete(o); } };
     this.vivas.add(o); s.onended = () => { this.vivas.delete(o); try { pan.disconnect(); } catch {} };
@@ -103,9 +107,9 @@ function abrirPads(t) {
     for (let fila = 3; fila >= 0; fila--) for (let col = 0; col < 4; col++) {   // como en las cajas de ritmos: el pad 1 abajo a la izquierda
       const i = fila * 4 + col, p = t.pads[i];
       const c = el('div', { class: 'padCelda' + (p ? ' lleno' : '') + (i === sel ? ' sel' : ''), 'data-pista': t.id, 'data-i': i, style: `--c:${PAD_COLORES[i % 8]}` }, el('span', { class: 'num', text: String(i + 1) }), el('span', { class: 'nom', text: p ? p.nombre : 'Suelta aquí un audio' }));
-      c.onpointerdown = (e) => { if (e.button !== 0) return; sel = i; rejilla.querySelectorAll('.padCelda').forEach((x) => x.classList.toggle('sel', +x.dataset.i === i)); pintarEditor(); if (t.pads[i]) { try { c.setPointerCapture(e.pointerId); } catch {} tocarPad(t, i, true, Math.round(127 - 60 * clamp(e.offsetY / c.clientHeight, 0, 1))); } };
+      c.onpointerdown = (e) => { if (e.button !== 0) return; sel = i; rejilla.querySelectorAll('.padCelda').forEach((x) => x.classList.toggle('sel', +x.dataset.i === i)); pintarEditor(); if (t.pads[i]) { try { c.setPointerCapture(e.pointerId); } catch {} tocarPad(t, i, true, Math.round(127 - 105 * clamp((e.offsetY / c.clientHeight - 0.12) / 0.8, 0, 1) ** 1.5)); } };
       c.onpointerup = c.onpointercancel = () => { if (t.pads[i]) tocarPad(t, i, false); };
-      c.oncontextmenu = (e) => { e.preventDefault(); const cl = [...A.selClips].map(clip).find((x) => x?.archivo); menuFlotante(c, [['Cargar un archivo…', async () => { const r = await window.est.elegirArchivos('audio'); if (r[0]) { await padDesdeArchivo(t, i, r[0]); sel = i; pintarTodo(); } }], ...(cl ? [['Cargar el evento seleccionado', async () => { await padDesdeClip(t, i, cl); sel = i; pintarTodo(); }]] : []), ...(p ? [['-'], ['Vaciar el pad', () => { antes(); t.pads[i] = null; A.padBufs.delete(t.id + '/' + i); marcarSucio(); if (motorEsNativo()) A.motor.enviar(); pintarTodo(); }]] : [])]); };
+      c.oncontextmenu = (e) => { e.preventDefault(); const cl = [...A.selClips].map(clip).find((x) => x?.archivo); menuFlotante(c, [['Cargar varias fuerzas…', async () => { sel = i; await padsAnadirCapas(t, i, await window.est.elegirArchivos('audio'), true); pintarTodo(); }], ['Cargar un archivo…', async () => { const r = await window.est.elegirArchivos('audio'); if (r[0]) { await padDesdeArchivo(t, i, r[0]); sel = i; pintarTodo(); } }], ...(cl ? [['Cargar el evento seleccionado', async () => { await padDesdeClip(t, i, cl); sel = i; pintarTodo(); }]] : []), ...(p ? [['-'], ['Vaciar el pad', () => { antes(); t.pads[i] = null; A.padBufs.delete(t.id + '/' + i); marcarSucio(); if (motorEsNativo()) A.motor.enviar(); pintarTodo(); }]] : [])]); };
       c.ondragover = (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; c.classList.add('sobre'); }; c.ondragleave = () => c.classList.remove('sobre');
       c.ondrop = async (e) => { e.preventDefault(); c.classList.remove('sobre'); const rutas = [...e.dataTransfer.files].map((f) => window.est.rutaDe(f)).filter((r) => /\.(wav|mp3|flac|aiff?|m4a|ogg|opus)$/i.test(r)); if (!rutas.length) return aviso('Suelta un archivo de audio.');
         let k = i; for (const r of rutas.slice(0, 16)) { while (k < 16 && k !== i && t.pads[k]) k++; if (k > 15) break; try { await padDesdeArchivo(t, k, r); } catch (err) { aviso('No se pudo leer ' + r.split(/[\\/]/).pop()); } k++; } sel = i; pintarTodo(); };
@@ -132,6 +136,7 @@ function abrirPads(t) {
     editor.append(
       el('div', { class: 'padCab' }, el('input', { class: 'padNombre', value: p.nombre, title: 'Nombre del pad', onchange: (e) => { antes(); p.nombre = e.target.value.slice(0, 24) || 'Pad'; marcarSucio(); pintarRejilla(); }, onkeydown: (e) => e.stopPropagation() }), el('button', { text: '▶', title: 'Escuchar', onpointerdown: () => tocarPad(t, sel, true), onpointerup: () => tocarPad(t, sel, false) })),
       cv,
+      padsSeccionCapas(t, sel, { sec, fila, conmuta, pintar: pintarEditor }),
       sec('Muestra', fila('Inicio', 0, dur, 0.001, () => p.ini, (q, v) => { q.ini = Math.min(v, q.fin - 0.005); }, ms), fila('Final', 0, dur, 0.001, () => p.fin, (q, v) => { q.fin = Math.max(v, q.ini + 0.005); }, ms),
         fila('Fundido de entrada', 0, 1, 0.001, () => p.fundIn, (q, v) => { q.fundIn = v; }, ms), fila('Fundido de salida', 0, 3, 0.001, () => p.fundOut, (q, v) => { q.fundOut = v; }, ms),
         fila('Curva', -1, 1, 0.01, () => p.curva, (q, v) => { q.curva = v; }, (v) => (Math.abs(v) < 0.01 ? 'recta' : v > 0 ? 'lenta ' + (+v).toFixed(2) : 'rápida ' + (-v).toFixed(2))),
