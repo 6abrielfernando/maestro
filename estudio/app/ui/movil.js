@@ -148,8 +148,8 @@ async function movilSubir(pistas, { sigue = () => true, avance } = {}) {
     }
     await Promise.all(cola); cola = []; hechos.set(id, x);   // si se interrumpe, esto ya está hecho
   }
-  await Promise.all(cola); para();
-  const man = { v: 1, id: dir, nombre: P.nombre, bpm: P.bpm, compas: P.compas, sr, tramo: MOVIL_TRAMO, muestras: largo, bytes: salida.reduce((s, x) => s + (x.bytes || 0), 0), nube: version, pistas: salida, mezcla, traidas: P.movil.traidas, mezclaAplicada: P.movil.mezcla || null, evhG };
+  const kits = await movilKits(P, subir, sumar); await Promise.all(cola); para();
+  const man = { v: 1, id: dir, nombre: P.nombre, bpm: P.bpm, compas: P.compas, sr, tramo: MOVIL_TRAMO, muestras: largo, bytes: salida.reduce((s, x) => s + (x.bytes || 0), 0), nube: version, pistas: salida, mezcla, ...(kits.length ? { kits } : {}), traidas: P.movil.traidas, mezclaAplicada: P.movil.mezcla || null, evhG };
   const igual = prev && JSON.stringify({ ...prev, actualizado: 0 }) === JSON.stringify({ ...man, actualizado: 0 });
   if (!igual) await movilNube({ op: 'subir', ruta: dir + '/proyecto.json', tipo: 'json', datos: JSON.stringify({ ...man, actualizado: new Date().toISOString() }) });
   // Limpieza: tramos que ya no usa nadie y tomas que ya están en el proyecto
@@ -186,6 +186,31 @@ setInterval(async () => {
 async function movilNuevas() { const m = A.P?.movil; if (!m) return []; return (await movilNube({ op: 'listar', ruta: m.id + '/tomas' })).lista.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)).filter((id) => !m.traidas.includes(id)); }
 /** Notas tarareadas en el móvil, comprobadas una a una */
 const movilNotas = (m) => { const l = (Array.isArray(m?.notas) ? m.notas : []).slice(0, 5000).map((x) => ({ t: movilNum(x.t, 0, 1e5, 0), d: movilNum(x.d, 0.02, 1e4, 0.25), n: Math.round(movilNum(x.n, 0, 127, 60)), v: Math.round(movilNum(x.v, 1, 127, 90)) })); return l.length ? { notas: l, inst: Object.hasOwn(SINTES, m.inst) ? m.inst : 'Piano eléctrico' } : null; };
+// ---------- proyectos que empezaron en el móvil ----------
+/** Los que aún no ha abierto ningún ordenador. lista: los proyectos completos de la nube */
+async function movilNacidos(lista) {
+  const ya = new Set(lista.map((p) => p.movil).filter(Boolean)), ids = (await movilNube({ op: 'listar', ruta: '' })).lista.filter((n) => /^[0-9a-f-]{36}$/.test(n) && !ya.has(n)), out = [];
+  await Promise.all(ids.map(async (id) => { const p = await movilLee(id + '/proyecto.json'); if (p?.v !== 1 || p.desde !== 'movil') return; const canales = (await movilNube({ op: 'listar', ruta: id + '/tomas' })).lista.filter((n) => n.endsWith('.json')).length; out.push({ id, nombre: String(p.nombre || 'Proyecto del móvil').slice(0, 80), bpm: movilNum(p.bpm, 20, 400, 120), compas: Array.isArray(p.compas) && p.compas[0] >= 1 && p.compas[0] <= 16 && [2, 4, 8, 16].includes(p.compas[1]) ? [Math.round(p.compas[0]), p.compas[1]] : [4, 4], fecha: isNaN(Date.parse(p.actualizado)) ? new Date().toISOString() : p.actualizado, canales }); }));
+  return out.sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+/** Lo abre como proyecto nuevo, con sus canales. Desde que se guarda, los dos siguen el mismo proyecto. */
+async function movilAbrirNacido(p) {
+  if (A.grab || !(await confirmarCambios())) return; if (A.motor?.sonando) stop(); const r = await window.est.nuevo(); await ponerProyecto({ ...proyectoVacio(), nombre: p.nombre, bpm: p.bpm, compas: p.compas, movil: { id: p.id, traidas: [] } }, r.dir, null); if (p.canales) await movilTraer(); marcarSucio();
+  const n = A.P.movil?.traidas.length || 0; aviso(`«${p.nombre}» abierto${n ? ` con ${n === 1 ? 'un canal' : n + ' canales'}` : ''}. Guárdalo para seguir en los dos sitios.`, 9000);
+}
+/** Un ritmo hecho en el móvil: pista de Pads con sus sonidos, y un evento por cada vuelta del patrón. */
+async function movilCaja(t, c, ini, dir) {
+  Object.assign(t, { tipo: 'inst', inst: 'Pads', pads: Array(16).fill(null) }); delete t.entrada; const baja = async (ruta, esc) => { const d = (await movilNube({ op: 'leer', ruta })).datos; if (!d) return null; const b = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)), ch = Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, k) => b.getChannelData(k).slice()); if (esc) for (const x of ch) for (let i = 0; i < x.length; i++) x[i] *= esc; return { ch, sr: b.sampleRate }; };
+  for (const [i, p] of (Array.isArray(c.pads) ? c.pads : []).slice(0, 16).entries()) { if (!p) continue; const nombre = String(p.nombre || 'Pad').slice(0, 24), aj = { gan: movilNum(p.gan, -40, 12, 0), pan: movilNum(p.pan, -1, 1, 0), tono: Math.round(movilNum(p.tono, -24, 24, 0)), grupo: Math.round(movilNum(p.grupo, 0, 4, 0)) }, o = p.de && A.P.pistas.find((x) => x.id === p.de && esPads(x))?.pads[p.n];
+    try { if (o) { t.pads[i] = { ...JSON.parse(JSON.stringify(o)), ...aj, proc: undefined }; await refrescarPad(t, i, true); } else if (typeof p.h === 'string' && /^[0-9a-f]{40}$/.test(p.h)) { const x = await baja(`${dir}/${p.aqui ? 'muestras' : 'audio'}/${p.h}.flac`, movilNum(p.esc, 0.01, 50, 0)); if (x) await padPonerAudio(t, i, x.ch, x.sr, nombre, aj); } else if (p.receta) { const r = RITMO.limpia(p.receta), sr = A.ctx.sampleRate; await padPonerAudio(t, i, RITMO.hacer(r, sr), sr, nombre, { ...aj, receta: r }); } } catch (e) { console.warn('pad del móvil', e); } }
+  const L = Math.round(movilNum(c.comp, 1, 64, 1)) * compas(), cu = movilNum(c.cuant, 0, 4, 0), sw = movilNum(c.swing, 0, 1, 0), notas = (Array.isArray(c.notas) ? c.notas : []).slice(0, 5000).filter((n) => n && n.p >= 0 && n.p < 16).map((n) => ({ t: Math.round((((RITMO.encaja(movilNum(n.t, 0, 1e4, 0), cu, sw) % L) + L) % L) * 1e4) / 1e4, d: 0.2, n: PAD_NOTA0 + Math.round(n.p), v: Math.round(movilNum(n.v, 1, 127, 100)) })).sort((a, b) => a.t - b.t);
+  for (let k = 0; k < Math.round(movilNum(c.veces, 1, 400, 1)); k++) t.clips.push({ id: uid(), nombre: 'Ritmo', ini: Math.round((ini * A.P.bpm / 60 + k * L) * 1e4) / 1e4, len: L, notas: notas.map((n) => ({ ...n })) });
+}
+/** Los sets del proyecto (pistas de Pads) viajan con sus sonidos ya procesados, para tocarlos en el móvil */
+const movilPadHecho = new WeakMap(); async function movilKits(P, subir, sumar) {
+  const out = []; for (const t of A.P.pistas.filter((x) => esPads(x) && padsDe(x).some(Boolean)).slice(0, 8)) { const pads = []; for (const [i, p] of padsDe(t).entries()) { const b = p && A.padBufs.get(t.id + '/' + i); if (!b || b.duration > 12) { pads.push(null); continue; } let x = movilPadHecho.get(b);
+      if (!x) { const ch = Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, k) => b.getChannelData(k).slice()); let m = 0; for (const c of ch) for (const v of c) if (Math.abs(v) > m) m = Math.abs(v); const esc = m > 1 ? m : 0; if (esc) for (const c of ch) for (let k = 0; k < c.length; k++) c[k] /= esc; const d = flacDe(ch, b.sampleRate); x = { d, h: await sumar(d), esc }; movilPadHecho.set(b, x); } await subir(x.h + '.flac', x.d); pads.push({ h: x.h, ...(x.esc ? { esc: x.esc } : {}), nombre: p.nombre, gan: p.gan || 0, pan: p.pan || 0, tono: p.tono || 0, grupo: p.grupo || 0 }); } if (pads.some(Boolean)) out.push({ id: t.id, nombre: t.nombre, pads }); } return out;
+}
 /** Trae las tomas como pistas nuevas. solo: al abrir el proyecto, sin preguntas ni avisos si no hay nada. */
 async function movilTraer(solo) {
   if (A.grab) return; const m = A.P?.movil, archivo = A.archivo; if (!m) return solo ? null : aviso('Este proyecto aún no ha pasado por el móvil.');
@@ -199,10 +224,10 @@ async function movilTraer(solo) {
     if (A.archivo !== archivo || A.P.movil?.id !== m.id || A.grab) return; if (!listas.length) return solo ? null : aviso('Las tomas todavía se están subiendo desde el móvil. Prueba en un momento.');
     antes(); let ult = null;
     for (const { id, d, buf } of listas.sort((x, y) => String(x.d.creada).localeCompare(String(y.d.creada)))) {
-      const nombre = String(d.nombre || 'Toma').slice(0, 60), archivo = d.mid ? null : await window.est.escribirAudio(A.dir, 'Móvil ' + nombre + '.wav', aWav(buf, 24)); if (archivo) A.bufs.set(archivo, buf);
+      const nombre = String(d.nombre || 'Toma').slice(0, 60), archivo = d.mid || d.caja ? null : await window.est.escribirAudio(A.dir, 'Móvil ' + nombre + '.wav', aWav(buf, 24)); if (archivo) A.bufs.set(archivo, buf);
       // El inicio llega en segundos desde el principio; si cae antes del cero, se recorta
-      const ini = Number(d.ini) || 0, off = Math.max(0, -ini), t = nuevaPista('audio', (d.gen || d.mid || d.imp ? '' : '📱 ') + nombre), nivel = clamp(Number(d.nivel) || 0, -40, 6); t.vol = clamp((Number(d.vol) || 0) + nivel, -60, 6); t.mute = !!d.mute; t.pan = movilNum(d.pan, -1, 1, 0); if (d.eq || d.ins) movilPonerSonido(t, d.eq, d.ins);
-      const mid = movilNotas(d.mid); if (mid) { const u = Math.max(...mid.notas.map((x) => x.t + x.d)); Object.assign(t, { tipo: 'inst', inst: mid.inst }); delete t.entrada; t.clips.push({ id: uid(), nombre, ini: Math.max(0, ini) * A.P.bpm / 60, len: Math.max(compas(), Math.ceil(u / compas() - 0.01) * compas()), notas: mid.notas }); }   // tarareado: entra como MIDI
+      const ini = Number(d.ini) || 0, off = Math.max(0, -ini), t = nuevaPista('audio', (d.gen || d.mid || d.imp || d.caja ? '' : '📱 ') + nombre), nivel = clamp(Number(d.nivel) || 0, -40, 6); t.vol = clamp((Number(d.vol) || 0) + nivel, -60, 6); t.mute = !!d.mute; t.pan = movilNum(d.pan, -1, 1, 0); if (d.eq || d.ins) movilPonerSonido(t, d.eq, d.ins);
+      const mid = movilNotas(d.mid); if (d.caja) await movilCaja(t, d.caja, Math.max(0, ini), m.id); else if (mid) { const u = Math.max(...mid.notas.map((x) => x.t + x.d)); Object.assign(t, { tipo: 'inst', inst: mid.inst }); delete t.entrada; t.clips.push({ id: uid(), nombre, ini: Math.max(0, ini) * A.P.bpm / 60, len: Math.max(compas(), Math.ceil(u / compas() - 0.01) * compas()), notas: mid.notas }); }   // tarareado: entra como MIDI
       else t.clips.push({ id: uid(), archivo, nombre, ini: Math.max(0, ini) * A.P.bpm / 60, off, dur: buf.duration - off, gan: -nivel || 0 });
       if (d.mon) movilRemontar(t, movilRegs(d.mon.map?.((r) => (Array.isArray(r) ? [r[0] + Math.max(0, ini), r[1] + Math.max(0, ini), ...r.slice(2)] : null))));
       // Un cambio hecho con Lyria ocupa el sitio de otra pista en ese tramo: allí sus eventos quedan en silencio, no se borran

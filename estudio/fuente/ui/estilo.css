@@ -237,6 +237,7 @@ body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
 .padCelda.lleno{background:linear-gradient(160deg,color-mix(in srgb,var(--c) 34%,#15151b),#15151b 85%);border-color:color-mix(in srgb,var(--c) 55%,transparent)}.padCelda.lleno .nom{color:#ececf1;font-weight:600}.padCelda.lleno .num{color:var(--c)}
 .padCelda.sel{box-shadow:0 0 0 2px #fff inset}.padCelda.sobre{box-shadow:0 0 0 2px var(--c) inset;background:color-mix(in srgb,var(--c) 22%,#15151b)}
 .padCelda.toca{background:var(--c);border-color:var(--c)}.padCelda.toca .nom,.padCelda.toca .num{color:#111}
+.padIa{display:flex;gap:8px;margin-top:10px}.padIa button{flex:1}
 .padEditor{overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}.padVacio{color:#8b8b99;font-size:13px;line-height:1.5;padding:30px 10px;text-align:center}
 .padCab{display:flex;gap:8px}.padNombre{flex:1;background:#0b0b0f;border:1px solid var(--borde);border-radius:8px;color:inherit;padding:7px 10px;font:inherit;font-weight:600}
 .padOnda{width:100%;height:96px;border-radius:10px;background:#0b0b0f;border:1px solid var(--borde);cursor:ew-resize;touch-action:none}

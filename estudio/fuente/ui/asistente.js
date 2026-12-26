@@ -72,7 +72,7 @@ function iaEventosSel(e = {}) {
 function iaResumen() {
   const P = A.P; if (!P) return { proyecto: null };
   const pista = (t) => ({ id: t.id, nombre: t.nombre, tipo: t.tipo, ...(t.congelado ? { congelada: true } : {}), vol: +(+t.vol).toFixed(1), pan: +(+t.pan).toFixed(2), ...(t.mute ? { mute: true } : {}), ...(t.solo ? { solo: true } : {}), ...(t.out && t.out !== 'master' ? { salida: t.out } : {}),
-    ...(t.tipo === 'inst' ? { instrumento: t.rack ? 'VST del rack' : t.vsti ? 'VST ' + t.vsti.nombre : t.inst } : {}), ...(t.vsti && t.tipo === 'rack' ? { vst: t.vsti.nombre } : {}),
+    ...(t.tipo === 'inst' ? { instrumento: t.rack ? 'VST del rack' : t.vsti ? 'VST ' + t.vsti.nombre : t.inst, ...(esPads(t) ? { pads: iaPadsResumen(t) } : {}) } : {}), ...(t.vsti && t.tipo === 'rack' ? { vst: t.vsti.nombre } : {}),
     efectos: (t.inserts || []).map((x, i) => (x ? { ranura: i, efecto: x.tipo === 'vst' ? 'VST ' + (x.nombre || '') : x.tipo, ...(x.on === false ? { apagado: true } : {}), ...(x.tipo !== 'vst' ? { p: x.p } : {}) } : null)).filter(Boolean),
     eq: (t.eq?.bandas || []).map((b, i) => (b.on && (b.g || b.tipo === 'highpass' || b.tipo === 'lowpass') ? { banda: i, f: b.f, g: b.g, q: b.q } : null)).filter(Boolean),
     eventos: (t.clips || []).map((c) => (t.tipo === 'audio' ? { inicio: +c.ini.toFixed(2), segundos: +(+c.dur).toFixed(2), archivo: c.archivo } : { inicio: c.ini, negras: c.len, notas: c.notas?.length || 0 })).slice(0, 24) });
@@ -154,6 +154,7 @@ async function iaEjecutar(nombre, e) {
       const t = iaPista(e.pista), b = t.eq?.bandas?.[e.banda | 0]; if (!b) throw new Error('Banda de EQ no válida (0 a 5).');
       if (e.f != null) b.f = num(e.f, 20, 20000, b.f); if (e.g != null) b.g = num(e.g, -18, 18, b.g); if (e.q != null) b.q = num(e.q, 0.3, 10, b.q); b.on = typeof e.activa === 'boolean' ? e.activa : true; t.eq.on = true;
       return `«${t.nombre}», EQ banda ${e.banda | 0}: ${Math.round(b.f)} Hz, ${b.g} dB, Q ${b.q}${b.on ? '' : ' (apagada)'}.`; }
+    case 'crear_sonidos_bateria': return await iaSonidosBateria(e);
     case 'escribir_notas': {
       const t = iaPista(e.pista); if (t.tipo !== 'inst') throw new Error('Las notas van en una pista de instrumento.');
       const notas = (Array.isArray(e.notas) ? e.notas : []).slice(0, 2000).map((n) => ({ t: num(n.t, 0, 100000, 0), d: num(n.d, 0.03, 1000, 0.5), n: Math.round(num(n.n, 0, 127, 60)), v: Math.round(num(n.v, 1, 127, 96)) }));
@@ -272,7 +273,7 @@ async function iaEjecutar(nombre, e) {
       const f = await window.est.exportar(aWav(buf, 24), A.P.nombre); return f ? 'Mezcla exportada (WAV de 24 bits) en ' + f : 'El usuario canceló la exportación.'; }
     case 'importar': {
       const rutas = await window.est.elegirArchivos(e.tipo === 'midi' ? 'midi' : 'audio'); if (!rutas.length) return 'El usuario no eligió ningún archivo.';
-      const antesN = A.P.pistas.length; await importarArchivos(rutas, e.tipo === 'midi' ? null : (e.pista ? iaPista(e.pista) : null), e.tipo === 'midi' ? 0 : num(e.inicio, 0, 1e6, A.cursor));
+      const antesN = A.P.pistas.length; await importarArchivos(rutas, e.tipo === 'midi' ? null : (e.pista ? iaPista(e.pista) : null), e.tipo === 'midi' ? 0 : num(e.inicio, 0, 1e6, A.cursor), true);
       return `Importados ${rutas.length} archivos: ${rutas.map((r) => r.split(/[\\/]/).pop()).join(', ')}. Pistas nuevas: ${A.P.pistas.length - antesN}.`; }
     case 'analizar_sonido': return JSON.stringify(await iaAnalizar(e));
     case 'cargar_referencia': {
