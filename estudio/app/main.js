@@ -372,7 +372,7 @@ function lyriaMotivo(j, texto = '') {
   const fin = c?.finishReason && c.finishReason !== 'STOP' ? c.finishReason : '', cod = [typeof e.code === 'string' ? e.code : '', e.status, pf.blockReason, fin].filter(Boolean).join(' · ');
   const bloqueo = !!pf.blockReason || /PROHIBITED|RECITATION|SAFETY|BLOCK/i.test(cod) || (!!e.message && /\bblocked\b|prohibited[ _]content/i.test(det)), voz = bloqueo && /\b(vocals?|voices?|sing(?:ing|er)?|sung|humming|speech)\b/i.test(det), calca = bloqueo && /RECITATION/i.test(cod), duda = bloqueo && !pf.blockReason && !e.message;
   const que = !bloqueo ? '' : voz ? 'Google cree que hay una voz en el audio enviado. Si solo hay instrumentos, su filtro se equivoca: conviene probar con otro sonido, por ejemplo piano.' : calca ? 'Google bloqueó la música que generó porque se parece demasiado a una obra existente. Al repetir sale otra distinta y puede pasar.' : duda ? 'Google bloqueó la petición sin decir si fue el envío o la música generada.' : 'Google bloqueó el envío (el texto o el audio) antes de generar.';
-  return { bloqueo, que, dice: `Google: ${cod || 'sin código'}${det ? ' · ' + det.slice(0, 300) : ''}` };
+  return { bloqueo, calca, que, dice: `Google: ${cod || 'sin código'}${det ? ' · ' + det.slice(0, 300) : ''}` };
 }
 // ---------- registro de Lyria: Documentos/Studio/lyria.log ----------
 // Una línea por petición, salga bien o mal, para comparar qué pasa y qué se bloquea. Nunca lleva la clave ni el audio.
@@ -399,6 +399,16 @@ async function lyriaLogMovil() {
   } catch {}
 }
 app.whenReady().then(() => setTimeout(lyriaLogMovil, 20000));
+/** Google tira a veces lo que él mismo genera porque se parece a una obra existente (RECITATION). Lo bloqueado no se cobra, así que se vuelve a pedir
+ *  algo más original: primero lo mismo con el aviso de no citar otras obras; después, si el pedido lo permite, con figuras nuevas sobre los mismos acordes. */
+function lyriaMasOriginal(contents, n, suelta) {
+  const u = contents.at(-1), parts = u.parts.map((p) => {
+    if (typeof p.text !== 'string') return p; let t = p.text;
+    if (suelta && n >= 2) t = t.replace(/Stay very close to the original:[^.]*\.|Keep the original melody,[^.]*\.|Keep the melody and chord progression recognisable;[^.]*\.|Keep the chord progression, tempo and key;[^.]*\./, 'Keep only the tempo, the key and the chord progression; write new figures, voicings and rhythm patterns.').replace(/Make a new version of this uploaded instrumental track(?:: a new performance of the same part)?\./, 'Write a new part inspired by this uploaded instrumental track.');
+    return { ...p, text: t + ' The result must be original: do not quote, imitate or reproduce any existing song or recording.' };
+  });
+  return [...contents.slice(0, -1), { ...u, parts }];
+}
 let lyriaOcupado = false;
 async function lyriaLlamar(clave, contents, wav, rotulo) {
   const t0 = Date.now(), reloj = setInterval(() => enviar('gen', { texto: `${rotulo}… ${Math.round((Date.now() - t0) / 1000)} s` }), 1000);
@@ -410,11 +420,11 @@ async function lyriaLlamar(clave, contents, wav, rotulo) {
       if (!r.ok) { const m = String(j?.error?.message || ''), est = j?.error?.status || '';
         if (conFormato && r.status === 400 && /responseFormat|response_format|AUDIO_WAV|Unknown name/i.test(m)) continue;   // sin WAV: se pide de nuevo en el formato por defecto
         const pista = r.status === 401 || r.status === 403 || /API key/i.test(m) ? 'La clave de Gemini no es válida o no tiene permiso. Revísala en ⚙.' : r.status === 429 ? 'Google ha alcanzado el límite de uso de tu cuenta. Espera un momento.' : /billing|paid tier|free tier|FAILED_PRECONDITION/i.test(m + est) ? 'Lyria 4 necesita una cuenta de Gemini con facturación activa (nivel de pago).' : lyriaMotivo(j).que;
-        return { ok: false, http: r.status, bloqueo: lyriaMotivo(j).bloqueo, error: `${pista ? pista + ' ' : ''}(${r.status}) ${lyriaMotivo(j).dice}` }; }
+        return { ok: false, http: r.status, bloqueo: lyriaMotivo(j).bloqueo, calca: lyriaMotivo(j).calca, error: `${pista ? pista + ' ' : ''}(${r.status}) ${lyriaMotivo(j).dice}` }; }
       const cand = j?.candidates?.[0], partes = cand?.content?.parts || [];
       const audio = partes.find((p) => (p.inlineData || p.inline_data)?.data && /^audio\//i.test((p.inlineData || p.inline_data).mimeType || (p.inlineData || p.inline_data).mime_type || 'audio/'));
       const texto = partes.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('\n').slice(0, 4000);
-      if (!audio) { const mot = lyriaMotivo(j, texto); return { ok: false, bloqueo: mot.bloqueo, error: `${mot.que || 'Google no devolvió audio.'} ${mot.dice}` }; }
+      if (!audio) { const mot = lyriaMotivo(j, texto); return { ok: false, bloqueo: mot.bloqueo, calca: mot.calca, error: `${mot.que || 'Google no devolvió audio.'} ${mot.dice}` }; }
       const d = audio.inlineData || audio.inline_data;
       return { ok: true, datos: Buffer.from(d.data, 'base64'), mime: String(d.mimeType || d.mime_type || 'audio/mpeg'), texto, turno: cand.content };
     }
@@ -431,6 +441,9 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
     const ref = o.fuente ? Buffer.from(o.fuente) : null, medida = lyriaMedida(ref); let paso = 0;
     const llamar = async (contents, wav, rotulo) => { const t = Date.now(), r = await lyriaLlamar(clave, contents, wav, rotulo), pedido = contents.at(-1).parts.map((p) => p.text).filter(Boolean).join(' '); paso++;
       lyriaAnota(r.ok ? 'BIEN' : r.bloqueo ? 'BLOQUEADO' : 'FALLO', `${o.tarea || 'texto'}, paso ${paso}`, medida, 'pistas: ' + (txt(o.pistas, 400) || '-'), `${Math.round((Date.now() - t) / 1000)} s`, r.ok ? 'sin error' : r.error, 'pedido: ' + pedido.slice(0, 1500)); return r; };
+    // Si Google descarta el resultado por parecido, se pide otro más original: hasta tres veces. Lo bloqueado no se cobra.
+    let suelto = false; const insiste = async (contents, wav, rotulo, suelta = false) => { for (let n = 0; ; n++) { const r = await llamar(n ? lyriaMasOriginal(contents, n, suelta) : contents, wav, n ? `Lyria 4: Google descartó el resultado, pido otro (${n + 1} de 3)` : rotulo);
+      if (r.ok) { suelto = suelta && n >= 2; return r; } if (!r.calca) return r; if (n >= 2) return { ...r, error: 'Google descartó tres resultados por parecerse a obras existentes. Suele ayudar un tramo más corto, de 8 o 16 compases, o describir otro estilo. ' + r.error.slice(Math.max(0, r.error.indexOf('Google: '))) }; } };
     const generar = async (audio) => {
     const ritmo = +o.bpm > 20 ? ` Tempo: exactly ${Math.round(+o.bpm * 100) / 100} BPM, perfectly steady from start to end, no tempo drift, no rubato, on the grid.` : '';
     const base = `${txt(o.descripcion, 2000)}. Instrumental only, no vocals. Duration: about ${seg} seconds.${ritmo}`;
@@ -441,19 +454,22 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
       const pide = o.tarea === 'aislar'
         ? `Isolate the ${txt(o.instrumento, 40)} stem of this uploaded instrumental track. Output only that stem, with every other instrument removed. Do not change the performance, the timing or the length.`
         : `Edit this uploaded instrumental track only between ${f(o.t0)} and ${f(o.t1)}. Change in that window: ${txt(o.cambio, 1200)}. Keep everything outside that window exactly as it is, and keep the tempo (${Math.round(+o.bpm || 120)} BPM), the key, the length and the timing of the whole track unchanged.`;
-      r = await llamar([{ role: 'user', parts: [...audio, { text: pide }] }], true, o.tarea === 'aislar' ? `Lyria 4: aislando ${txt(o.instrumento, 30)}` : 'Lyria 4: retocando la región'); if (r.ok) llamadas++;
+      r = await insiste([{ role: 'user', parts: [...audio, { text: pide }] }], true, o.tarea === 'aislar' ? `Lyria 4: aislando ${txt(o.instrumento, 30)}` : 'Lyria 4: retocando la región'); if (r.ok) llamadas++;
     } else if (ref && o.tarea === 'lego') {
       // Dos pasos, como documenta Google: añadir el instrumento sobre el audio subido y, después, aislar esa pista.
       const pide = `Add one new stem to this uploaded instrumental track: ${txt(o.instrumento, 30)}. Keep every existing instrument, the tempo, the key and the structure exactly as they are, and keep the new part locked to the beat of the uploaded track, starting at the same instant. The new part: ${base}`;
       const turno1 = { role: 'user', parts: [...audio, { text: pide }] };
-      const a = await llamar([turno1], false, 'Lyria 4: añadiendo el instrumento (1 de 2)'); if (!a.ok) return a; llamadas++;
-      r = await llamar([turno1, { ...a.turno, role: a.turno.role || 'model' }, { role: 'user', parts: [{ text: `Isolate the ${txt(o.instrumento, 30)} stem you just added. Output only that stem, with every other instrument removed.` }] }], true, 'Lyria 4: aislando la pista (2 de 2)'); if (r.ok) llamadas++;
+      // Este paso devuelve la mezcla entera con el instrumento nuevo: si la canción ya existe, Google la reconoce. Entonces se pide solo la pista nueva.
+      const sola = () => insiste([{ role: 'user', parts: [...audio, { text: `Listen to this uploaded instrumental track and write a new ${txt(o.instrumento, 30)} part that accompanies it. Output only the new ${txt(o.instrumento, 30)} part, solo, with none of the uploaded track in the result. Lock it to the beat and the chords of the uploaded track, starting at the same instant. The new part: ${base}` }] }], true, 'Lyria 4: Google descartó la mezcla, pido solo la pista nueva');
+      const a = await llamar([turno1], false, 'Lyria 4: añadiendo el instrumento (1 de 2)'); if (a.ok) llamadas++; else if (!a.calca) return a;
+      if (!a.ok) { r = await sola(); if (r.ok) llamadas++; return r.ok ? r : { ...r, llamadas }; }
+      r = await llamar([turno1, { ...a.turno, role: a.turno.role || 'model' }, { role: 'user', parts: [{ text: `Isolate the ${txt(o.instrumento, 30)} stem you just added. Output only that stem, with every other instrument removed.` }] }], true, 'Lyria 4: aislando la pista (2 de 2)'); if (!r.ok && r.calca) r = await sola(); if (r.ok) llamadas++;
       if (!r.ok) return { ...r, error: 'El instrumento se generó, pero no se pudo aislar. ' + r.error };
     } else if (ref) {
       const fid = Math.max(0.2, Math.min(1, +o.fidelidad || 0.7));
       const pide = `Make a new version of this uploaded instrumental track. ${fid >= 0.8 ? 'Stay very close to the original: same melody, harmony, structure, tempo and key.' : fid >= 0.5 ? 'Keep the original melody, harmony, structure, tempo and key; the arrangement and sound may change.' : 'Keep the melody and chord progression recognisable; be free with arrangement and sound.'} ${base}`;
-      r = await llamar([{ role: 'user', parts: [...audio, { text: pide }] }], true, 'Lyria 4: generando la versión'); if (r.ok) llamadas++;
-    } else { r = await llamar([{ role: 'user', parts: [{ text: base }] }], true, 'Lyria 4: generando'); if (r.ok) llamadas++; }
+      r = await insiste([{ role: 'user', parts: [...audio, { text: pide }] }], true, 'Lyria 4: generando la versión', fid < 0.8); if (r.ok) llamadas++;
+    } else { r = await insiste([{ role: 'user', parts: [{ text: base }] }], true, 'Lyria 4: generando'); if (r.ok) llamadas++; }
     return r.ok ? r : { ...r, llamadas };
     };
     // Cómo viaja el audio de referencia. Si cabe en la petición, va dentro. Si no (tramos largos), se sube antes con el servicio de archivos
@@ -475,7 +491,7 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
     }
     if (subido?.ok) lyriaBorrar(clave, subido.nombre);
     if (!r.ok) return { ...r, llamadas };
-    return { ok: true, datos: r.datos, mime: r.mime, notas: r.texto, segundos: Math.round((Date.now() - t0) / 1000), llamadas, reducida };
+    return { ok: true, datos: r.datos, mime: r.mime, notas: r.texto, segundos: Math.round((Date.now() - t0) / 1000), llamadas, reducida, suelto };
   } finally { lyriaOcupado = false; enviar('gen', { texto: '' }); lyriaLogMovil(); }
 });
 
