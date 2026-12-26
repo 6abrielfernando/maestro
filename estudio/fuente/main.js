@@ -366,6 +366,14 @@ async function lyriaSubir(clave, buf) {
   finally { clearInterval(reloj); }
 }
 const lyriaBorrar = (clave, nombre) => { if (nombre) fetch(`${LYRIA_ARCHIVOS()}/v1beta/${nombre}`, { method: 'DELETE', headers: { 'x-goog-api-key': clave }, signal: AbortSignal.timeout(20000) }).catch(() => {}); };
+// Qué bloqueó Google y dónde. No se adivina: si Google no lo dice, el aviso tampoco. Siempre va el código y el mensaje originales.
+function lyriaMotivo(j, texto = '') {
+  const e = j?.error || {}, pf = j?.promptFeedback || {}, c = j?.candidates?.[0], det = [e.message, pf.blockReasonMessage, c?.finishMessage, texto].map((x) => String(x || '').trim()).find(Boolean) || '';
+  const fin = c?.finishReason && c.finishReason !== 'STOP' ? c.finishReason : '', cod = [typeof e.code === 'string' ? e.code : '', e.status, pf.blockReason, fin].filter(Boolean).join(' · ');
+  const bloqueo = !!pf.blockReason || /PROHIBITED|RECITATION|SAFETY|BLOCK/i.test(cod) || (!!e.message && /\bblocked\b|prohibited[ _]content/i.test(det)), voz = bloqueo && /\b(vocals?|voices?|sing(?:ing|er)?|sung|humming|speech)\b/i.test(det), calca = bloqueo && /RECITATION/i.test(cod), duda = bloqueo && !pf.blockReason && !e.message;
+  const que = !bloqueo ? '' : voz ? 'Google cree que hay una voz en el audio enviado. Si solo hay instrumentos, su filtro se equivoca: conviene probar con otro sonido, por ejemplo piano.' : calca ? 'Google bloqueó la música que generó porque se parece demasiado a una obra existente. Al repetir sale otra distinta y puede pasar.' : duda ? 'Google bloqueó la petición sin decir si fue el envío o la música generada.' : 'Google bloqueó el envío (el texto o el audio) antes de generar.';
+  return { bloqueo, que, dice: `Google: ${cod || 'sin código'}${det ? ' · ' + det.slice(0, 300) : ''}` };
+}
 let lyriaOcupado = false;
 async function lyriaLlamar(clave, contents, wav, rotulo) {
   const t0 = Date.now(), reloj = setInterval(() => enviar('gen', { texto: `${rotulo}… ${Math.round((Date.now() - t0) / 1000)} s` }), 1000);
@@ -376,13 +384,12 @@ async function lyriaLlamar(clave, contents, wav, rotulo) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { const m = String(j?.error?.message || ''), est = j?.error?.status || '';
         if (conFormato && r.status === 400 && /responseFormat|response_format|AUDIO_WAV|Unknown name/i.test(m)) continue;   // sin WAV: se pide de nuevo en el formato por defecto
-        const pista = r.status === 401 || r.status === 403 || /API key/i.test(m) ? 'La clave de Gemini no es válida o no tiene permiso. Revísala en ⚙.' : r.status === 429 ? 'Google ha alcanzado el límite de uso de tu cuenta. Espera un momento.' : /billing|paid tier|free tier|FAILED_PRECONDITION/i.test(m + est) ? 'Lyria 4 necesita una cuenta de Gemini con facturación activa (nivel de pago).' : /vocal|voice|sing/i.test(m) ? 'Google no admite voces en el audio de referencia. Silencia las pistas de voz y repite.' : '';
-        return { ok: false, http: r.status, error: `${pista ? pista + ' ' : ''}Respuesta de Google (${r.status}${est ? ' ' + est : ''}): ${m.slice(0, 400) || 'sin detalle'}` }; }
+        const pista = r.status === 401 || r.status === 403 || /API key/i.test(m) ? 'La clave de Gemini no es válida o no tiene permiso. Revísala en ⚙.' : r.status === 429 ? 'Google ha alcanzado el límite de uso de tu cuenta. Espera un momento.' : /billing|paid tier|free tier|FAILED_PRECONDITION/i.test(m + est) ? 'Lyria 4 necesita una cuenta de Gemini con facturación activa (nivel de pago).' : lyriaMotivo(j).que;
+        return { ok: false, http: r.status, bloqueo: lyriaMotivo(j).bloqueo, error: `${pista ? pista + ' ' : ''}(${r.status}) ${lyriaMotivo(j).dice}` }; }
       const cand = j?.candidates?.[0], partes = cand?.content?.parts || [];
       const audio = partes.find((p) => (p.inlineData || p.inline_data)?.data && /^audio\//i.test((p.inlineData || p.inline_data).mimeType || (p.inlineData || p.inline_data).mime_type || 'audio/'));
       const texto = partes.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join('\n').slice(0, 4000);
-      if (!audio) { const mot = cand?.finishReason || j?.promptFeedback?.blockReason || '';
-        return { ok: false, error: `Google no devolvió audio${mot ? ' (' + mot + ')' : ''}. ${/SAFETY|PROHIBITED|BLOCK|RECITATION/i.test(mot) ? 'El filtro de Google bloqueó la petición. Causas habituales: un nombre de artista o canción en el texto, o un audio que Google reconoce como grabación con derechos.' : ''} ${texto.slice(0, 300)}`.trim() }; }
+      if (!audio) { const mot = lyriaMotivo(j, texto); return { ok: false, bloqueo: mot.bloqueo, error: `${mot.que || 'Google no devolvió audio.'} ${mot.dice}` }; }
       const d = audio.inlineData || audio.inline_data;
       return { ok: true, datos: Buffer.from(d.data, 'base64'), mime: String(d.mimeType || d.mime_type || 'audio/mpeg'), texto, turno: cand.content };
     }
@@ -431,7 +438,7 @@ ipcMain.handle('lyria:orden', async (_e, o) => {
     else {
       subido = await lyriaSubir(clave, ref);
       if (subido.ok) r = await generar([{ fileData: { mimeType: 'audio/wav', fileUri: subido.uri } }]);
-      const rechazaCita = subido.ok && r && !r.ok && r.http === 400 && !/vocal|voice|sing|PROHIBITED/i.test(r.error) && llamadas === 0;
+      const rechazaCita = subido.ok && r && !r.ok && r.http === 400 && !r.bloqueo && llamadas === 0;
       if (!subido.ok || rechazaCita) {
         let b = wavAMono(ref); reducida = 'mono'; for (const sr of [32000, 22050]) if (b.length > LYRIA_MAX_SUBIDA) { b = wavReducir(b, sr); reducida = 'mono a ' + Math.round(sr / 1000) + ' kHz'; }
         if (b.length > LYRIA_MAX_SUBIDA) return { ok: false, error: 'El tramo es demasiado largo para enviarlo como referencia. El máximo es de unos cinco minutos.' };
