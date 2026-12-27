@@ -10,6 +10,7 @@ const MAC = process.platform === 'darwin', WIN = process.platform === 'win32';
 let ventana = null, actualizacion = null;
 // Al cerrar Studio, los motores (audio, separador, generador) aún mandan avisos: si la ventana ya no existe, se descartan.
 const enviar = (canal, d) => { try { if (ventana && !ventana.isDestroyed() && !ventana.webContents.isDestroyed()) ventana.webContents.send(canal, d); } catch {} };
+const hijas = new Map();   // ventanas sueltas de Studio, por nombre
 const AJUSTES = () => path.join(app.getPath('userData'), 'ajustes.json');
 const leerAjustes = () => { try { return JSON.parse(fs.readFileSync(AJUSTES(), 'utf8')); } catch { return {}; } };
 const guardarAjustes = (a) => { try { fs.writeFileSync(AJUSTES(), JSON.stringify(a, null, 1)); } catch {} };
@@ -74,7 +75,7 @@ function crear() {
   // Ventanas aparte (MixConsole y editor): las abre la interfaz con window.open y comparten su estado
   ventana.webContents.setWindowOpenHandler(({ url, frameName }) => ((url === 'about:blank' || url === '') && /^studio-(mezcla|editor|panel-[a-z]+)$/.test(frameName)
     ? { action: 'allow', overrideBrowserWindowOptions: { minWidth: frameName.startsWith('studio-panel') ? 240 : 480, minHeight: frameName.startsWith('studio-panel') ? 160 : 220, useContentSize: frameName.startsWith('studio-panel'), backgroundColor: '#0f0f13', icon: path.join(__dirname, 'ui', 'icono.png'), autoHideMenuBar: true } } : { action: 'deny' }));
-  ventana.webContents.on('did-create-window', (w) => { if (process.platform !== 'darwin') w.removeMenu(); if (!visible(w.getBounds())) w.center(); });
+  ventana.webContents.on('did-create-window', (w, d) => { if (d?.frameName) { hijas.set(d.frameName, w); w.on('closed', () => { if (hijas.get(d.frameName) === w) hijas.delete(d.frameName); }); } if (process.platform !== 'darwin') w.removeMenu(); if (!visible(w.getBounds())) w.center(); });
   ventana.on('closed', () => { for (const w of BrowserWindow.getAllWindows()) if (w !== ventana) w.destroy(); });
   let puedeCerrar = false;
   ventana.on('close', (e) => { if (puedeCerrar) return; e.preventDefault(); enviar('menu', 'cerrando'); });
@@ -98,8 +99,16 @@ app.whenReady().then(() => {
   menu(); crear();
   setTimeout(buscarActualizacion, 5000); setInterval(buscarActualizacion, 6 * 3600 * 1000);
 });
+// Trae delante una ventana de Studio que ya está abierta, también si estaba minimizada o detrás de otro programa
+ipcMain.handle('ventana:frente', (_e, nombre) => { const w = hijas.get(String(nombre)); if (!w || w.isDestroyed()) return false; if (w.isMinimized()) w.restore(); w.show(); w.moveTop(); w.focus(); return true; });
 // ---------- motor nativo (plugins VST3 / AU): programa aparte, una orden JSON por línea ----------
 let motorN = null, bufN = '';
+// Últimas órdenes y respuestas del motor. Si se cierra solo o se queda parado por un plugin, se guardan en Descargas para poder encontrar la causa.
+const motorHist = []; let motorVoluntario = false;
+const motorAnota = (t) => { motorHist.push(`[${new Date().toISOString().slice(11, 23)}] ${String(t).slice(0, 700)}`); if (motorHist.length > 400) motorHist.splice(0, 100); };
+const motorDiag = (motivo) => { try { fs.writeFileSync(path.join(app.getPath('downloads'), 'Studio-motor-diagnostico.txt'), `Studio ${app.getVersion()} · ${process.platform} · ${new Date().toISOString()}\n${motivo}\n\n${motorHist.join('\n')}\n`); } catch {} };
+const motorResume = (o) => { if (o.cmd !== 'proyecto') return JSON.stringify(o, (k, v) => (k === 'estado' ? '…' : v)); const l = []; for (const t of o.p?.pistas || []) { if (t.vsti?.id) l.push(t.vsti.id); for (const x of t.inserts || []) if (x?.tipo === 'vst') l.push(x.id); } return `proyecto: ${o.p?.pistas?.length || 0} pistas, plugins: ${l.join(' ; ') || 'ninguno'}`; };
+ipcMain.handle('motor:diag', (_e, motivo) => { motorDiag(String(motivo || '').slice(0, 300)); return true; });
 const rutaMotor = () => { const d = path.join(app.getPath('appData'), 'Studio', 'motor'); return MAC ? path.join(d, 'studio-motor.app', 'Contents', 'MacOS', 'studio-motor') : path.join(d, WIN ? 'studio-motor.exe' : 'studio-motor'); };
 // El motor ya compilado se publica en el canal de actualización (estudio/motor/). Studio lo descarga solo: no hay que compilar en cada equipo.
 const CANAL_MOTOR = (process.env.ESTUDIO_ACT_URL || 'https://raw.githubusercontent.com/6abrielfernando/maestro/main/estudio/') + 'motor/';
@@ -134,22 +143,23 @@ function asegurarMotor() {
   return bajandoMotor;
 }
 // Cierra el motor a la fuerza (lo usa la búsqueda de plugins cuando uno se queda colgado). Studio lo arranca de nuevo con la siguiente orden.
-ipcMain.handle('motor:matar', () => { if (motorN) { try { motorN.kill(); } catch {} return true; } return false; });
+ipcMain.handle('motor:matar', () => { if (motorN) { motorAnota('Studio cierra el motor a la fuerza'); motorVoluntario = true; try { motorN.kill(); } catch {} return true; } return false; });
 ipcMain.handle('motor:orden', async (_e, o) => {
   if (!motorN) { try { await asegurarMotor(); } catch {} }   // antes de arrancarlo: trae la versión nueva si la hay
   let r = rutaMotor(); if (!fs.existsSync(r)) { const m = await asegurarMotor(); if (!fs.existsSync(r)) return { ok: false, falta: true, ruta: r, sinBinario: !!m.sinBinario, error: m.error }; }
   if (!motorN) {
-    try { motorN = spawn(r, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch (e) { motorN = null; return { ok: false, error: e.message }; }
+    try { motorN = spawn(r, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: false });   // sin windowsHide: con él, Windows escondía la primera ventana del motor, y un plugin que preguntaba algo al cargar lo dejaba parado
+      motorVoluntario = false; motorAnota('ARRANCA ' + r); motorN.stderr.on('data', (d) => motorAnota('ERR ' + d.toString().trim())); } catch (e) { motorN = null; return { ok: false, error: e.message }; }
     bufN = '';
     // La tarjeta de sonido elegida en «Configuración de estudio» se aplica antes que cualquier otra orden
     try { const au = leerAjustes().audioNativo; if (au && typeof au === 'object') motorN.stdin.write(JSON.stringify({ cmd: 'audio', tipo: String(au.tipo || ''), salida: String(au.salida || ''), entrada: String(au.entrada || ''), frecuencia: +au.frecuencia || 0, bloque: +au.bloque || 0 }) + '\n'); } catch {}
-    motorN.stdout.on('data', (d) => { bufN += d.toString('utf8'); let i; while ((i = bufN.indexOf('\n')) >= 0) { const l = bufN.slice(0, i).trim(); bufN = bufN.slice(i + 1); if (l) { try { enviar('motor', JSON.parse(l)); } catch {} } } });
-    motorN.on('exit', () => { motorN = null; enviar('motor', { ev: 'cerrado' }); }); motorN.on('error', (e) => { motorN = null; enviar('motor', { ev: 'error', texto: e.message }); });
+    motorN.stdout.on('data', (d) => { bufN += d.toString('utf8'); let i; while ((i = bufN.indexOf('\n')) >= 0) { const l = bufN.slice(0, i).trim(); bufN = bufN.slice(i + 1); if (l) { if (!l.includes('"ev": "pos"') && !l.includes('"ev":"pos"')) motorAnota('← ' + l); try { enviar('motor', JSON.parse(l)); } catch {} } } });
+    motorN.stdin.on('error', () => {}); motorN.on('exit', (cod, sen) => { motorN = null; const c = cod == null ? String(sen) : cod > 0x7fffffff || cod < 0 ? '0x' + (cod >>> 0).toString(16).toUpperCase() : String(cod); motorAnota('SE CIERRA, código ' + c); if (cod !== 0 || sen) motorDiag(motorVoluntario ? 'El motor no respondía y Studio lo cerró.' : 'El motor se cerró solo, código ' + c); enviar('motor', { ev: 'cerrado', codigo: c, bien: cod === 0 && !sen }); }); motorN.on('error', (e) => { motorN = null; enviar('motor', { ev: 'error', texto: e.message }); });
   }
   if (o && typeof o === 'object') { if (o.cmd === 'bounce' && o.archivo && o.archivo !== rutaExport && o.archivo !== rutaAnalisis) return { ok: false, error: 'Ruta de exportación no válida' };
     if (o.cmd === 'grabar') { try { const f = libre(enDir(o.dir, limpiar(o.nombre) || 'Toma.wav')); o = { cmd: 'grabar', archivo: f, canales: o.canales }; motorN.stdin.write(JSON.stringify(o) + '\n'); return { ok: true, archivo: path.basename(f) }; } catch (e) { return { ok: false, error: e.message }; } }
     if (o.cmd === 'proyecto' && o.dir) { try { o = { ...o, dirAudio: path.join(dirOk(o.dir), 'audio') }; delete o.dir; } catch (e) { return { ok: false, error: e.message }; } }
-    try { motorN.stdin.write(JSON.stringify(o) + '\n'); } catch (e) { return { ok: false, error: e.message }; } }
+    if (o.cmd !== 'midi') motorAnota('→ ' + motorResume(o)); try { motorN.stdin.write(JSON.stringify(o) + '\n'); } catch (e) { return { ok: false, error: e.message }; } }
   let version = null; try { version = fs.readFileSync(path.join(path.dirname(MAC ? path.resolve(r, '../../..') : r), 'version.txt'), 'utf8').trim(); } catch {}
   return { ok: true, version };
 });

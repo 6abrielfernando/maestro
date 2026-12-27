@@ -21,10 +21,10 @@ function refrescarValores(t) { $$(`[data-vol="${t.id}"]`).forEach((e) => { e.tex
 function ranurasInsert(t, compacto) {
   const c = el('div', { class: 'ranuras' });
   t.inserts.forEach((ins, i) => {
-    const abrirMenu = (e) => menuFlotante(e.currentTarget, [...Object.entries(FX).map(([k, f]) => [k === 'dineq' ? 'EQ dinámico / De-esser' : f.nombre, () => { antes(); t.inserts[i] = fxDefecto(k); if ((t.tipo === 'fx') && 'mezcla' in t.inserts[i].p) t.inserts[i].p.mezcla = 1; estructura(); abrirFx(t, i); }]), ['-'], [[icono('fx'), 'Plugin VST…'], async () => { const p = await elegirPlugin(false); if (!p) return; antes(); t.inserts[i] = { tipo: 'vst', id: p.id, nombre: p.nombre, on: true }; estructura(); if (!motorEsNativo()) aviso('Plugin añadido. Sonará al activar el motor nativo (menú Estudio).', 6000); }], ...(ins ? [['-'], ['Quitar efecto', () => { antes(); t.inserts[i] = null; cerrarPanel('fx'); estructura(); }]] : [])]);
+    const abrirMenu = (e) => menuFlotante(e.currentTarget, [...Object.entries(FX).map(([k, f]) => [k === 'dineq' ? 'EQ dinámico / De-esser' : f.nombre, () => { antes(); t.inserts[i] = fxDefecto(k); if ((t.tipo === 'fx') && 'mezcla' in t.inserts[i].p) t.inserts[i].p.mezcla = 1; estructura(); abrirFx(t, i); }]), ['-'], [[icono('fx'), 'Plugin VST…'], async () => { const p = await elegirPlugin(false); if (!p) return; antes(); t.inserts[i] = { tipo: 'vst', id: p.id, nombre: p.nombre, on: true }; estructura(); if (motorEsNativo()) abrirVst(t, i); else aviso('Plugin añadido. Sonará al activar el motor nativo (menú Estudio).', 6000); }], ...(ins ? [['-'], ['Quitar efecto', () => { antes(); t.inserts[i] = null; cerrarPanel('fx'); estructura(); }]] : [])]);
     c.append(el('div', { class: 'ranura' + (ins ? ' llena' : '') + (ins && ins.on === false ? ' off' : '') },
       ins ? el('button', { class: 'pot' + (ins.on !== false ? ' on' : ''), title: 'Activar / desactivar', text: '⏻', onclick: () => { antes(); ins.on = ins.on === false; estructura(); } }) : null,
-      el('button', { class: 'nom', text: ins ? (ins.tipo === 'vst' ? ins.nombre : ins.lim ? 'Limitador' : FX[ins.tipo].nombre) : compacto ? '' : 'Sin efecto', title: ins ? 'Clic: editar · clic derecho: cambiar' : 'Elegir efecto', onclick: (e) => (ins ? abrirFx(t, i) : abrirMenu(e)), oncontextmenu: (e) => { e.preventDefault(); abrirMenu(e); } }),
+      el('button', { class: 'nom', text: ins ? (ins.tipo === 'vst' ? (PLUG.apartados.has(ins.id) ? '⚠ ' : '') + ins.nombre : ins.lim ? 'Limitador' : FX[ins.tipo].nombre) : compacto ? '' : 'Sin efecto', title: ins?.tipo === 'vst' && PLUG.apartados.has(ins.id) ? PLUG.apartados.get(ins.id) + ' Está apartado: no suena. Clic: probar otra vez.' : ins ? 'Clic: editar · clic derecho: cambiar' : 'Elegir efecto', onclick: (e) => (ins ? abrirFx(t, i) : abrirMenu(e)), oncontextmenu: (e) => { e.preventDefault(); abrirMenu(e); } }),
       el('button', { class: 'mas', text: '▾', onclick: abrirMenu })));
   });
   return c;
@@ -59,9 +59,9 @@ function pintarInspector() {
     t.tipo === 'inst' ? el('label', { class: 'lin' }, el('span', { text: 'Salida MIDI' }), selec([{ v: '', t: 'Instrumento de la pista' }, ...(A.P.rack || []).map((r) => ({ v: r.id, t: 'Rack: ' + r.nombre }))], t.rack && pista(t.rack) ? t.rack : '', (v) => { antes(); if (v) { t.rack = v; t.canal ||= 1; } else { delete t.rack; delete t.canal; } estructura(); })) : null,
     t.tipo === 'inst' && t.rack && pista(t.rack) ? el('label', { class: 'lin' }, el('span', { text: 'Canal MIDI' }), selec([...Array(16)].map((_, i) => ({ v: String(i + 1), t: String(i + 1) })), String(t.canal || 1), (v) => { antes(); t.canal = +v; estructura(); })) : null,
     t.tipo === 'rack' ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), el('button', { class: 'ancho', text: 'Abrir ' + (t.vsti?.nombre || ''), onclick: () => abrirVst(t, -1) })) : null,
-    t.tipo === 'inst' && !(t.rack && pista(t.rack)) ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), selec([...Object.keys(SINTES), { v: '__vst', t: t.vsti ? 'VST: ' + t.vsti.nombre : 'Plugin VST…' }], t.vsti ? '__vst' : t.inst, async (v) => { if (v === '__vst') { const p = await elegirPlugin(true); if (p) { antes(); t.vsti = { id: p.id, nombre: p.nombre }; } } else { antes(); delete t.vsti; t.inst = v; if (v === 'Pads') { padsDe(t); setTimeout(() => abrirPads(t), 50); } } estructura(); })) : null,
+    t.tipo === 'inst' && !(t.rack && pista(t.rack)) ? el('label', { class: 'lin' }, el('span', { text: 'Instrumento' }), selec([...Object.keys(SINTES), { v: '__vst', t: t.vsti ? 'VST: ' + t.vsti.nombre : 'Plugin VST…' }], t.vsti ? '__vst' : t.inst, async (v) => { if (v === '__vst') { const p = await elegirPlugin(true); if (p) { antes(); t.vsti = { id: p.id, nombre: p.nombre }; estructura(); if (motorEsNativo()) abrirVst(t, -1); return; } } else { antes(); delete t.vsti; t.inst = v; if (v === 'Pads') { padsDe(t); setTimeout(() => abrirPads(t), 50); } } estructura(); })) : null,
     esPads(t) ? el('button', { class: 'ancho', text: '▦ Abrir los pads', title: '16 pads de muestras: arrastra audios y tócalos', onclick: () => abrirPads(t) }) : null,
-    t.tipo === 'inst' && t.vsti ? el('label', { class: 'lin' }, el('span', { text: '' }), el('button', { class: 'ancho', text: 'Abrir ' + t.vsti.nombre, onclick: () => abrirVst(t, -1) })) : null,
+    t.tipo === 'inst' && t.vsti ? el('label', { class: 'lin' }, el('span', { text: '' }), el('button', { class: 'ancho', text: (PLUG.apartados.has(t.vsti.id) ? '⚠ ' : 'Abrir ') + t.vsti.nombre, onclick: () => abrirVst(t, -1) })) : null,
     t.tipo === 'audio' ? el('label', { class: 'lin' }, el('span', { text: 'Entrada' }), selec(opcionesEntrada(t.entrada), t.entrada, (v) => { t.entrada = v; conectarMonitores(); })) : null));
   c.append(sec('Inserciones', ranurasInsert(t)));
   c.append(sec('Ecualizadores', el('div', { class: 'lin' }, el('button', { class: 'pot' + (t.eq.on ? ' on' : ''), text: '⏻', onclick: () => { antes(); t.eq.on = !t.eq.on; A.motor.ponerEq(t); pintarInspector(); } }), el('button', { class: 'ancho', text: 'Editar EQ…', onclick: () => abrirCanal(t) })), miniEq(t)));
@@ -114,6 +114,8 @@ function pintarMedidores() {
 setInterval(() => { if (A.motor && !A.motor.sonando) pintarMedidores(); }, 60);
 
 // ---------- paneles flotantes ----------
+/** Trae delante una ventana propia que ya estaba abierta (o minimizada) */
+const alFrente = (w, nombre) => { w.focus(); window.est.alFrente(nombre); };
 const paneles = {}, sueltos = {};
 function cerrarPanel(k) { paneles[k]?.cerrar(); }
 // Panel flotante. Con el botón ⧉ pasa a una ventana propia (para llevarlo a otra pantalla) y Studio recuerda esa elección.
@@ -123,7 +125,7 @@ function panel(k, tit, cuerpo, alCerrar) {
   const cab = p.querySelector('header'); cab.onpointerdown = (e) => { if (e.target.tagName === 'BUTTON' || p.classList.contains('suelto')) return; const vw = p.ownerDocument.defaultView || window, ox = e.clientX - p.offsetLeft, oy = e.clientY - p.offsetTop; cab.setPointerCapture(e.pointerId); cab.onpointermove = (m) => { p.style.left = clamp(m.clientX - ox, 0, vw.innerWidth - 80) + 'px'; p.style.top = clamp(m.clientY - oy, 0, vw.innerHeight - 40) + 'px'; }; cab.onpointerup = () => { cab.onpointermove = null; (panel.pos ||= {})[k] = { x: p.offsetLeft, y: p.offsetTop }; }; };
   paneles[k] = { el: p, tit, cerrar: (conservarVentana) => { p.remove(); delete paneles[k]; alCerrar?.(); if (!conservarVentana && sueltos[k]) { const w = sueltos[k]; delete sueltos[k]; const i = DOCS.indexOf(w.document); if (i > 0) DOCS.splice(i, 1); w.close(); } } };
   const w = sueltos[k] && !sueltos[k].closed ? sueltos[k] : null;
-  if (w) { p.classList.add('suelto'); w.document.body.append(p); w.document.title = tit + ' — Studio'; }
+  if (w) { p.classList.add('suelto'); w.document.body.append(p); w.document.title = tit + ' — Studio'; alFrente(w, 'studio-panel-' + k); }
   else { const vw = docActivo().defaultView || window; vw.document.body.append(p); const prev = panel.pos?.[k]; p.style.left = (prev?.x ?? Math.max(20, (vw.innerWidth - p.offsetWidth) / 2)) + 'px'; p.style.top = (prev?.y ?? Math.max(50, (vw.innerHeight - p.offsetHeight) / 3)) + 'px'; if (A.aj?.sueltos?.[k]) soltarPanel(k, true); }
   return p;
 }
@@ -138,7 +140,7 @@ function soltarPanel(k, sinRecordar) {
   const d = w.document; d.title = P.tit + ' — Studio'; d.documentElement.lang = 'es'; d.body.className = 'cuerpoSuelto';
   d.head.append(Object.assign(d.createElement('link'), { rel: 'stylesheet', href: new URL('estilo.css', location.href).href }));
   d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume()); soltarFoco(d); movilVigilar(d);
-  DOCS.push(d); sueltos[k] = w; P.el.classList.add('suelto'); d.body.append(P.el); if (!sinRecordar) recordar(true);
+  DOCS.push(d); ruedaFaders(d); sueltos[k] = w; P.el.classList.add('suelto'); d.body.append(P.el); if (!sinRecordar) recordar(true);
   let ult = null; const reloj = setInterval(() => {
     if (!w.closed) { if (w.outerWidth > 0) ult = { x: w.screenX, y: w.screenY }; return; }
     clearInterval(reloj); if (ult && !A.cerrando) { A.aj = { ...A.aj, limSueltos: { ...(A.aj?.limSueltos || {}), [k]: ult } }; window.est.ajustes({ limSueltos: A.aj.limSueltos }); }
@@ -159,7 +161,8 @@ function abrirFx(t, i) {
 
 // ---------- plugins VST (motor nativo) ----------
 // Primer paso del motor nativo: encuentra los plugins instalados, los carga y abre su ventana para probarlos.
-const PLUG = { lista: [], estado: '', cargado: null, pintar: null, fallidos: [], carpetas: '', buscando: false, ultimo: '', cortes: [], vigia: 0, visto: 0, reinicios: 0 };
+const PLUG = { lista: [], estado: '', cargado: null, pintar: null, fallidos: [], carpetas: '', buscando: false, ultimo: '', cortes: [], vigia: 0, visto: 0, reinicios: 0,
+  apartados: new Map(), listos: new Set(), cola: [], ventana: null, uno: false, caidas: [] };   // los de esta línea: ver «vigilancia de los plugins» en motor-nativo.js
 // La búsqueda de plugins se retoma sola: si un plugin cierra el motor, o lo deja colgado más de minuto y medio, Studio arranca el motor otra vez y sigue.
 // El motor aparta al culpable (lo deja anotado antes de analizarlo), así que no tropieza dos veces con el mismo.
 // Desde el motor 0.8.0 cada plugin se analiza en un proceso aparte y el motor ya no se cierra; esto queda como red de seguridad.
@@ -176,9 +179,9 @@ window.est.al('motor', (e) => {
   else if (e.ev === 'escaneo') { PLUG.estado = `Buscando plugins ${e.formato}…` + (e.archivos ? ` ${e.archivos} archivos por mirar.` : ''); PLUG.carpetas = e.carpetas || ''; PLUG.visto = Date.now(); }
   else if (e.ev === 'escaneo-fin') plugFinBusqueda();
   else if (e.ev === 'escaneando') { PLUG.estado = `Buscando… ${e.archivo} (${Math.round(e.progreso * 100)} %)` + (PLUG.cortes.length ? ` · apartados: ${PLUG.cortes.length}` : ''); PLUG.ultimo = e.archivo; PLUG.visto = Date.now(); }
-  else if (e.ev === 'lista') { PLUG.lista = e.plugins.sort((a, b) => a.nombre.localeCompare(b.nombre)); PLUG.estado = PLUG.lista.length ? `${PLUG.lista.length} plugins` : 'Sin plugins todavía: pulsa «Buscar plugins instalados».'; }
-  else if (e.ev === 'cargado') { PLUG.cargado = e; PLUG.estado = `${e.nombre} cargado · ${e.frecuencia / 1000} kHz · bloque ${e.bloque}`; }
-  else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') { if (PLUG.buscando) plugRetomar(); else PLUG.estado = 'El motor se ha cerrado.'; } }
+  else if (e.ev === 'lista') { PLUG.ventana = null; PLUG.lista = e.plugins.sort((a, b) => a.nombre.localeCompare(b.nombre)); PLUG.estado = PLUG.lista.length ? `${PLUG.lista.length} plugins` : 'Sin plugins todavía: pulsa «Buscar plugins instalados».'; }
+  else if (e.ev === 'cargado') { PLUG.probando = null; PLUG.cargado = e; PLUG.estado = `${e.nombre} cargado · ${e.frecuencia / 1000} kHz · bloque ${e.bloque}`; }
+  else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') { if (PLUG.buscando) { PLUG.listos.clear(); PLUG.cola = []; plugRetomar(); } else { PLUG.estado = 'El motor se ha cerrado.'; plugCaida(e); } } }
   else if (e.ev === 'error' || e.ev === 'aviso') { PLUG.estado = e.texto; aviso(e.texto, 7000); }
   else if (e.ev === 'plugin-fallido') { const n = String(e.archivo || '').split(/[\\/]/).pop(), txt = n + (e.motivo ? ` (${e.motivo})` : ''); if (n && !PLUG.fallidos.some((x) => x.startsWith(n))) PLUG.fallidos.push(txt); }
   else if (e.ev === 'pos') { if (A.motor?.nativo) A.motor.alPos(e); return; }
@@ -189,7 +192,7 @@ window.est.al('motor', (e) => {
   else if (e.ev === 'grabando') return;
   else if (e.ev === 'dispositivos') { MotorNativo.alDispositivos?.(e); return; }
   else if (e.ev === 'entradas') { const c = Array.isArray(e.canales) ? e.canales.map(String).slice(0, 64) : []; if (c.length && JSON.stringify(c) !== JSON.stringify(A.aj.entradasNat || [])) window.est.ajustes({ entradasNat: c }).then((a) => { A.aj = a; }); MotorNativo.alEntradas?.(c); return; }
-  else if (e.ev === 'proyecto') { if (e.fallos) aviso('Motor nativo: ' + e.fallos, 9000); return; }
+  else if (e.ev === 'proyecto') { plugCargado(); const f = String(e.fallos || '').split(' · ').filter((x) => x && !/^Plugin no encontrado: *$/.test(x)).join(' · '); if (f) aviso('Motor nativo: ' + f, 9000); return; }   // los apartados viajan sin nombre: ya se avisó
   PLUG.pintar?.();
 });
 async function ordenMotor(o) {
@@ -227,7 +230,7 @@ async function abrirPlugins() {
     if (PLUG.estado === 'falta') { estado.textContent = ''; lista.innerHTML = ''; lista.append(el('div', { class: 'vacio', text: 'El motor nativo no está instalado y no se pudo descargar. Comprueba la conexión a internet y vuelve a abrir este panel. Si todavía no hay motor publicado para este sistema, hay que compilarlo una vez.' })); pie.innerHTML = ''; return; }
     estado.textContent = PLUG.estado; lista.innerHTML = ''; const q = filtro.value.trim().toLowerCase();
     for (const p of PLUG.lista) { if (q && !(p.nombre + ' ' + p.fabricante).toLowerCase().includes(q)) continue;
-      lista.append(el('div', { class: 'plFila' + (PLUG.cargado?.nombre === p.nombre ? ' on' : '') }, icono(p.instrumento ? 'inst' : 'fx'), el('b', { text: p.nombre }), el('span', { class: 'nota', text: p.fabricante }), el('span', { class: 'plFmt', text: p.formato }), el('button', { text: 'Probar', title: 'Carga el plugin y abre su ventana', onclick: () => ordenMotor({ cmd: 'cargar', id: p.id }) }))); }
+      lista.append(el('div', { class: 'plFila' + (PLUG.cargado?.nombre === p.nombre ? ' on' : '') }, icono(p.instrumento ? 'inst' : 'fx'), el('b', { text: p.nombre }), el('span', { class: 'nota', text: p.fabricante }), el('span', { class: 'plFmt', text: p.formato }), el('button', { text: 'Probar', title: 'Carga el plugin y abre su ventana', onclick: () => { PLUG.probando = { nombre: p.nombre }; ordenMotor({ cmd: 'cargar', id: p.id }); } }))); }
     pie.innerHTML = '';
     // Lo que la búsqueda encontró pero no pudo cargar, y dónde buscó: así se ve por qué falta un plugin
     if (!PLUG.buscando && PLUG.cortes.length) pie.append(el('div', { class: 'nota', style: 'flex-basis:100%;color:#fca5a5', text: `Cerraron o colgaron el motor durante la búsqueda (${PLUG.cortes.length}) y quedan apartados: ${PLUG.cortes.slice(0, 40).join(', ')}.` }));
@@ -242,6 +245,15 @@ async function abrirPlugins() {
 // ---------- rueda del ratón y campos que responden en vivo ----------
 /** Cuántos pasos pide la rueda (positivo: hacia arriba). Con Mayús algunos sistemas mandan el giro en horizontal. */
 const pasoRueda = (e) => -(e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1) / 100;
+/** Rueda sobre cualquier fader o deslizador (o sobre su vúmetro): lo mueve. Un 1 % del recorrido por paso (medio dB en los volúmenes); con Mayús, más fino. Al parar cuenta como si se soltara. */
+function ruedaFaders(d) {
+  d.addEventListener('wheel', (e) => {
+    const i = e.target.closest?.('input[type=range]') || e.target.closest?.('.faderM')?.querySelector('input[type=range]'); if (!i || i.disabled || e.ctrlKey || e.metaKey) return; e.preventDefault(); e.stopPropagation();
+    const a = +i.min || 0, b = i.max === '' ? 100 : +i.max, paso = +i.step || 0; i._r = clamp((i._rt ? i._r : +i.value) + pasoRueda(e) * Math.max(paso >= (b - a) / 100 ? paso : 0, (b - a) / 100) * (e.shiftKey ? 0.2 : 1), a, b);
+    const antes = i.value; i.value = i._r; if (i.value !== antes) i.dispatchEvent(new Event('input', { bubbles: true })); clearTimeout(i._rt); i._rt = setTimeout(() => { i._rt = 0; i.dispatchEvent(new Event('change', { bubbles: true })); }, 450);
+  }, { passive: false, capture: true });
+}
+ruedaFaders(document);
 /** Un giro seguido de rueda es un solo paso de deshacer */
 const gestoRueda = (() => { let quien = null, cuando = 0; return (k) => { const ya = performance.now(); if (k !== quien || ya - cuando > 900) antes(); quien = k; cuando = ya; }; })();
 /** Campo numérico: rueda encima, arrastre vertical, flechas o escribir y Entrar. o: { valor(), min, max, paso, log, fmt(v), cambio(v), titulo } */
@@ -420,11 +432,14 @@ function abrirCanal(t) {
   cv.onwheel = (e) => { e.preventDefault(); const c = bandaEn(posEq(e)), i = c < 0 ? sel : c, b = t.eq.bandas[i], d = pasoRueda(e); if (c >= 0) elige(c); gestoRueda(cv); enciende(i);
     if (e.ctrlKey || e.metaKey) b.f = clamp(b.f * 1.05 ** d, 20, 20000); else if ((e.shiftKey || !usaQ(b)) && usaG(b)) b.g = clamp(b.g + d * 0.5, -G_MAX, G_MAX); else if (usaQ(b)) b.q = clamp(b.q * 1.12 ** d, 0.1, 18); cambia(i); };
   const eqOn = el('button', { class: 'pot' + (t.eq.on ? ' on' : ''), text: '⏻ EQ', onclick: () => { antes(); t.eq.on = !t.eq.on; A.motor.ponerEq(t); eqOn.classList.toggle('on', t.eq.on); pintarInspector(); } });
+  // Inserciones y envíos: se rehacen cada vez que cambia el proyecto. Antes se dibujaban una sola vez y un plugin recién puesto no aparecía aquí
+  let colC; const pintarColC = () => colC.replaceChildren(el('h4', { text: 'Inserciones' }), ranurasInsert(t), el('h4', { text: 'Envíos' }), ranurasEnvio(t));
   const cuerpo = el('div', { class: 'canal' },
-    el('div', { class: 'colC' }, el('h4', { text: 'Inserciones' }), ranurasInsert(t), el('h4', { text: 'Envíos' }), ranurasEnvio(t)),
+    (colC = el('div', { class: 'colC' })),
     el('div', { class: 'colEq' }, el('div', { class: 'lin' }, eqOn, el('span', { class: 'nota', text: 'Arrastra los puntos · rueda: Q · Mayús + rueda: ganancia · Ctrl + rueda: frecuencia' }), el('button', { text: 'Restablecer', onclick: () => { antes(); t.eq = eqDefecto(); A.motor.ponerEq(t); pintarBandas(); pintarInspector(); } })), cv, filaBandas),
     el('div', { class: 'colF' }, el('h4', { text: t.nombre }), el('div', { class: 'faderM' }, desliz({ min: 0, max: 1, valor: dbAFader(t.vol), clase: 'fader', doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') }), (MED.canal = { id: t.id, cv: el('canvas', { class: 'med', width: 16, height: 240 }) }).cv), el('div', { class: 'val db', 'data-vol': t.id, text: fmtDb(t.vol) })));
   const pCanal = panel('canal', `Configuraciones de canal — ${t.nombre}`, cuerpo, () => { cancelAnimationFrame(raf); if (an) try { s.post.disconnect(an); } catch {} soltarEspectro(clave); if (PUENTE.canal === t.id) PUENTE.canal = null; });
+  pintarColC(); paneles.canal.refrescar = () => { if (pista(t.id) === t && !colC.contains(colC.ownerDocument.activeElement?.closest('select, input'))) pintarColC(); };
   // Icono pequeño: abrir este canal en la consola de Respondo (iPad). Solo aparece si Respondo está escuchando.
   window.est.puenteRespondo().then((hay) => { const h = pCanal?.querySelector('header'); if (!hay || !h || h.querySelector('.aConsola')) return; h.insertBefore(el('button', { class: 'aConsola', text: '📱', title: 'Abrir este canal en la consola de Respondo', onclick: () => canalAConsola(t) }), h.querySelector('button')); });
   if (s) { an = A.ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0.8; s.post.connect(an); datos = new Float32Array(an.frequencyBinCount); }
@@ -454,7 +469,7 @@ const ZONAS = { mezcla: ['zMezcla', 'MixConsole'], editor: ['zEditor', 'Editor']
 A.aparte = {};
 // cual: 'mezcla' | 'editor' | null (mostrar u ocultar) | undefined (solo refrescar)
 function zonaInferior(cual, abrir) {
-  if (cual && A.aparte[cual]) { A.aparte[cual].focus(); cual = undefined; }
+  if (cual && A.aparte[cual]) { alFrente(A.aparte[cual], 'studio-' + cual); cual = undefined; }
   else if (cual && A.aj?.aparte?.[cual]) return separar(cual);
   const z = $('inferior'), oculta = z.classList.contains('oculta'), libres = Object.keys(ZONAS).filter((k) => !A.aparte[k]);
   if (cual === null) z.classList.toggle('oculta'); else if (cual && abrir && !oculta && A.zonaInf === cual && cual === 'mezcla') z.classList.add('oculta'); else if (cual) { z.classList.remove('oculta'); A.zonaInf = cual; }
@@ -469,13 +484,13 @@ function zonaInferior(cual, abrir) {
 // Saca el MixConsole o el editor a una ventana propia, que se puede llevar a otra pantalla. Al cerrarla, vuelve a la zona inferior.
 const limDe = (w) => ({ x: w.screenX, y: w.screenY, w: w.outerWidth, h: w.outerHeight });
 function separar(z, lim) {
-  if (A.aparte[z]) return A.aparte[z].focus();
+  if (A.aparte[z]) return alFrente(A.aparte[z], 'studio-' + z);
   const l = lim || A.aj?.limAparte?.[z], ok = l && [l.x, l.y, l.w, l.h].every(Number.isFinite);
   const [id, tit] = ZONAS[z], nodo = $(id), w = window.open('', 'studio-' + z, ok ? `left=${l.x},top=${l.y},width=${Math.max(480, l.w)},height=${Math.max(220, l.h)}` : z === 'mezcla' ? 'width=1200,height=520' : 'width=1300,height=620');
   if (!w) return aviso('No se pudo abrir la ventana.');
   const d = w.document; d.title = tit + ' — Studio'; d.documentElement.lang = 'es';
   d.head.append(Object.assign(d.createElement('link'), { rel: 'stylesheet', href: new URL('estilo.css', location.href).href }));
-  nodo.hidden = false; d.body.append(nodo); DOCS.push(d); A.aparte[z] = w;
+  nodo.hidden = false; d.body.append(nodo); DOCS.push(d); ruedaFaders(d); A.aparte[z] = w;
   d.addEventListener('keydown', teclaGlobal); d.addEventListener('pointerdown', () => A.ctx?.resume()); soltarFoco(d); movilVigilar(d);
   w.addEventListener('resize', () => { pintar(); A.editor?.dibujar(); });
   let reloj = 0, ult = null;
@@ -484,7 +499,8 @@ function separar(z, lim) {
     if (ult && !A.cerrando) { A.aj = { ...A.aj, limAparte: { ...(A.aj?.limAparte || {}), [z]: ult } }; window.est.ajustes({ limAparte: A.aj.limAparte }); }
     for (const k in paneles) if (paneles[k].el.ownerDocument === d) paneles[k].cerrar(true);
     d.querySelectorAll('.menu,.velo').forEach((m) => m.remove()); DOCS.splice(DOCS.indexOf(d), 1);
-    $('inferior').append(nodo); if (!A.cerrando) recordarAparte(z, false); A.zonaInf = z; $('inferior').classList.remove('oculta'); zonaInferior();
+    $('inferior').append(nodo); if (A.porEntrar === z) { A.porEntrar = null; return zonaInferior(); }   // cerrada con Entrar: abajo no cambia nada
+    if (!A.cerrando) recordarAparte(z, false); A.zonaInf = z; $('inferior').classList.remove('oculta'); zonaInferior();
   };
   reloj = setInterval(() => { if (w.closed) volver(); else if (w.outerWidth > 0) ult = limDe(w); }, 250);
   recordarAparte(z, true); zonaInferior(); if (z === 'editor') A.focoEditor = true;
@@ -515,8 +531,15 @@ $('tirador').onpointerdown = (e) => { const z = $('inferior'), y0 = e.clientY, h
 
 // ---------- editores ----------
 function cerrarEditor() { A.editor?.cerrar?.(); A.editor = null; $('zEditor').innerHTML = '<div class="vacio">Haz doble clic en un evento para editarlo: MIDI en el editor de teclas, audio en el editor de muestras (AudioWarp, VariAudio y hitpoints).</div>'; $('tituloEditor').textContent = ''; }
+const editorALaVista = () => !!A.editor && (!!A.aparte.editor || (A.zonaInf === 'editor' && !$('inferior').classList.contains('oculta')));
+/** Cierra el editor y deja la zona de abajo como estaba antes de abrirlo: oculta, o con el mezclador */
+function ocultarEditor() {
+  if (!A.editor) return; const era = A.antesEditor; A.antesEditor = null; cerrarEditor();
+  if (A.aparte.editor) { const w = A.aparte.editor; A.porEntrar = 'editor'; w.close(); return; }   // en ventana propia: se cierra, y el próximo editor vuelve a abrirse en ella
+  if (era?.mezcla) zonaInferior('mezcla'); else { $('inferior').classList.add('oculta'); zonaInferior(); } $('lienzo').focus?.();
+}
 function abrirEditor(c, modo) {
-  const t = pistaDeClip(c.id); if (!t) return; A.editor?.cerrar?.(); $('zEditor').innerHTML = '';
+  const t = pistaDeClip(c.id); if (!t) return; if (!editorALaVista()) A.antesEditor = { mezcla: A.zonaInf === 'mezcla' && !A.aparte.mezcla && !$('inferior').classList.contains('oculta') }; A.editor?.cerrar?.(); $('zEditor').innerHTML = '';
   A.editor = t.tipo === 'inst' ? crearEditorTeclas($('zEditor'), t, c) : crearEditorAudio($('zEditor'), t, c, modo);
   $('tituloEditor').textContent = `${t.tipo === 'inst' ? 'Editor de teclas' : 'Editor de muestras'} — ${c.nombre || t.nombre}`; zonaInferior('editor');
   if (seguirOn()) A.editor.seguir?.();   // se abre donde está la línea de reproducción

@@ -15,17 +15,17 @@ class MotorNativo {
     const nombre = await window.est.escribirAudio(A.dir, `_proc-${c.id}.wav`, aWav(buf, 24)); MotorNativo.procesados.set(c.id, { firma, nombre, dir: A.dir }); return nombre;
   }
   async enviarYa() {
-    clearTimeout(this.tEnv); if (!A.dir) return; const pistas = [], libres = sinMute(this.P), conP = (l) => (l || []).map((x) => (x && A.dqEscucha?.ins === x ? { ...x, p: pMotor(x) } : x));
+    clearTimeout(this.tEnv); if (!A.dir) return; const plan = plugPlan(this.P), fuera = (id) => plan.fuera.has(id), pistas = [], libres = sinMute(this.P), conP = (l) => (l || []).map((x) => (x?.tipo === 'vst' && fuera(x.id) ? null : x && A.dqEscucha?.ins === x ? { ...x, p: pMotor(x) } : x));
     for (const t of this.P.pistas) {
       let clips = []; const libre = libres.has(t.id);
       if (t.tipo === 'audio') for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout, cin: c.cin | 0, cout: c.cout | 0 }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
       else if (t.tipo === 'inst') clips = t.clips.map((c) => ({ ini: c.ini, len: c.len, notas: c.notas, mute: c.mute }));
       const enRack = t.tipo === 'inst' && t.rack && (this.P.rack || []).some((r) => r.id === t.rack);
-      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: !!t.mute && !libre, solo: t.solo, out: t.out, envios: t.envios, inserts: conP(t.inserts), vsti: enRack ? undefined : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, pads: esPads(t) ? padsDe(t).map((p, i) => (p && p.proc ? { i, archivo: p.proc, gan: p.gan, pan: p.pan, tono: p.tono, grupo: p.grupo, mantener: p.modo === 'mantener', sens: p.sens ?? 1, ...(p.capas?.length ? { capas: p.capas.filter((c) => c.proc).map((c) => ({ archivo: c.proc, hasta: c.hasta, gan: c.gan || 0 })) } : {}) } : null)).filter(Boolean) : undefined, monitor: t.tipo === 'audio' && !!t.monitor, entrada: t.entrada, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
+      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: !!t.mute && !libre, solo: t.solo, out: t.out, envios: t.envios, inserts: conP(t.inserts), vsti: enRack ? undefined : t.vsti && fuera(t.vsti.id) ? { id: '' } : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, pads: esPads(t) ? padsDe(t).map((p, i) => (p && p.proc ? { i, archivo: p.proc, gan: p.gan, pan: p.pan, tono: p.tono, grupo: p.grupo, mantener: p.modo === 'mantener', sens: p.sens ?? 1, ...(p.capas?.length ? { capas: p.capas.filter((c) => c.proc).map((c) => ({ archivo: c.proc, hasta: c.hasta, gan: c.gan || 0 })) } : {}) } : null)).filter(Boolean) : undefined, monitor: t.tipo === 'audio' && !!t.monitor, entrada: t.entrada, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
     }
     // Instrumentos del rack (F11): cada uno es un canal de mezcla que recibe las notas de las pistas asignadas
-    for (const r of this.P.rack || []) pistas.push({ id: r.id, tipo: 'rack', vol: r.vol, pan: r.pan, mute: !!r.mute && !libres.has(r.id), solo: r.solo, out: r.out, envios: r.envios, inserts: conP(r.inserts), vsti: r.on === false ? undefined : r.vsti, eq: r.eq, auto: r.auto, clips: [] });
-    await this.orden({ cmd: 'proyecto', dir: A.dir, p: { bpm: this.P.bpm, compas: this.P.compas, metronomo: !!this.P.metronomo, master: { vol: this.P.master.vol }, pistas } }); if (this.an) this.orden({ cmd: 'analizar', ...this.an });
+    for (const r of this.P.rack || []) pistas.push({ id: r.id, tipo: 'rack', vol: r.vol, pan: r.pan, mute: !!r.mute && !libres.has(r.id), solo: r.solo, out: r.out, envios: r.envios, inserts: conP(r.inserts), vsti: r.on === false ? undefined : r.vsti && fuera(r.vsti.id) ? { id: '' } : r.vsti, eq: r.eq, auto: r.auto, clips: [] });
+    plugEspera(plan.nuevos); await this.orden({ cmd: 'proyecto', dir: A.dir, p: { bpm: this.P.bpm, compas: this.P.compas, metronomo: !!this.P.metronomo, master: { vol: this.P.master.vol }, pistas } }); if (this.an) this.orden({ cmd: 'analizar', ...this.an });
   }
   posBeat() { return this.sonando ? this.ultimo.beat + (performance.now() - this.ultimo.t) / 1000 * this.P.bpm / 60 : this.b0; }
   play(b) { this.b0 = Math.max(0, b); this.sonando = true; this.ultimo = { beat: this.b0, t: performance.now() }; const turno = (this.turno = (this.turno || 0) + 1); this.enviarYa().then(() => { if (this.sonando && turno === this.turno) this.orden({ cmd: 'play', beat: this.b0 }); }); }
@@ -78,7 +78,42 @@ async function elegirPlugin(instrumentos) {
 }
 async function abrirVst(t, ranura) {
   if (!motorEsNativo()) return aviso('Los plugins VST suenan con el motor nativo, y ahora no está disponible. Studio lo descarga solo cuando hay conexión.', 8000);
-  await A.motor.enviarYa(); window.est.motorOrden({ cmd: 'editor', pista: t.id, ranura });
+  const x = ranura < 0 ? t.vsti : t.inserts[ranura]; if (!x) return; const nombre = x.nombre || 'El plugin';
+  if (PLUG.apartados.has(x.id)) { if ((await window.est.confirmar(`«${nombre}» está apartado`, PLUG.apartados.get(x.id) + ' Mientras siga apartado, el resto del proyecto suena.', ['Probar otra vez', 'Cancelar'])) !== 0) return; PLUG.apartados.delete(x.id); todo(); }
+  await A.motor.enviarYa(); PLUG.ventana = { nombre, desde: Date.now() }; plugVigila(); await window.est.motorOrden({ cmd: 'editor', pista: t.id, ranura }); window.est.motorOrden({ cmd: 'lista' });   // la lista llega después de abrir la ventana: es la señal de que respondió
+}
+
+// ---------- vigilancia de los plugins ----------
+// Un plugin puede cerrar el motor o dejarlo parado al cargarse. Studio sabe cuáles está cargando: si pasa algo, lo dice, aparta al culpable y el resto vuelve a sonar.
+/** Qué plugins del proyecto se cargan ahora y cuáles se quedan fuera (los apartados y, si se busca al culpable, todos menos el siguiente) */
+function plugPlan(P) {
+  const vistos = new Map(); for (const { o, callado } of plugsDe(P)) if (!callado) vistos.set(o.id, o.nombre || 'Plugin'); for (const id of PLUG.listos) if (!vistos.has(id)) PLUG.listos.delete(id); const fuera = new Set([...vistos.keys()].filter((id) => PLUG.apartados.has(id)));
+  let nuevos = [...vistos].filter(([id]) => !fuera.has(id) && !PLUG.listos.has(id)); if (PLUG.uno && nuevos.length > 1) { nuevos.slice(1).forEach(([id]) => fuera.add(id)); nuevos = nuevos.slice(0, 1); } return { fuera, nuevos };
+}
+function plugEspera(nuevos) { PLUG.cola.push({ nuevos, desde: Date.now() }); if (nuevos.length) plugVigila(); }
+const plugNombres = (l) => [...new Set(l.map(([, n]) => n))].map((n) => `«${n}»`).join(', ');
+/** El motor terminó de cargar un proyecto: los plugins que iban dentro están bien */
+function plugCargado() {
+  const c = PLUG.cola.shift(); if (PLUG.cola[0]) PLUG.cola[0].desde = Date.now(); if (!c) return; c.nuevos.forEach(([id]) => PLUG.listos.add(id));
+  if (PLUG.uno && !PLUG.cola.length) { const quedan = plugsDe(A.P).some(({ o, callado }) => !callado && !PLUG.apartados.has(o.id) && !PLUG.listos.has(o.id)); if (quedan) A.motor.enviar?.(); else PLUG.uno = false; }
+}
+/** Si tarda, avisa; si tarda mucho, ofrece apartarlo */
+function plugVigila() {
+  if (PLUG.reloj) return; PLUG.reloj = setInterval(async () => {
+    const c = PLUG.cola.find((q) => q.nuevos.length), w = PLUG.ventana, q = c && c === PLUG.cola[0] ? c : w; if (!c && !w) { clearInterval(PLUG.reloj); PLUG.reloj = 0; return; } if (!q || q.pregunta || PLUG.buscando) return;
+    const seg = (Date.now() - q.desde) / 1000, n = q.nuevos ? plugNombres(q.nuevos) : `«${q.nombre}»`;
+    if (seg > 10 && !q.avisado) { q.avisado = true; window.est.motorDiag('Tarda en cargar: ' + n); aviso(`${n} sigue cargando. Si está preguntando algo, su ventana puede estar detrás de Studio.`, 12000); }
+    if (seg > 60) { q.pregunta = true; const r = await window.est.confirmar(`${n} lleva un minuto sin responder`, 'Puedes esperar, o apartarlo para que el resto del proyecto vuelva a sonar. Mira antes si hay una ventana suya detrás de Studio.', ['Seguir esperando', 'Apartarlo']); q.pregunta = false; q.desde = Date.now(); if (r === 1 && (PLUG.cola.includes(q) || PLUG.ventana === q)) { q.colgado = true; window.est.motorMatar(); } }
+  }, 1000);
+}
+/** El motor se cerró sin que nadie se lo pidiera */
+function plugCaida(e) {
+  const c = PLUG.cola.find((q) => q.nuevos.length), l = c?.nuevos || [], w = PLUG.ventana, probando = PLUG.probando, codigo = e.codigo && !e.bien ? ` (código ${e.codigo})` : ''; PLUG.cola = []; PLUG.ventana = PLUG.probando = null; PLUG.listos.clear(); if (A.saliendo || !A.motor?.nativo) return;
+  if (A.motor.sonando) { A.motor.sonando = false; A.motor.niveles = {}; pintarTransporte(); } PLUG.caidas = [...PLUG.caidas.filter((t) => Date.now() - t < 60000), Date.now()]; const nota = ' El detalle está en Descargas, en «Studio-motor-diagnostico.txt».';
+  if (l.length === 1) { const [id, n] = l[0], txt = c.colgado ? `«${n}» se quedó sin responder al cargarse.` : `«${n}» cerró el motor de audio al cargarse${codigo}.`; PLUG.apartados.set(id, txt); aviso(txt + ' Lo aparto para que el resto suene.' + nota, 14000); }
+  else if (l.length) { PLUG.uno = true; aviso('Un plugin cerró el motor de audio. Los cargo de uno en uno para saber cuál es.', 8000); }
+  else aviso((w || probando ? `«${(w || probando).nombre}» ${w?.colgado ? 'se quedó sin responder' : 'cerró el motor de audio' + codigo} al abrir su ventana.` + nota : `El motor de audio se cerró${codigo}.`) + ' Lo arranco otra vez.', 12000);
+  if (PLUG.caidas.length > 8) return aviso('El motor de audio se cierra una y otra vez. Guarda el proyecto y reinicia Studio.' + nota, 15000); todo(); setTimeout(() => A.motor?.enviar?.(), 500);
 }
 
 // ---------- Instrumentos VST (rack, F11): se cargan aquí y las pistas de instrumento les mandan sus notas por un canal MIDI ----------

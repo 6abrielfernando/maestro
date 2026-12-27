@@ -59,7 +59,7 @@ let curVisto = -1;
 function pintar() { if (pendiente) return; pendiente = true; requestAnimationFrame(() => { pendiente = false; dibujarArreglo(); if (A.editor) { if (A.cursor !== curVisto) { curVisto = A.cursor; if (seguirOn() && !A.editor.arr) A.editor.seguir?.(); } A.editor.dibujar(); } }); }
 /** Cambió la estructura (pistas, ruteo, inserts): se rehace el grafo de audio y la interfaz. */
 function estructura() { const s = A.motor.sonando, p = A.motor.posBeat(); if (s) A.motor.stop(); A.motor.construir(); if (s) A.motor.play(p); conectarMonitores(); todo(); }
-function todo() { pintarCabeceras(); pintarInspector(); pintarMezclador(); pintarTransporte(); pintar(); titulo(); }
+function todo() { pintarCabeceras(); pintarInspector(); pintarMezclador(); paneles.canal?.refrescar?.(); pintarTransporte(); pintar(); titulo(); }
 function estado(t) { $('estado').textContent = t || ''; }
 let tAviso;
 function aviso(t, ms = 6000) { const a = $('aviso'); a.textContent = t; a.classList.add('on'); clearTimeout(tAviso); tAviso = setTimeout(() => a.classList.remove('on'), ms); }
@@ -720,7 +720,7 @@ const ATAJOS = [
   ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
   ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'quitaMutes', 'Quitar todos los enmudecidos', []], ['Pista', 'quitaSolos', 'Quitar todos los solos', []], ['Pista', 'pistaBorrar', 'Suprimir las pistas seleccionadas', []], ['Pista', 'carpetaSel', 'Nueva carpeta con las pistas seleccionadas', []], ['Pista', 'congelar', 'Congelar o descongelar las pistas seleccionadas', []], ['Pista', 'congelarTodo', 'Congelar todos los instrumentos VST', []], ['Pista', 'descongelarTodo', 'Descongelar todas las pistas', []], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
   ['Audio', 'editorAudio', 'Abrir editor de muestras', []], ['Audio', 'hitpoints', 'Hitpoints', []], ['Audio', 'variaudio', 'VariAudio', []], ['Audio', 'detectarTempo', 'Detectar tempo', []], ['Audio', 'separar', 'Separar en pistas (IA)', []], ['Audio', 'aMidi', 'Audio a MIDI (IA)', []], ['Audio', 'editorTeclas', 'Abrir editor de teclas', []],
-  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'asistente', 'Asistente IA', ['Ctrl+Alt+A']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
+  ['Ventanas', 'mezclador', 'MixConsole', ['F3']], ['Ventanas', 'mezclaVentana', 'MixConsole en ventana aparte', ['Alt+F3']], ['Ventanas', 'editorVentana', 'Editor en ventana aparte', []], ['Ventanas', 'zonaInf', 'Mostrar / ocultar zona inferior', ['Ctrl+Alt+E']], ['Ventanas', 'cerrarEd', 'Cerrar el editor de abajo (teclas, muestras, AudioWarp, VariAudio)', ['Enter', 'NumIntro']], ['Ventanas', 'rack', 'Instrumentos VST', ['F11']], ['Ventanas', 'asistente', 'Asistente IA', ['Ctrl+Alt+A']], ['Ventanas', 'plugins', 'Plugins VST', []], ['Ventanas', 'tempo', 'Tempo y compás…', []], ['Ventanas', 'atajos', 'Atajos de teclado', []],
 ];
 // Órdenes que no pasan por el menú
 const ACC = {
@@ -731,7 +731,7 @@ const ACC = {
   zoomMas: () => zoomTeclado(1.3), zoomMenos: () => zoomTeclado(1 / 1.3),
   pistaMute: () => conmutarSel('mute'), fundidoCruzado: () => fundidoCruzado(),
   quitaMutes: () => quitarTodos('mute'), quitaSolos: () => quitarTodos('solo'), pistaBorrar: () => borrarPistas(), carpetaSel: () => carpetaConSel(), congelar: () => congelarSel(), congelarTodo: () => congelarTodo(), descongelarTodo: () => descongelarPistas(A.P.pistas.filter((t) => t.congelado)),
-  pistaSolo: () => conmutarSel('solo'),
+  pistaSolo: () => conmutarSel('solo'), cerrarEd: () => ocultarEditor(),
 };
 function zoomTeclado(f) { if (A.focoEditor && A.editor?.zoomTecla) return A.editor.zoomTecla(f);   // con el editor activo, el zoom es del editor
   const c = A.cursor, x = (c - A.scrollX) * A.zoom; A.zoom = clamp(A.zoom * f, 2, 600); A.scrollX = Math.max(0, c - x / A.zoom); pintar(); }
@@ -778,7 +778,8 @@ const teclaGlobal = (e) => {
   const ctrl = MAC ? e.metaKey : e.ctrlKey;
   if (A.focoEditor && A.editor?.tecla && !ctrl && A.editor.tecla(e)) { e.preventDefault(); return; }
   const combo = comboDe(e); if (!combo) return;
-  const id = mapaAtajos()[combo]; if (id) { e.preventDefault(); (ACC[id] || (() => comando(id)))(); return; }
+  const id = mapaAtajos()[combo]; if (id === 'cerrarEd' && (!editorALaVista() || e.target.closest?.('.panel, .velo, .menu'))) return;   // Entrar en un botón de un panel o de un diálogo sigue siendo pulsarlo
+  if (id) { e.preventDefault(); (ACC[id] || (() => comando(id)))(); return; }
   if (ctrl || e.altKey) return;
   const t = pista(A.selPista);
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const pv = pistasVista(), i = pv.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1); if (pv[i]) { A.selPista = pv[i].id; focoPista(); todo(); } e.preventDefault(); }
