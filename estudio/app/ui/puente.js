@@ -143,7 +143,7 @@ const PUENTE_ORDENES = {
     return { ok: true, pos: +b.toFixed(3) };
   },
   transportar({ semis }) { const n = transportar(+semis); return { ok: n > 0, notas: n, error: n ? undefined : 'Selecciona un evento MIDI o una pista de instrumento.' }; },
-  herramienta({ id }) { if (!HERR.some((h) => h[0] === id)) throw new Error('Herramienta desconocida.'); A.herramienta = id; pintarHerramientas(); return { ok: true }; },
+  herramienta({ id }) { if (!HERR.some((h) => h[0] === id)) throw new Error('Herramienta desconocida.'); elegirHerr(id); return { ok: true }; },
   // Editor de canal en la consola: EQ, inserciones propias y envíos
   canal({ id }) {
     const t = puentePista(id || PUENTE.canal || A.selPista), ds = [...A.P.pistas.filter((x) => x.tipo === 'fx' || x.tipo === 'grupo')];

@@ -297,3 +297,4 @@ body.cuerpoSuelto{background:var(--panel);overflow:auto;display:block}
 .dqCent{display:flex;gap:10px}.dqLienzo{width:640px;height:250px;border-radius:8px;display:block;cursor:crosshair;touch-action:none}.dqMed{width:92px;height:250px;border-radius:8px;display:block;cursor:ns-resize;touch-action:none}
 .dqOps{display:flex;gap:14px;align-items:center;font-size:11px;color:var(--suave)}.dqOps label{display:flex;gap:6px;align-items:center}.dqOir{margin-left:auto}.dqOir.on{background:#f59e0b;border-color:#f59e0b;color:#111}
 .dqFila{display:flex;justify-content:space-around;border-top:1px solid var(--borde);padding-top:10px}.dqNota.falta{color:#fca5a5}
+#herr button.tiempo{background:#0ea5e9;border-color:#0ea5e9;color:#fff}#herr button svg{display:block;margin:auto}
