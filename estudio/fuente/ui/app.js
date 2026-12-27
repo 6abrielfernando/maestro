@@ -59,7 +59,7 @@ let curVisto = -1;
 function pintar() { if (pendiente) return; pendiente = true; requestAnimationFrame(() => { pendiente = false; dibujarArreglo(); if (A.editor) { if (A.cursor !== curVisto) { curVisto = A.cursor; if (seguirOn() && !A.editor.arr) A.editor.seguir?.(); } A.editor.dibujar(); } }); }
 /** Cambió la estructura (pistas, ruteo, inserts): se rehace el grafo de audio y la interfaz. */
 function estructura() { const s = A.motor.sonando, p = A.motor.posBeat(); if (s) A.motor.stop(); A.motor.construir(); if (s) A.motor.play(p); conectarMonitores(); todo(); }
-function todo() { pintarCabeceras(); pintarInspector(); pintarMezclador(); pintarTransporte(); pintar(); titulo(); }
+function todo() { pintarCabeceras(); pintarInspector(); pintarMezclador(); paneles.canal?.refrescar?.(); pintarTransporte(); pintar(); titulo(); }
 function estado(t) { $('estado').textContent = t || ''; }
 let tAviso;
 function aviso(t, ms = 6000) { const a = $('aviso'); a.textContent = t; a.classList.add('on'); clearTimeout(tAviso); tAviso = setTimeout(() => a.classList.remove('on'), ms); }
