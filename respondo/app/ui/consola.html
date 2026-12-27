@@ -151,20 +151,34 @@
   .track:not(.plegado) .escribir{order:3}
   .track:not(.plegado) .tfeed{order:4}
   .track:not(.plegado) .zona{order:5}
-  /* Modo plegado (iPhone plegable doblado como un portátil, en vertical):
-     arriba los botones, empezando por Dictar, Intro y Borrar en fila; abajo, el trackpad ocupando su mitad */
+  /* Modo plegado (iPhone Duo a medio doblar, en vertical, apoyado como un portátil): la mitad de arriba es la botonera
+     entera; la de abajo, de borde a borde, el trackpad. El pliegue lo da el sistema; si no, lo calcula aplicarPlegado() */
+  .track{--alta:var(--altaCalc,50vh);--baja:var(--bajaCalc,50vh)}
+  @media (vertical-viewport-segments: 2){
+    .track{--alta:env(viewport-segment-bottom 0 0, 50vh);--baja:env(viewport-segment-height 0 1, 50vh)}
+  }
+  .soloPlegado{display:none!important}
+  .track.plegado{bottom:auto;height:var(--alta);padding-bottom:10px;gap:8px;overflow-y:auto;scrollbar-width:none;box-shadow:0 0 0 100vmax var(--fondo)}
+  .track.plegado .soloPlegado{display:flex!important}
+  .track.plegado>*{flex:0 0 auto}
   .track.plegado .zona{display:contents}
   .track.plegado .sup{order:0}
-  .track.plegado .pulgar{order:1;width:auto;flex:0 0 auto;flex-direction:row;height:clamp(64px,9vh,96px)}
+  .track.plegado .pulgar{order:1;width:auto;flex:1 0 56px;flex-direction:row;gap:8px}
   .track.plegado .pulgar .tk.vz.grande{flex:1;flex-direction:row;gap:10px}
   .track.plegado .pulgar .tk.vz.grande svg{width:24px;height:24px}
-  .track.plegado .voz{order:2}
-  .track.plegado .tfeed{order:3;max-height:18vh}
-  .track.plegado .fila{order:4}
-  .track.plegado .superficie{order:9;flex:0 0 var(--mitad-baja,48%);min-height:0;margin-top:auto}
-  @media (vertical-viewport-segments: 2){
-    .track{--mitad-baja:calc(env(viewport-segment-bottom 0 1, 100vh) - env(viewport-segment-top 0 1, 50vh))}
-  }
+  .track.plegado .voz{order:2;grid-template-columns:1fr 1fr 1fr}
+  .track.plegado .voz .tk.vz{height:48px}
+  .track.plegado .tit,.track.plegado .voz small{display:none}
+  .track.plegado .escribir{order:3}
+  .track.plegado .fila{order:4;gap:6px}
+  .track.plegado .fila .tk{height:44px;flex-grow:1}
+  .track.plegado .tfeed{order:5;max-height:30vh}
+  .track.plegado .superficie{position:fixed;left:0;right:0;bottom:0;height:var(--baja);border-radius:0;border-width:1px 0 0;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01)),var(--fondo);padding:20px 64px calc(20px + env(safe-area-inset-bottom)) 20px}
+  .track.plegado .superficie .ayDedos,.track:not(.plegado) .superficie .ayLapiz{display:none}
+  /* Con el lápiz, el borde derecho desplaza */
+  .carril{position:absolute;top:0;bottom:0;right:0;width:52px;border-left:1px dashed rgba(255,255,255,.12);align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:18px;pointer-events:none}
+  .track.plegado .superficie.arrastra{background:linear-gradient(rgba(139,92,246,.12),rgba(139,92,246,.12)),var(--fondo)}
+  .superficie.desplaza .carril{background:rgba(139,92,246,.18);color:var(--texto)}
   #bPlegado.on{border-color:rgba(139,92,246,.7);background:rgba(139,92,246,.18)}
 
   .fila .tk.ancha{flex:0 0 auto;min-width:120px;padding:0 18px}
@@ -192,6 +206,7 @@
   .tk.vz.esperando{opacity:.6}
     #bPuntero.on{border-color:rgba(56,189,248,.7);background:rgba(56,189,248,.18)}
   @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN,#bPuntero span,#bMicN,#bPlegado span{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
+  @media (max-width:760px){.track .tit{display:none}.track .sup .tk{white-space:nowrap}}
   .tfeed{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
   .tfeed:empty{display:none}
   .tfeed .card textarea{min-height:80px}
@@ -375,12 +390,13 @@
     <button class="tk x" id="bPlegado" title="Plegado: botones arriba, trackpad abajo">📖<span> Plegado</span></button><button class="tk x" id="bMic" hidden title="Con qué micrófono se dicta">🎤<span id="bMicN"> iPhone</span></button><button class="tk x" id="bPuntero" title="Dibujar un puntero visible en el ordenador (para las Quest y otras pantallas remotas)">🖱<span> Puntero</span></button><button class="tk x" id="eqTrack" title="Cambiar de ordenador">💻<span id="eqTrackN"></span></button><button class="tk x" id="cambiarLado" title="Cambiar de lado Dictar, Intro y Borrar">⇄<span> Lado</span></button><button class="tk x" id="cerrarTrack" title="Ir al panel con los botones grandes y los avisos">Panel</button>
   </div>
   <div class="voz">
+    <button class="tk vz soloPlegado" data-clic="r"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 3v7h6"/></svg>Clic derecho</button>
     <button class="tk vz" id="tBorrador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></svg>Respuesta</button>
     <button class="tk vz ins" data-modo="escuchar" data-para="instruccion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z"/></svg>Responde así… <small>mantén</small></button>
   </div>
   <div class="tfeed" id="tfeed"></div>
   <div class="zona izq" id="zona">
-    <div class="superficie" id="superficie">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · de lado: atrás/adelante · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: arrastrar (mover ventanas, seleccionar)<br>Cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app · juntar: Launchpad · separar: escritorio</div>
+    <div class="superficie" id="superficie"><span class="ayDedos">Un dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Dos dedos: desplazar · de lado: atrás/adelante · pellizcar: zoom · toque con dos: clic derecho<br>Tres dedos: arrastrar (mover ventanas, seleccionar)<br>Cuatro dedos: ←→ cambiar de escritorio · ↑ Mission Control · ↓ ventanas de la app · juntar: Launchpad · separar: escritorio</span><span class="ayLapiz">Lápiz o dedo: mover · toque: clic · mantén y arrastra: seleccionar<br>Borde derecho con el lápiz, o dos dedos: desplazar</span><i class="carril soloPlegado" aria-hidden="true"><span>↑</span><span>↓</span></i></div>
     <!-- Lo que más se usa seguido, a mano del pulgar: Dictar, Intro y Borrar -->
     <div class="pulgar">
       <button class="tk vz dic grande" data-modo="dictar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Dictar<small>mantén</small></button>
@@ -862,21 +878,38 @@ function abrirWs() {
 }
 function cerrarWs() { const w = ws; ws = null; wsAbierto = false; try { w?.close(); } catch {} }
 const tx = (m) => { if (wsAbierto && ws) ws.send(JSON.stringify(m)); };
-// «Plegado»: se activa solo si el sistema dice que la pantalla está doblada (segmentos de pantalla o postura),
-// o a mano con el botón 📖. Se recuerda en este aparato.
-let plegadoManual = (() => { try { return localStorage.getItem('consola:plegado'); } catch { return null; } })(); // '1', '0' o null (automático)
+// «Plegado»: solo a medio doblar y en vertical. Lo dice el sistema: segmentos de pantalla o postura (iPhone Duo, Safari 27.1,
+// con esos dos ajustes activados). Se pregunta por CSS y no con navigator.devicePosture, que no existe en una página http.
+// El botón 📖 manda hasta el siguiente pliegue. Si el sistema no informa, el botón se recuerda en este aparato.
+const mira = (q) => { try { return matchMedia(q).matches; } catch { return false; } };
+const SEGMENTOS = '(vertical-viewport-segments: 2)', DOBLADO = '(device-posture: folded)';
+const sabePliegue = () => mira(DOBLADO) || mira('(device-posture: continuous)') || mira(SEGMENTOS) || mira('(vertical-viewport-segments: 1)');
+const vertical = () => innerHeight > innerWidth;
+let plegadoManual = null; // null = automático
 function plegadoAuto() {
-  try { if (matchMedia('(vertical-viewport-segments: 2)').matches) return true; } catch {}
-  try { if (navigator.devicePosture && navigator.devicePosture.type === 'folded' && innerHeight > innerWidth) return true; } catch {}
-  return false;
+  if (mira(SEGMENTOS)) return true;
+  if (sabePliegue()) return mira(DOBLADO) && vertical();
+  try { return localStorage.getItem('consola:plegado') === '1' && vertical() && innerWidth >= 600; } catch { return false; }
 }
 function aplicarPlegado() {
-  const on = plegadoManual === null ? plegadoAuto() : plegadoManual === '1';
+  // Con la postura pero sin segmentos, el pliegue está en el centro de la pantalla: lo que ocupe el navegador queda arriba
+  const alto = innerHeight, media = Math.round(Math.min(Math.max(screen.width, screen.height) / 2, alto * 0.6)), t = $('track').style;
+  t.setProperty('--bajaCalc', `${media}px`); t.setProperty('--altaCalc', `${alto - media}px`);
+  const on = plegadoManual === null ? plegadoAuto() : plegadoManual;
   $('track').classList.toggle('plegado', on); $('bPlegado').classList.toggle('on', on);
 }
-$('bPlegado').onclick = () => { plegadoManual = $('track').classList.contains('plegado') ? '0' : '1'; try { localStorage.setItem('consola:plegado', plegadoManual); } catch {} aplicarPlegado(); };
-try { matchMedia('(vertical-viewport-segments: 2)').addEventListener('change', aplicarPlegado); } catch {}
-try { navigator.devicePosture && navigator.devicePosture.addEventListener('change', aplicarPlegado); } catch {}
+$('bPlegado').onclick = () => {
+  const on = !$('track').classList.contains('plegado');
+  if (sabePliegue()) plegadoManual = on;
+  else {
+    try { localStorage.setItem('consola:plegado', on ? '1' : '0'); } catch {}
+    plegadoManual = on && !plegadoAuto() ? true : null; // en una pantalla más chica, solo por esta vez
+    if (on && /iPhone/.test(navigator.userAgent) && Math.min(screen.width, screen.height) >= 600) tarjeta('<div class="r">Puede cambiar solo al doblar el iPhone</div><div class="nota2">Ajustes › Apps › Safari › Avanzado › Feature Flags. Activá «Device Posture API» y «Viewport Segments API», y volvé a abrir la Consola.</div>');
+  }
+  aplicarPlegado();
+};
+const cambiaPliegue = () => { plegadoManual = null; aplicarPlegado(); };
+for (const q of [SEGMENTOS, DOBLADO]) try { matchMedia(q).addEventListener('change', cambiaPliegue); } catch {}
 addEventListener('resize', aplicarPlegado);
 aplicarPlegado();
 // «Puntero»: Respondo dibuja su propio puntero en el ordenador (para pantallas remotas que no lo muestran, como las Quest)
@@ -938,9 +971,28 @@ const separacion = (l, k) => { const c = centro(l, k); return l.reduce((s, d) =>
 const dist2 = () => { const [a, b] = [...dedos.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
 function aviso(t) { sup.dataset.aviso = t; sup.classList.add('gesto'); clearTimeout(aviso.t); aviso.t = setTimeout(() => sup.classList.remove('gesto'), 700); }
 
+// ---------- Apple Pencil ----------
+// La mano se apoya en la superficie mientras se usa: con el lápiz cerca, lo que toque la piel no cuenta.
+// Más fino que el dedo: no mueve nada hasta pasar de 3 px, así un toque no desplaza el puntero, y arranca más despacio.
+const LAPIZ = { abajo: false, visto: -1e9, carril: false, quieto: 0 };
+const lapizCerca = () => LAPIZ.abajo || performance.now() - LAPIZ.visto < 900;
+const lapizEnUso = () => performance.now() - LAPIZ.visto < 8000; // entre trazo y trazo, la mano quieta no hace clic ni arrastra
+const enCarril = (e) => $('track').classList.contains('plegado') && sup.closest('#track') && e.clientX > sup.getBoundingClientRect().right - 52;
+sup.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'pen') return;
+  if (dedos.size) reiniciarGesto(); // la mano llegó antes que la punta: se olvida
+  toques.clear(); toqueMax = 0; gesto4 = false;
+  LAPIZ.abajo = true; LAPIZ.quieto = 0; LAPIZ.carril = enCarril(e); sup.classList.toggle('desplaza', LAPIZ.carril);
+}, true);
+const lapizArriba = (e) => { if (e.pointerType !== 'pen') return; LAPIZ.abajo = false; LAPIZ.visto = performance.now(); sup.classList.remove('desplaza'); };
+addEventListener('pointerup', lapizArriba); addEventListener('pointercancel', lapizArriba);
+sup.addEventListener('pointermove', (e) => { if (e.pointerType === 'pen') LAPIZ.visto = performance.now(); }); // también al sobrevolar
+
 sup.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse') return;   // trackpad o ratón externo: lo lleva el bloque «trackpad externo»
-  e.preventDefault(); try { sup.setPointerCapture(e.pointerId); } catch {}
+  e.preventDefault();
+  if (e.pointerType === 'touch' && lapizCerca()) return; // la palma
+  try { sup.setPointerCapture(e.pointerId); } catch {}
   pararInercia(); // tocar la superficie frena el desplazamiento, como en el Mac
   // Primer dedo de un gesto nuevo: si quedaron dedos «colgados» (el iPad se quedó un gesto a medias), se limpian
   if (e.isPrimary && dedos.size) reiniciarGesto();
@@ -951,7 +1003,7 @@ sup.addEventListener('pointerdown', (e) => {
   // Tres dedos: arrastrar (como «arrastre con tres dedos» del Mac): se pulsa el clic y se mantiene
   // (el clic se pulsa al empezar a mover, para que un cuarto dedo no provoque un clic)
   clearTimeout(tMantener);
-  if (dedos.size === 1) tMantener = setTimeout(() => { if (dedos.size === 1 && movido < 8) { arrastrando = true; sup.classList.add('arrastra'); tx({ t: 'b', b: 'l', d: 1 }); } }, 380);
+  if (dedos.size === 1 && (e.pointerType === 'pen' ? !LAPIZ.carril : !lapizEnUso())) tMantener = setTimeout(() => { if (dedos.size === 1 && movido < 8) { arrastrando = true; sup.classList.add('arrastra'); tx({ t: 'b', b: 'l', d: 1 }); } }, 380);
 });
 sup.addEventListener('pointermove', (e) => {
   const d = dedos.get(e.pointerId); if (!d) return;
@@ -983,8 +1035,10 @@ sup.addEventListener('pointermove', (e) => {
       while (Math.abs(zoomAcum) > 60) { const mas = zoomAcum > 0; tx({ t: 'a', k: (sistemaMac ? 'Command+' : 'Control+') + (mas ? '=' : '-') }); zoomAcum -= mas ? 60 : -60; aviso(mas ? 'Acercar' : 'Alejar'); }
     } else if (modo2 === 'rueda') { tx({ t: 'w', y: dy * 1.2, x: dx * 1.2 }); muestras.push({ t: performance.now(), x: dx * 1.2, y: dy * 1.2 }); }
   } else if (dedos.size === 1 && maxDedos === 1) {
-    const v = Math.hypot(dx, dy);
-    const acel = sens * (1 + Math.min(v, 40) / 14); // más rápido si mueves rápido
+    const v = Math.hypot(dx, dy), lapiz = e.pointerType === 'pen';
+    if (lapiz && LAPIZ.carril) { tx({ t: 'w', y: dy * 1.6, x: 0 }); muestras.push({ t: performance.now(), x: 0, y: dy * 1.6 }); modo2 = 'rueda'; return; }
+    if (lapiz && !arrastrando && (LAPIZ.quieto += v) <= 3) return;
+    const acel = sens * (lapiz ? 0.6 + Math.min(v, 40) / 11 : 1 + Math.min(v, 40) / 14); // más rápido si mueves rápido
     tx({ t: 'm', x: dx * acel, y: dy * acel });
   }
 });
@@ -1021,6 +1075,7 @@ function finDedo(e) {
     else if (dx < -60) { tx({ t: 'a', k: 'Alt+Right' }); aviso('Adelante →'); }
   }
   else if (modo2 === 'rueda') lanzarInercia();
+  else if (e.pointerType === 'pen' ? LAPIZ.carril : maxDedos === 1 && lapizEnUso()) { /* ni el borde de desplazar ni la mano apoyada hacen clic */ }
   else if (corto && maxDedos === 2) tx({ t: 'c', b: 'r' });
   else if (corto) tx({ t: 'c', b: 'l' });
   maxDedos = 0; modo2 = null; muestras = [];
@@ -1032,6 +1087,7 @@ const toques = new Map(); let toqueMax = 0, gesto4 = false; // gesto4: este gest
 function leerToques(e) { for (const t of e.changedTouches) { const d = toques.get(t.identifier); if (d) { d.x = t.clientX; d.y = t.clientY; } } }
 sup.addEventListener('touchstart', (e) => {
   e.preventDefault(); // la superficie es nuestra: que el navegador no intente hacer zoom ni desplazar
+  if (lapizCerca()) return; // el lápiz y la mano apoyada no hacen gestos de varios dedos
   if (e.touches.length === e.changedTouches.length) { toques.clear(); toqueMax = 0; gesto4 = false; }
   for (const t of e.changedTouches) toques.set(t.identifier, { x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY });
   toqueMax = Math.max(toqueMax, e.touches.length);
