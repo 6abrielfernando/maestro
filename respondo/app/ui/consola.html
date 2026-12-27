@@ -153,12 +153,10 @@
   .track:not(.plegado) .zona{order:5}
   /* Modo plegado (iPhone Duo a medio doblar, en vertical, apoyado como un portátil): la mitad de arriba es la botonera
      entera; la de abajo, de borde a borde, el trackpad. El pliegue lo da el sistema; si no, lo calcula aplicarPlegado() */
-  .track{--alta:var(--altaCalc,50vh);--baja:var(--bajaCalc,50vh)}
-  @media (vertical-viewport-segments: 2){
-    .track{--alta:env(viewport-segment-bottom 0 0, 50vh);--baja:env(viewport-segment-height 0 1, 50vh)}
-  }
+  /* --alta: dónde acaba la botonera. --desde: dónde empieza el trackpad. Los pone aplicarPlegado(), nunca env(): en el iPhone Duo
+     (iOS 27.2) el trackpad salió de 851 px en vez de 475 con esas medidas y tapó los botones */
   .soloPlegado{display:none!important}
-  .track.plegado{bottom:auto;height:var(--alta);padding-bottom:10px;gap:8px;overflow-y:auto;scrollbar-width:none;box-shadow:0 0 0 100vmax var(--fondo)}
+  .track.plegado{bottom:auto;height:var(--alta,50%);padding-bottom:10px;gap:8px;overflow-y:auto;scrollbar-width:none;box-shadow:0 0 0 100vmax var(--fondo)}
   .track.plegado .soloPlegado{display:flex!important}
   .track.plegado>*{flex:0 0 auto}
   .track.plegado .zona{display:contents}
@@ -170,17 +168,24 @@
   .track.plegado .voz .tk.vz{height:48px}
   .track.plegado .tit,.track.plegado .voz small{display:none}
   .track.plegado .escribir{order:3}
+  /* Con la caja arriba y el teclado del iPhone abajo, todo se encoge un poco para que quepa sin desplazar */
+  .track.plegado.conCaja:not(.amano) .pulgar{flex-basis:44px}
+  .track.plegado.conCaja:not(.amano) .voz .tk.vz{height:42px}
+  .track.plegado.conCaja:not(.amano) .escribir{height:54px}
+  .track.plegado.conCaja:not(.amano) .escribir textarea{padding:6px 12px;line-height:1.2}
+  .track.plegado.conCaja:not(.amano) .escribir .tk{height:auto}
+  .track.plegado.conCaja:not(.amano) .fila .tk{height:38px}
   .track.plegado .fila{order:4;gap:6px}
   .track.plegado .fila .tk{height:44px;flex-grow:1}
   .track.plegado .tfeed{order:5;max-height:30vh}
-  .track.plegado .superficie{position:fixed;left:0;right:0;bottom:0;height:var(--baja);border-radius:0;border-width:1px 0 0;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01)),var(--fondo);padding:20px 64px calc(20px + env(safe-area-inset-bottom)) 20px}
+  .track.plegado .superficie{position:fixed;left:0;right:0;bottom:0;top:var(--desde,50%);border-radius:0;border-width:1px 0 0;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.01)),var(--fondo);padding:20px 64px calc(20px + env(safe-area-inset-bottom)) 20px}
   .track.plegado .superficie .ayDedos,.track:not(.plegado) .superficie .ayLapiz{display:none}
   /* Con el lápiz, el borde derecho desplaza */
   .carril{position:absolute;top:0;bottom:0;right:0;width:52px;border-left:1px dashed rgba(255,255,255,.12);align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:18px;pointer-events:none}
   .track.plegado .superficie.arrastra{background:linear-gradient(rgba(139,92,246,.12),rgba(139,92,246,.12)),var(--fondo)}
   /* A mano: con el lápiz, la caja de texto baja a la mitad apoyada y tapa el trackpad. iOS pasa la letra a texto */
   .soloAmano{display:none}
-  .track.plegado.amano .escribir{position:fixed;left:0;right:0;bottom:0;height:var(--baja);z-index:2;gap:10px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:var(--fondo);border-top:1px solid var(--borde);display:grid;grid-template-columns:1fr auto;grid-template-rows:1fr 1fr 1fr}
+  .track.plegado.amano .escribir{position:fixed;left:0;right:0;bottom:0;top:var(--desde,50%);z-index:2;gap:10px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:var(--fondo);border-top:1px solid var(--borde);display:grid;grid-template-columns:1fr auto;grid-template-rows:1fr 1fr 1fr}
   .track.plegado.amano .escribir[hidden]{display:none}
   .track.plegado.amano .escribir textarea{grid-row:1/4;font-size:30px;line-height:1.5;padding:16px 20px}
   .track.plegado.amano .escribir .tk{height:auto;min-width:104px}
@@ -899,9 +904,11 @@ function plegadoAuto() {
   try { return localStorage.getItem('consola:plegado') === '1' && vertical() && innerWidth >= 600; } catch { return false; }
 }
 function aplicarPlegado() {
-  // Con la postura pero sin segmentos, el pliegue está en el centro de la pantalla: lo que ocupe el navegador queda arriba
-  const alto = innerHeight, media = Math.round(Math.min(Math.max(screen.width, screen.height) / 2, alto * 0.6)), t = $('track').style;
-  t.setProperty('--bajaCalc', `${media}px`); t.setProperty('--altaCalc', `${alto - media}px`);
+  // El pliegue: donde diga el sistema si es creíble (cerca del centro); si no, el centro de la pantalla. El navegador ocupa sitio arriba
+  const alto = innerHeight, centro = alto - Math.min(Math.max(screen.width, screen.height) / 2, alto * 0.6), t = $('track').style;
+  let sube = centro, baja = centro;
+  try { const g = window.viewport?.segments; if (g?.length === 2 && Math.abs(g[0].bottom - centro) < alto * 0.1 && g[1].top >= g[0].bottom && g[1].top - g[0].bottom < alto * 0.1) { sube = g[0].bottom; baja = g[1].top; } } catch {}
+  t.setProperty('--alta', `${Math.round(sube)}px`); t.setProperty('--desde', `${Math.round(baja)}px`);
   const on = plegadoManual === null ? plegadoAuto() : plegadoManual;
   $('track').classList.toggle('plegado', on); if (!on && $('track').classList.contains('amano')) ponAmano(false); $('bPlegado').classList.toggle('on', on);
 }
@@ -1224,7 +1231,7 @@ window.visualViewport?.addEventListener('resize', () => { if (amano() && innerHe
 
 function teclado(sitio) {
   const e = $('escribir'), abrir = !!sitio && (e.hidden || e.parentElement !== sitio);
-  olvidarTexto(); e.hidden = !abrir; if (!abrir) ponAmano(false);
+  olvidarTexto(); e.hidden = !abrir; $('track').classList.toggle('conCaja', abrir && sitio.id === 'track'); if (!abrir) ponAmano(false);
   if (abrir) { if (e.parentElement !== sitio) sitio.append(e); abrirWs(); ponAmano(conLapiz); enfoca(); } else ent.blur();
   $('bTeclear')?.classList.toggle('on', abrir && sitio.id === 'dEscribir'); document.querySelector('.sb.tecl')?.classList.toggle('on', abrir && sitio.id === 'sEscribir');
 }
