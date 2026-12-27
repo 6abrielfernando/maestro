@@ -314,13 +314,13 @@ async function importarTempo(clips, pedido) {
   }
   estado(''); if (hubo) { estructura(); reiniciarSiSuena(); aviso('Listo: va con la grilla.', 3000); }
 }
-async function importarMidi(ruta, ini, bpmOrigen) {
+async function importarMidi(ruta, ini, bpmOrigen, warp) {
   const d = await window.est.leerArchivo(ruta); let m; try { m = leerMidi(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); } catch (e) { aviso(e.message); return; }
   const esc = bpmOrigen ? A.P.bpm / bpmOrigen : 1;   // si viene de audio con otro tempo, se conserva su duración real
   if (!A.P.pistas.some((t) => t.clips.length) && m.bpm && !bpmOrigen) A.P.bpm = m.bpm;
   for (const p of m.pistas) {
     const t = nuevaPista('inst', (p.nombre || ruta.split(/[\\/]/).pop().replace(/\.midi?$/i, '')).slice(0, 40));
-    const notas = p.notas.map((n) => ({ t: n.t * esc, d: n.d * esc, n: n.n, v: n.v })), fin = Math.max(...notas.map((n) => n.t + n.d));
+    const pasa = warp && bpmOrigen ? (b) => beat(srcADst(warp, b * 60 / bpmOrigen)) : (b) => b * esc, notas = p.notas.map((n) => ({ t: pasa(n.t), d: Math.max(0.02, pasa(n.t + n.d) - pasa(n.t)), n: n.n, v: n.v })), fin = Math.max(...notas.map((n) => n.t + n.d));
     t.clips.push({ id: uid(), nombre: t.nombre, ini: ini ?? 0, len: Math.ceil(fin / compas()) * compas() || compas(), notas });
     const i0 = A.P.pistas.findIndex((x) => x.tipo === 'grupo' || x.tipo === 'fx'); A.P.pistas.splice(i0 < 0 ? A.P.pistas.length : i0, 0, t); A.selPista = t.id;
   }
@@ -505,7 +505,9 @@ window.est.al('sep', async (e) => {
         const buf = await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); A.bufs.set(rel, buf);
         const base = p.nombre.startsWith('Bateria') ? 'Bateria' : p.nombre === 'Voz principal' || p.nombre === 'Coros' ? 'Voz' : p.nombre;
         const t = nuevaPista('audio', p.nombre.replace('Bateria', 'Batería'), { out: g.id, color: COL[base] || '#94a3b8' });
-        t.clips.push({ id: uid(), archivo: rel, nombre: t.nombre, ini: c.ini, off: c.off, dur: Math.min(c.dur, buf.duration - c.off), gan: 0 }); t.carpeta = cp.id; nuevas.push(t);
+        // Se separa el archivo original: si el evento estaba ajustado al tempo (o con AudioWarp), cada pista lleva el mismo ajuste y sigue en la rejilla
+        const q = { id: uid(), archivo: rel, nombre: t.nombre, ini: c.ini, off: c.off, dur: c.dur, gan: 0 }; if (c.warp?.length) { q.warp = JSON.parse(JSON.stringify(c.warp)); if (c.bpmOrig) q.bpmOrig = c.bpmOrig; iaProgreso(`Ajustando el tempo de «${t.nombre}»`); await reprocesar(q, true); }
+        q.dur = Math.min(c.dur, bufDe(q).duration - c.off); t.clips.push(q); t.carpeta = cp.id; nuevas.push(t);
       }
       if (!nuevas.length) throw new Error('el motor terminó, pero no encuentro los archivos separados en la carpeta del proyecto.');
       let en = origen ? A.P.pistas.indexOf(origen) + 1 : A.P.pistas.length; if (origen?.tipo === 'carpeta') en = A.P.pistas.length;
@@ -514,7 +516,7 @@ window.est.al('sep', async (e) => {
       aviso(`Separado en ${nuevas.length} pistas (${Math.round(e.segundos)} s), dentro de la carpeta «${cp.nombre}». La pista original queda enmudecida.` + (fallos.length ? ' No se pudo leer: ' + fallos.join(', ') + '.' : ''), 9000);
     } catch (x) { iaProgresoFin(); aviso('IA: no se pudieron colocar las pistas: ' + x.message, 12000); }
   }
-  else if (e.evento === 'midi' && e.estado === 'hecho' && c) { trabajoIA = null; try { antes(); await importarMidi(e.midi, c.ini - beat(c.off), e.bpm); iaProgresoFin(); aviso(`MIDI creado: ${e.notas} notas.`); estructura(); } catch (x) { iaProgresoFin(); aviso('IA: no se pudo importar el MIDI: ' + x.message, 12000); } }
+  else if (e.evento === 'midi' && e.estado === 'hecho' && c) { trabajoIA = null; try { antes(); await importarMidi(e.midi, c.ini - beat(c.off), e.bpm, c.warp?.length ? mapaWarp(c, A.bufs.get(c.archivo)?.duration || 0) : null); iaProgresoFin(); aviso(`MIDI creado: ${e.notas} notas.`); estructura(); } catch (x) { iaProgresoFin(); aviso('IA: no se pudo importar el MIDI: ' + x.message, 12000); } }
   else if (e.evento === 'midi' && e.estado === 'procesando') { if (e.texto) iaProgreso(e.texto); }
   else if (e.evento === 'error' || (e.evento === 'midi' && e.estado === 'error') || e.evento === 'caido') { trabajoIA = null; iaProgresoFin(); aviso('IA: ' + (e.texto || 'el motor se ha cerrado.'), 15000); }
 });
@@ -716,7 +718,7 @@ const ATAJOS = [
   ['Archivo', 'nuevo', 'Nuevo proyecto', ['Ctrl+N']], ['Archivo', 'abrir', 'Abrir…', ['Ctrl+O']], ['Archivo', 'guardar', 'Guardar', ['Ctrl+S']], ['Archivo', 'guardarComo', 'Guardar como…', ['Ctrl+Shift+S']], ['Archivo', 'importarAudio', 'Importar audio…', []], ['Archivo', 'importarMidi', 'Importar MIDI…', []], ['Archivo', 'exportar', 'Exportar mezcla…', []], ['Archivo', 'nubeSubir', 'Subir a la nube', []], ['Archivo', 'nubeAbrir', 'Abrir desde la nube…', []], ['Archivo', 'movilEnviar', 'Enviar al móvil…', []], ['Archivo', 'movilTraer', 'Traer las tomas del móvil', []],
   ['Edición', 'deshacer', 'Deshacer', ['Ctrl+Z']], ['Edición', 'rehacer', 'Rehacer', ['Ctrl+Shift+Z', 'Ctrl+Y']], ['Edición', 'cortar', 'Cortar', ['Ctrl+X']], ['Edición', 'copiar', 'Copiar', ['Ctrl+C']], ['Edición', 'pegar', 'Pegar', ['Ctrl+V']], ['Edición', 'duplicar', 'Duplicar', ['Ctrl+D']], ['Edición', 'suprimir', 'Suprimir', ['Delete', 'Backspace']],
   ['Edición', 'dividir', 'Dividir en el cursor', ['Alt+X']], ['Edición', 'silenciarEv', 'Enmudecer eventos', ['Shift+M']], ['Edición', 'fundidoCruzado', 'Fundido cruzado entre los eventos seleccionados', ['X']], ['Edición', 'todo', 'Seleccionar todo', ['Ctrl+A']], ['Edición', 'nada', 'Deseleccionar', ['Ctrl+Shift+A']], ['Edición', 'cuantizar', 'Cuantizar', ['Q']], ['Edición', 'transponer', 'Transponer…', []], ['Audio', 'bounce', 'Bounce de las pistas seleccionadas o de toda la mezcla', ['Ctrl+B']], ['Edición', 'edGrupo', 'Edición en grupo', ['K']],
-  ['Herramientas', 'herrSel', 'Seleccionar', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMagia', 'Selección mágica (IA)', ['9']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Imán: activar o desactivar el ajuste a la rejilla', ['J']], ['Herramientas', 'seguirAlt', 'Seguir la línea de reproducción', ['F']],
+  ['Herramientas', 'herrSel', 'Seleccionar (otra vez: puntero de tiempo)', ['1']], ['Herramientas', 'herrDiv', 'Dividir', ['3']], ['Herramientas', 'herrBor', 'Borrar', ['5']], ['Herramientas', 'herrDib', 'Dibujar', ['8']], ['Herramientas', 'herrMagia', 'Selección mágica (IA)', ['9']], ['Herramientas', 'herrMut', 'Enmudecer', ['7']], ['Herramientas', 'rejillaAlt', 'Imán: activar o desactivar el ajuste a la rejilla', ['J']], ['Herramientas', 'seguirAlt', 'Seguir la línea de reproducción', ['F']],
   ['Zoom', 'zoomMas', 'Ampliar', ['H']], ['Zoom', 'zoomMenos', 'Reducir', ['G']],
   ['Pista', 'pistaMute', 'Enmudecer la pista', ['M']], ['Pista', 'pistaSolo', 'Solo de la pista', ['S']], ['Pista', 'quitaMutes', 'Quitar todos los enmudecidos', []], ['Pista', 'quitaSolos', 'Quitar todos los solos', []], ['Pista', 'pistaBorrar', 'Suprimir las pistas seleccionadas', []], ['Pista', 'carpetaSel', 'Nueva carpeta con las pistas seleccionadas', []], ['Pista', 'congelar', 'Congelar o descongelar las pistas seleccionadas', []], ['Pista', 'congelarTodo', 'Congelar todos los instrumentos VST', []], ['Pista', 'descongelarTodo', 'Descongelar todas las pistas', []], ['Pista', 'autoMostrar', 'Mostrar automatización', ['Ctrl+Shift+T']], ['Pista', 'pistaAudio', 'Añadir pista de audio', []], ['Pista', 'pistaInst', 'Añadir pista de instrumento', []], ['Pista', 'pistaFx', 'Añadir canal FX', []], ['Pista', 'pistaGrupo', 'Añadir canal de grupo', []], ['Pista', 'pistaCarpeta', 'Añadir carpeta', []], ['Pista', 'dupPista', 'Duplicar pista', []], ['Pista', 'borrarPista', 'Suprimir pista', []],
   ['Audio', 'editorAudio', 'Abrir editor de muestras', []], ['Audio', 'hitpoints', 'Hitpoints', []], ['Audio', 'variaudio', 'VariAudio', []], ['Audio', 'detectarTempo', 'Detectar tempo', []], ['Audio', 'separar', 'Separar en pistas (IA)', []], ['Audio', 'aMidi', 'Audio a MIDI (IA)', []], ['Audio', 'editorTeclas', 'Abrir editor de teclas', []],
@@ -725,7 +727,7 @@ const ATAJOS = [
 // Órdenes que no pasan por el menú
 const ACC = {
   herrMagia: () => { A.herramienta = 'magia'; pintarHerramientas(); },
-  herrSel: () => { A.herramienta = 'sel'; pintarHerramientas(); }, herrDiv: () => { A.herramienta = 'div'; pintarHerramientas(); }, herrBor: () => { A.herramienta = 'bor'; pintarHerramientas(); }, herrDib: () => { A.herramienta = 'dib'; pintarHerramientas(); }, herrMut: () => { A.herramienta = 'mut'; pintarHerramientas(); },
+  herrSel: () => elegirHerr('sel'), herrDiv: () => { A.herramienta = 'div'; pintarHerramientas(); }, herrBor: () => { A.herramienta = 'bor'; pintarHerramientas(); }, herrDib: () => { A.herramienta = 'dib'; pintarHerramientas(); }, herrMut: () => { A.herramienta = 'mut'; pintarHerramientas(); },
   rejillaAlt: () => { A.rejilla.on = !A.rejilla.on; pintarHerramientas(); },
   seguirAlt: () => alternarSeguir(),
   zoomMas: () => zoomTeclado(1.3), zoomMenos: () => zoomTeclado(1 / 1.3),
