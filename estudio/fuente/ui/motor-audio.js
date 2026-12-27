@@ -10,6 +10,12 @@ const FX = {
   filtro: { nombre: 'Filtro', p: { corte: [30, 18000, 2000, 'Hz'], reson: [0.3, 15, 1, 'Q'], tipo: [0, 2, 0, 'LP/HP/BP'] } },
   gan: { nombre: 'Ganancia', p: { ganancia: [-24, 24, 0, 'dB'] } },
 };
+// EQ dinámico: los mismos ajustes para cada una de sus cuatro bandas, con el número detrás (f1, q1…). «fijo»: al móvil viaja ya aplicado.
+{ const p = {}; [[0, 280, 1.2, -4, 0.6, 5, 0.015, 0.18], [0, 3200, 1.6, -6, 0.6, 5, 0.004, 0.12], [1, 7000, 1.2, -9, 0.8, 8, 0.001, 0.06], [0, 11000, 1, -14, 0.6, 6, 0.001, 0.06]].forEach(([on, f, q, u, int, r, at, re], i) => {
+  for (const [k, v] of Object.entries({ on: [0, 1, on, ''], tipo: [0, 2, i === 3 ? 1 : 0, ''], f: [20, 20000, f, 'Hz'], q: [0.2, 12, q, 'Q'], umbral: [-60, 0, u, 'dB'], int: [0, 1, int, ''], rango: [0, 24, r, 'dB'], ataque: [0.0002, 0.2, at, 's'], relajacion: [0.005, 1, re, 's'], rel: [0, 1, 1, ''] })) p[k + (i + 1)] = v; });
+FX.dineq = { nombre: 'EQ dinámico', fijo: true, p }; }
+/** Ajustes de un efecto para el motor. Si la ventana del EQ dinámico está oyendo una zona, se le dice cuál (no se guarda en el proyecto). */
+const pMotor = (ins) => (typeof A !== 'undefined' && A.dqEscucha?.ins === ins ? { ...ins.p, escucha: A.dqEscucha.b } : ins.p);
 const fxDefecto = (tipo) => ({ tipo, on: true, p: Object.fromEntries(Object.entries(FX[tipo].p).map(([k, v]) => [k, v[2]])) });
 const irCache = new Map();
 function respuestaImpulso(c, dec, brillo) {
@@ -26,8 +32,22 @@ function crearFx(c, ins, P) {
   else if (ins.tipo === 'delay') { const seco = c.createGain(), moj = c.createGain(), d = c.createDelay(4), fb = c.createGain(), f = c.createBiquadFilter(); f.type = 'lowpass'; e.connect(seco); seco.connect(s); e.connect(d); d.connect(f); f.connect(fb); fb.connect(d); f.connect(moj); moj.connect(s); poner = (p) => { seco.gain.value = 1; moj.gain.value = p.mezcla; d.delayTime.value = clamp(p.tiempo * 60 / P.bpm, 0.01, 4); fb.gain.value = p.realim; f.frequency.value = p.tono; }; }
   else if (ins.tipo === 'sat') { const w = c.createWaveShaper(), g = c.createGain(); w.oversample = '2x'; e.connect(w); w.connect(g); g.connect(s); poner = (p) => { const k = 1 + p.cantidad * 30, cu = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; cu[i] = Math.tanh(k * x) / Math.tanh(k); } w.curve = cu; g.gain.value = dbAGan(p.salida) / (1 + p.cantidad * 0.8); }; }
   else if (ins.tipo === 'filtro') { const f = c.createBiquadFilter(); e.connect(f); f.connect(s); poner = (p) => { f.type = ['lowpass', 'highpass', 'bandpass'][Math.round(p.tipo)] || 'lowpass'; f.frequency.value = p.corte; f.Q.value = p.reson; }; }
+  else if (ins.tipo === 'dineq') {
+    let n = null; const mudo = !!c.startRendering; try { n = new AudioWorkletNode(c, 'dineq', { processorOptions: { p: pMotor(ins), mudo } }); } catch (err) { console.warn('EQ dinámico', err); }
+    if (!n) { e.connect(s); return { in: e, out: s, poner() {} }; } e.connect(n); n.connect(s); const din = { datos: null, an: null };
+    if (!mudo) { n.port.onmessage = (m) => { din.datos = m.data; }; din.an = c.createAnalyser(); din.an.fftSize = 4096; din.an.smoothingTimeConstant = 0.6; e.connect(din.an); }
+    return { in: e, out: s, poner: (p) => n.port.postMessage(p), din };
+  }
   else { e.connect(s); poner = (p) => { s.gain.value = dbAGan(p.ganancia ?? 0); }; }
   poner(ins.p); return { in: e, out: s, poner, ...extra };
+}
+
+// ---------- solo por encima del mute ----------
+/** Canales que suenan aunque tengan el mute puesto: los que están en solo y los grupos o instrumentos por los que salen. El mute no se toca: vuelve al quitar el solo. */
+function sinMute(P) {
+  const por = new Map([...P.pistas, ...(P.rack || [])].map((t) => [t.id, t])), libres = new Set();
+  for (const t of por.values()) if (t.solo) for (let k = t; k && !libres.has(k.id); k = por.get(k.rack && por.has(k.rack) ? k.rack : k.out)) libres.add(k.id);
+  return libres;
 }
 
 // ---------- EQ de canal: corte de graves, 4 bandas y corte de agudos (como el canal de Cubase) ----------
@@ -154,21 +174,22 @@ class Motor {
     return this.alcanza(t.out || 'master', a, visto) || (t.envios || []).some((e) => e && e.a && this.alcanza(e.a, a, visto));
   }
   aplicarMute() {
-    const P = this.P, solos = P.pistas.filter((t) => t.solo), vivos = new Set();
+    const P = this.P, libres = sinMute(P), solos = P.pistas.filter((t) => t.solo), vivos = new Set();
     if (solos.length) {
       const bajar = (id) => { if (vivos.has(id) || id === 'master') return; vivos.add(id); const t = P.pistas.find((x) => x.id === id); if (!t) return; bajar(t.out || 'master'); (t.envios || []).forEach((e) => e && e.on && bajar(e.a)); };
       solos.forEach((t) => bajar(t.id));
       for (const t of P.pistas) if (!vivos.has(t.id) && solos.some((s) => (s.tipo === 'grupo' || s.tipo === 'fx') && this.alcanza(t.id, s.id))) vivos.add(t.id);
     }
     const ahora = this.ctx.currentTime;
-    for (const s of this.tiras.values()) { const v = s.t.mute || (solos.length && s.t.id !== 'master' && !vivos.has(s.t.id)) ? 0 : 1; if (this.offline) s.mute.gain.value = v; else s.mute.gain.setTargetAtTime(v, ahora, 0.008); }
+    for (const s of this.tiras.values()) { const v = (s.t.mute && !libres.has(s.t.id)) || (solos.length && s.t.id !== 'master' && !vivos.has(s.t.id)) ? 0 : 1; if (this.offline) s.mute.gain.value = v; else s.mute.gain.setTargetAtTime(v, ahora, 0.008); }
   }
   // Cambios de parámetros en caliente (sin reconstruir el grafo)
   ponerVol(t) { const s = this.tiras.get(t.id); if (s) s.fader.gain.setTargetAtTime(dbAGan(t.vol), this.ctx.currentTime, 0.01); }
   ponerPan(t) { const s = this.tiras.get(t.id); if (s) s.pan.pan.setTargetAtTime(t.pan, this.ctx.currentTime, 0.01); }
   ponerEnvio(t, i) { const s = this.tiras.get(t.id), e = t.envios[i]; if (s && s.env[i]) s.env[i].gain.setTargetAtTime(e && e.on ? dbAGan(e.nivel) : 0, this.ctx.currentTime, 0.01); }
   ponerEq(t) { const s = this.tiras.get(t.id); if (s) t.eq.bandas.forEach((b, i) => ponerBanda(s.eq[i], b, t.eq.on)); }
-  ponerFx(t, i) { const s = this.tiras.get(t.id); if (s && s.fx[i]) s.fx[i].poner(t.inserts[i].p); }
+  ponerFx(t, i) { const s = this.tiras.get(t.id); if (s && s.fx[i]) s.fx[i].poner(pMotor(t.inserts[i])); }
+  datosFx(t, i) { return (this.sonando && this.tiras.get(t.id)?.fx[i]?.din?.datos) || null; }
   /** Pico actual (0..1+) de un canal, izquierda y derecha. */
   nivel(id) { const s = this.tiras.get(id); if (!s || !s.anL) return [0, 0]; this._m ||= new Float32Array(512); const pico = (an) => { an.getFloatTimeDomainData(this._m); let m = 0; for (let i = 0; i < 512; i += 2) { const v = Math.abs(this._m[i]); if (v > m) m = v; } return m; }; return [pico(s.anL), pico(s.anR)]; }
 
@@ -231,6 +252,6 @@ function finProyecto(P) { let f = 0; for (const t of P.pistas) for (const c of t
 /** Mezcla el proyecto entero (o de `ini` a `fin`, en negras) a un AudioBuffer. */
 async function mezclar(P, bufs, proc, sr, ini = 0, fin = null) {
   fin = fin ?? finProyecto(P); const seg = (fin - ini) * 60 / P.bpm + 2.5;
-  const c = new OfflineAudioContext(2, Math.ceil(seg * sr), sr), m = new Motor(c, P, bufs, proc, { offline: true });
+  const c = new OfflineAudioContext(2, Math.ceil(seg * sr), sr), m = (await c.audioWorklet.addModule('dineq-worklet.js').catch(() => {}), new Motor(c, P, bufs, proc, { offline: true }));
   m.play(ini); return c.startRendering();
 }

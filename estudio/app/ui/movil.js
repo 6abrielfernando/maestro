@@ -45,7 +45,7 @@ const movilMarca = (t) => { const e = movilEstado(t); if (!e.on) return null; co
 // ---------- el sonido del canal viaja «en vivo» ----------
 // El ecualizador y los efectos propios de Studio no van dentro del audio: viajan como valores y el móvil los aplica al sonar. Así se pueden tocar allí.
 // Los plugins VST sí van dentro, y con ellos los efectos que haya antes (el orden importa).
-const movilCorte = (t) => { const l = t.inserts || []; let k = l.length; while (k > 0 && (!l[k - 1] || FX[l[k - 1].tipo])) k--; return k; };
+const movilCorte = (t) => { const l = t.inserts || []; let k = l.length; while (k > 0 && (!l[k - 1] || (FX[l[k - 1].tipo] && !FX[l[k - 1].tipo].fijo))) k--; return k; };
 const movilVivo = (t) => !(t.tipo === 'inst' && t.rack && (A.P.rack || []).some((r) => r.id === t.rack));   // varias pistas comparten el instrumento: su canal es del rack
 /** El panorama ya va puesto en el audio. El móvil recibe el valor para poder cambiarlo. Con automatización no hay un valor único: allí se mueve desde el centro. */
 const movilPanDe = (t) => (t.auto?.pan?.puntos?.length ? undefined : t.pan);
@@ -56,7 +56,7 @@ function movilSonido(t) {
 const movilNum = (v, a, b, d) => (Number.isFinite(+v) ? clamp(+v, a, b) : d);
 /** Lo que llega del móvil se comprueba valor por valor. */
 function movilEq(e) { const d = eqDefecto(); if (!Array.isArray(e?.bandas)) return d; return { on: e.on !== false, bandas: d.bandas.map((b, i) => { const x = e.bandas[i] || {}; return { ...b, tipo: ['highpass', 'lowpass', 'peaking', 'lowshelf', 'highshelf', 'notch', 'bandpass'].includes(x.tipo) ? x.tipo : b.tipo, f: movilNum(x.f, 20, 20000, b.f), g: movilNum(x.g, -24, 24, 0), q: movilNum(x.q, 0.1, 20, b.q), on: x.on === undefined ? b.on : !!x.on }; }) }; }
-const movilIns = (l) => (Array.isArray(l) ? l : []).filter((x) => x && Object.hasOwn(FX, x.tipo)).slice(0, 4).map((x) => ({ tipo: x.tipo, ...(x.lim ? { lim: true } : {}), on: x.on !== false, p: Object.fromEntries(Object.entries(FX[x.tipo].p).map(([k, [a, b, d]]) => [k, movilNum(x.p?.[k], a, b, d)])) }));
+const movilIns = (l) => (Array.isArray(l) ? l : []).filter((x) => x && Object.hasOwn(FX, x.tipo) && !FX[x.tipo].fijo).slice(0, 4).map((x) => ({ tipo: x.tipo, ...(x.lim ? { lim: true } : {}), on: x.on !== false, p: Object.fromEntries(Object.entries(FX[x.tipo].p).map(([k, [a, b, d]]) => [k, movilNum(x.p?.[k], a, b, d)])) }));
 function movilPonerSonido(t, eq, ins) { t.eq = movilEq(eq); const k = movilCorte(t), n = Math.max(4, t.inserts.length); t.inserts = [...t.inserts.slice(0, k), ...movilIns(ins).slice(0, n - k)]; while (t.inserts.length < n) t.inserts.push(null); }
 
 // ---------- los eventos, para poder cortarlos en el móvil ----------

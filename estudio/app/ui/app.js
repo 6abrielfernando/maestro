@@ -90,7 +90,7 @@ async function iniciarAudio() {
   if (A.ctx) return;
   A.ctx = new AudioContext({ latencyHint: 'interactive' });
   if (A.aj.salida && A.ctx.setSinkId) A.ctx.setSinkId(A.aj.salida).catch(() => {});
-  await A.ctx.audioWorklet.addModule('grabador-worklet.js');
+  await A.ctx.audioWorklet.addModule('grabador-worklet.js'); await A.ctx.audioWorklet.addModule('dineq-worklet.js');
 }
 /** El proyecto tal como va al disco: lleva dentro la conversación con el asistente, que no forma parte de deshacer. */
 function serieProyecto() { const conv = typeof iaParaGuardar === 'function' ? iaParaGuardar() : null; return JSON.stringify(conv ? { ...A.P, asistente: conv } : A.P); }
@@ -172,7 +172,7 @@ function anadirCarpeta(conPista) {
   const sel = conPista || pista(A.selPista), ref = sel && sel.id !== 'master' ? sel : null, padre = ref ? padreDe(ref) : null, i = ref ? A.P.pistas.indexOf(ref) : -1;
   if (padre) c.carpeta = padre.id; A.P.pistas.splice(i < 0 ? 0 : i, 0, c); if (conPista) conPista.carpeta = c.id; A.selPista = c.id; estructura(); return c;
 }
-function moverACarpeta(t, c) { if (c && (c === t || dentroDe(c, t))) return aviso('Una carpeta no puede ir dentro de sí misma.'); antes(); if (c) { t.carpeta = c.id; c.cerrada = false; } else delete t.carpeta; estructura(); }
+function moverACarpeta(t, c) { if (c && (c === t || dentroDe(c, t))) return aviso('Una carpeta no puede ir dentro de sí misma.'); antes(); if (c) t.carpeta = c.id; else delete t.carpeta; estructura(); }
 function moverPista(t, d) {
   const grupo = A.P.pistas.filter((x) => padreDe(x) === padreDe(t)), j = grupo.indexOf(t) + d; if (!grupo[j]) return;
   antes(); const a = A.P.pistas.indexOf(t), b = A.P.pistas.indexOf(grupo[j]); [A.P.pistas[a], A.P.pistas[b]] = [A.P.pistas[b], A.P.pistas[a]]; estructura();
@@ -195,7 +195,7 @@ function soltarPistas(ts, d, modo) {
   ts = ts.filter((t) => !ts.some((c) => c.tipo === 'carpeta' && c !== t && dentroDe(t, c)));
   if (!ts.length || ts.includes(d) || ts.some((t) => t.tipo === 'carpeta' && dentroDe(d, t))) return;
   antes(); const L = A.P.pistas; for (const t of ts) L.splice(L.indexOf(t), 1);
-  if (modo === 'dentro') { for (const t of ts) t.carpeta = d.id; d.cerrada = false; L.push(...ts); }
+  if (modo === 'dentro') { for (const t of ts) t.carpeta = d.id; L.push(...ts); if (d.cerrada) { A.selPista = d.id; A.selPistas = null; } }   // una carpeta cerrada sigue cerrada: solo la abre su flecha
   else { const p = padreDe(d); for (const t of ts) { if (p) t.carpeta = p.id; else delete t.carpeta; } L.splice(L.indexOf(d) + (modo === 'despues' ? 1 : 0), 0, ...ts); }
   estructura();
 }
@@ -231,20 +231,22 @@ function destinos(t) {
   for (const x of A.P.pistas) if ((x.tipo === 'grupo' || x.tipo === 'fx') && (!t || (x.id !== t.id && !A.motor.alcanza(x.id, t.id)))) l.push({ v: x.id, t: x.nombre });
   return l;
 }
+/** La última cosa tocada es una pista (su cabecera o su canal): Supr borra la pista. Si lo último fue el arreglo o el editor, Supr borra eventos o notas. */
+function focoPista() { A.foco = 'pista'; A.focoEditor = false; if (A.selClips.size) { A.selClips.clear(); pintar(); } }
+/** Suprime las pistas elegidas sin preguntar: Ctrl+Z las recupera. Una carpeta se quita y sus pistas siguen en el proyecto. */
 async function borrarPistas() {
-  if (hayVarias()) { const ts = pistasSel().filter((t) => t.tipo !== 'rack'); if (!ts.length) return;
-    if (ts.some((t) => t.clips?.length) && (await window.est.confirmar(`¿Suprimir ${ts.length} pistas y sus eventos?`, 'Las carpetas se quitan; sus pistas no seleccionadas siguen en el proyecto.', ['Suprimir', 'Cancelar'])) !== 0) return;
-    antes(); for (const t of ts) { if (t.tipo === 'carpeta') for (const h of hijas(t)) { if (t.carpeta) h.carpeta = t.carpeta; else delete h.carpeta; } }
-    const fuera = new Set(ts.map((t) => t.id)); A.P.pistas = A.P.pistas.filter((x) => !fuera.has(x.id));
-    for (const x of A.P.pistas) { if (fuera.has(x.out)) x.out = 'master'; if (fuera.has(x.carpeta)) delete x.carpeta; x.envios = (x.envios || []).map((e) => (e && fuera.has(e.a) ? null : e)); }
-    A.selPista = A.P.pistas[0]?.id || null; A.selPistas = null; estructura(); return; }
-  const t = pista(A.selPista); if (!t || t.id === 'master') return;
-  if (t.tipo === 'rack') return quitarDelRack(t);
-  if (t.tipo === 'carpeta') { antes(); for (const h of hijas(t)) { if (t.carpeta) h.carpeta = t.carpeta; else delete h.carpeta; } A.P.pistas = A.P.pistas.filter((x) => x !== t); A.selPista = A.P.pistas[0]?.id || null; estructura(); return aviso('Carpeta suprimida. Sus pistas siguen en el proyecto.', 3000); }
-  if (t.clips.length && (await window.est.confirmar(`¿Suprimir la pista «${t.nombre}» y sus eventos?`, '', ['Suprimir', 'Cancelar'])) !== 0) return;
-  antes(); A.P.pistas = A.P.pistas.filter((x) => x !== t);
-  for (const x of A.P.pistas) { if (x.out === t.id) x.out = 'master'; x.envios = x.envios.map((e) => (e && e.a === t.id ? null : e)); }
-  A.selPista = A.P.pistas[0]?.id || null; estructura();
+  if (A.grab) return aviso('Detén la grabación antes de suprimir una pista.');
+  const una = pista(A.selPista), ts = hayVarias() ? pistasSel() : una && una.id !== 'master' ? [una] : []; if (!ts.length) return; A.foco = null;
+  // El estado de los plugins vive en el motor: se guarda antes, para que al deshacer vuelvan con los mismos ajustes
+  if (motorEsNativo() && ts.some((t) => t.vsti || (t.inserts || []).some((x) => x?.tipo === 'vst'))) { await A.motor.estados(); if (ts.some((t) => pista(t.id) !== t)) return; }
+  const racks = ts.filter((t) => t.tipo === 'rack'), otras = ts.filter((t) => t.tipo !== 'rack'), vis = pistasVista(false), i = vis.indexOf(otras[0]);
+  if (racks.length && !otras.length) { for (const r of racks) quitarDelRack(r); return aviso('Instrumento quitado. Ctrl+Z lo recupera.', 2500); }
+  antes(); for (const t of otras) if (t.tipo === 'carpeta') for (const h of hijas(t)) { if (t.carpeta) h.carpeta = t.carpeta; else delete h.carpeta; }
+  const fuera = new Set(otras.map((t) => t.id)); if (A.editor && otras.some((t) => t.clips?.includes(A.editor.clip))) cerrarEditor(); A.P.pistas = A.P.pistas.filter((x) => !fuera.has(x.id));
+  for (const x of [...A.P.pistas, ...(A.P.rack || [])]) { if (fuera.has(x.out)) x.out = 'master'; if (fuera.has(x.carpeta)) delete x.carpeta; x.envios = (x.envios || []).map((e) => (e && fuera.has(e.a) ? null : e)); }
+  // Queda elegida la vecina, pero otro Supr no la borra: antes hay que tocarla
+  const quedan = pistasVista(false); A.selPista = (quedan[Math.min(Math.max(i, 0), quedan.length - 1)] || A.P.pistas[0])?.id || null; A.selPistas = null; estructura();
+  aviso((otras.length > 1 ? `${otras.length} pistas suprimidas` : otras[0].tipo === 'carpeta' ? 'Carpeta suprimida; sus pistas siguen' : `«${otras[0].nombre}» suprimida`) + '. Ctrl+Z lo deshace.', 2500);
 }
 function duplicarPista() {
   const t = pista(A.selPista); if (!t || t.id === 'master') return; antes();
@@ -574,6 +576,7 @@ function fundidoCruzado() {
 }
 function reiniciarSiSuena() { if (A.motor.sonando && !A.grab) A.motor.play(A.motor.posBeat()); }
 function suprimir() {
+  if (A.foco === 'pista') return borrarPistas();
   if (A.editor?.suprimir?.()) return;
   if (!A.selClips.size) return; antes(); const ids = conGrupo(A.selClips);
   for (const t of A.P.pistas) t.clips = t.clips.filter((c) => !ids.has(c.id)); if (A.editor && ids.has(A.editor.clip.id)) cerrarEditor();
@@ -582,7 +585,7 @@ function suprimir() {
 function copiar(cortar) {
   if (!A.selClips.size) return; const ids = conGrupo(A.selClips); A.portapapeles = [];
   for (const t of A.P.pistas) for (const c of t.clips) if (ids.has(c.id)) A.portapapeles.push({ pista: t.id, c: JSON.parse(JSON.stringify(c)), proc: A.proc.get(c.id) });
-  if (cortar) suprimir();
+  if (cortar) { A.foco = null; suprimir(); }
 }
 function pegar() {
   if (!A.portapapeles.length) return; antes(); const min = Math.min(...A.portapapeles.map((x) => x.c.ini)), unica = new Set(A.portapapeles.map((x) => x.pista)).size === 1; A.selClips.clear();
@@ -769,7 +772,7 @@ const teclaGlobal = (e) => {
   const id = mapaAtajos()[combo]; if (id) { e.preventDefault(); (ACC[id] || (() => comando(id)))(); return; }
   if (ctrl || e.altKey) return;
   const t = pista(A.selPista);
-  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const pv = pistasVista(), i = pv.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1); if (pv[i]) { A.selPista = pv[i].id; todo(); } e.preventDefault(); }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { const pv = pistasVista(), i = pv.indexOf(t) + (e.key === 'ArrowUp' ? -1 : 1); if (pv[i]) { A.selPista = pv[i].id; focoPista(); todo(); } e.preventDefault(); }
   if (e.key === 'Escape') cerrarFlotantes();
 };
 document.addEventListener('keydown', teclaGlobal);
