@@ -41,6 +41,10 @@ function ips() {
   return l;
 }
 
+const limpiaIp = (ip) => String(ip || '').replace(/^::ffff:/, '');
+/** Solo direcciones de la red local. Lo que llega por Tailscale entra como 127.0.0.1 y se queda fuera. */
+const deCasa = (ip) => { const i = limpiaIp(ip); return /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i) || (!!process.env.RESPONDO_PRUEBA_TELE && i === '127.0.0.1'); };
+
 /**
  * @param {object} o
  * @param {number} o.puerto
@@ -99,7 +103,8 @@ function crear(o) {
       }
 
       // ¿Quién eres? Solo nombre e identidad, sin datos: el móvil comprueba que la dirección sigue siendo del mismo ordenador
-      if (p === '/api/quien') return json(res, 200, { app: 'respondo', id: o.id || '', equipo: NOMBRE });
+      // A la tele le dice además qué otros ordenadores hay en casa, con su IP: la tele no entiende los nombres .local
+      if (p === '/api/quien') return json(res, 200, { app: 'respondo', id: o.id || '', equipo: NOMBRE, sistema: process.platform === 'darwin' ? 'mac' : 'win', tele: o.tele ? 1 : 0, vecinos: deCasa(req.socket.remoteAddress) ? [...otros.values()].filter((x) => Date.now() - x.visto < 20000).map((x) => ({ id: x.id, ip: x.ip, puerto: x.puerto })) : [] });
 
       if (!autorizado(req, url)) return json(res, 401, { error: 'Sin emparejar' });
 
@@ -143,11 +148,21 @@ function crear(o) {
     }
   });
 
-  // WebSocket mínimo para el trackpad (muchos mensajes pequeños por segundo)
+  // WebSocket mínimo: el trackpad de la Consola (/api/ws) y la tele (/api/tv)
   servidor.on('upgrade', (req, sock) => {
     const url = new URL(req.url, 'http://x');
-    if (url.pathname !== '/api/ws' || !autorizado(req, url) || !req.headers['sec-websocket-key']) { sock.destroy(); return; }
-    const acepta = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+    const clave = req.headers['sec-websocket-key'];
+    if (url.pathname === '/api/tv' && o.tele && clave && deCasa(req.socket.remoteAddress)) {
+      const c = o.tele({ ip: limpiaIp(sock.remoteAddress), propia: limpiaIp(sock.localAddress), manda: (m) => canal.manda(m), corta: () => canal.corta() });
+      const canal = abrirWs(clave, sock, c.mensaje, c.cerrado);
+      return;
+    }
+    if (url.pathname !== '/api/ws' || !autorizado(req, url) || !clave) { sock.destroy(); return; }
+    abrirWs(clave, sock, (m) => o.mensaje?.(m), () => o.wsCerrado?.());
+  });
+
+  function abrirWs(clave, sock, alMensaje, alCerrar) {
+    const acepta = crypto.createHash('sha1').update(clave + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acepta}\r\n\r\n`);
     sock.setNoDelay(true);
     let buf = Buffer.alloc(0);
@@ -166,12 +181,20 @@ function crear(o) {
         buf = buf.subarray(i + len);
         if (op === 8) { sock.end(Buffer.from([0x88, 0])); return; }
         if (op === 9) { sock.write(Buffer.concat([Buffer.from([0x8a, datos.length]), datos])); continue; }
-        if (op === 1) { try { o.mensaje?.(JSON.parse(datos.toString('utf8'))); } catch { /* mensaje roto */ } }
+        if (op === 1) { try { alMensaje(JSON.parse(datos.toString('utf8'))); } catch { /* mensaje roto */ } }
       }
     });
     sock.on('error', () => {});
-    sock.on('close', () => o.wsCerrado?.());
-  });
+    sock.on('close', () => alCerrar());
+    return {
+      manda(m) {
+        const d = Buffer.from(JSON.stringify(m)), n = d.length;
+        const cab = n < 126 ? Buffer.from([0x81, n]) : n < 65536 ? Buffer.from([0x81, 126, n >> 8, n & 255]) : null;
+        if (cab && !sock.destroyed) sock.write(Buffer.concat([cab, d]));
+      },
+      corta() { if (!sock.destroyed) sock.end(Buffer.from([0x88, 0])); },
+    };
+  }
 
   function fichero(res, nombre) {
     const f = path.join(UI, nombre);
@@ -192,7 +215,7 @@ function crear(o) {
           const m = JSON.parse(buf.toString());
           if (m.app !== 'respondo' || ips().includes(rinfo.address)) return;
           const base = m.base || `http://${rinfo.address}:${m.puerto}`;
-          otros.set(m.id || base, { id: String(m.id || '').slice(0, 40), nombre: String(m.nombre || rinfo.address).slice(0, 60), base, remota: /^https:\/\/[\w.-]+\.ts\.net:\d+$/.test(m.remota || '') ? m.remota : '', visto: Date.now() });
+          otros.set(m.id || base, { id: String(m.id || '').slice(0, 40), nombre: String(m.nombre || rinfo.address).slice(0, 60), base, remota: /^https:\/\/[\w.-]+\.ts\.net:\d+$/.test(m.remota || '') ? m.remota : '', ip: rinfo.address, puerto: Number(m.puerto) || o.puerto, visto: Date.now() });
         } catch {}
       });
       sock.bind(PUERTO_AVISO, () => {

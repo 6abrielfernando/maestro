@@ -36,6 +36,7 @@ const POR_DEFECTO = {
   carpetaIdeas: '',            // 2brain/RAW
   modeloOrdenes: 'claude-haiku-5-5',
   aparatos: [],                // aparatos emparejados { t, nombre, desde }
+  teles: [],                   // teles que pueden ver esta pantalla { id, nombre, llave, desde }
 };
 
 let cfg = { ...POR_DEFECTO };
@@ -288,6 +289,7 @@ function construirMenu() {
     ] },
     { label: 'Abrir base de conocimiento', click: () => shell.openPath(CONOCIMIENTO) },
     { label: 'Consola: conectar iPad o iPhone…', enabled: !!consola, click: () => consola?.abrirConectar() },
+    ...(consola?.tele.menu() || []),
     { label: 'Ajustes…', click: abrirAjustes },
     actualizacion
       ? { label: actualizando ? `Actualizando a ${actualizacion.version}…` : `⬆︎ Actualizar a la versión ${actualizacion.version}`, enabled: !actualizando, click: instalarActualizacion }
@@ -371,7 +373,7 @@ app.whenReady().then(async () => {
   if (cfg.consola) {
     try {
       consola = require('./consola').iniciar({
-        cfg, guardarConfig, generar, leerClave, mostrarIndicador: (...a) => mostrarIndicador(...a),
+        cfg, guardarConfig, generar, leerClave, mostrarIndicador: (...a) => mostrarIndicador(...a), cambia: construirMenu,
         preload: path.join(__dirname, 'preload.js'), ui: path.join(__dirname, 'ui'),
       });
       construirMenu();
