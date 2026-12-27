@@ -178,6 +178,13 @@
   /* Con el lápiz, el borde derecho desplaza */
   .carril{position:absolute;top:0;bottom:0;right:0;width:52px;border-left:1px dashed rgba(255,255,255,.12);align-items:center;justify-content:center;flex-direction:column;gap:14px;font-size:18px;pointer-events:none}
   .track.plegado .superficie.arrastra{background:linear-gradient(rgba(139,92,246,.12),rgba(139,92,246,.12)),var(--fondo)}
+  /* A mano: con el lápiz, la caja de texto baja a la mitad apoyada y tapa el trackpad. iOS pasa la letra a texto */
+  .soloAmano{display:none}
+  .track.plegado.amano .escribir{position:fixed;left:0;right:0;bottom:0;height:var(--baja);z-index:2;gap:10px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:var(--fondo);border-top:1px solid var(--borde);display:grid;grid-template-columns:1fr auto;grid-template-rows:1fr 1fr 1fr}
+  .track.plegado.amano .escribir[hidden]{display:none}
+  .track.plegado.amano .escribir textarea{grid-row:1/4;font-size:30px;line-height:1.5;padding:16px 20px}
+  .track.plegado.amano .escribir .tk{height:auto;min-width:104px}
+  .track.plegado.amano .soloAmano{display:block}
   .superficie.desplaza .carril{background:rgba(139,92,246,.18);color:var(--texto)}
   #bPlegado.on{border-color:rgba(139,92,246,.7);background:rgba(139,92,246,.18)}
 
@@ -417,7 +424,7 @@
   </div>
   <div class="escribir" id="escribir" hidden>
     <textarea id="entrada" rows="2" placeholder="Escribe: se copia en el ordenador mientras escribes (con el corrector del teclado)" enterkeyhint="enter"></textarea>
-    <button class="tk" id="bLista" title="Modo lista: el Intro del teclado hace salto de línea (Mayús+Intro); para enviar, usa el botón grande Intro">☰ Lista</button><button class="tk" id="limpiar" title="Empezar una línea nueva sin borrar nada en el ordenador">Nueva</button>
+    <button class="tk" id="bLista" title="Modo lista: el Intro del teclado hace salto de línea (Mayús+Intro); para enviar, usa el botón grande Intro">☰ Lista</button><button class="tk" id="limpiar" title="Empezar una línea nueva sin borrar nada en el ordenador">Nueva</button><button class="tk soloAmano" id="volverPad" title="Cerrar la caja y volver al trackpad">Trackpad</button>
   </div>
 </div>
 
@@ -896,7 +903,7 @@ function aplicarPlegado() {
   const alto = innerHeight, media = Math.round(Math.min(Math.max(screen.width, screen.height) / 2, alto * 0.6)), t = $('track').style;
   t.setProperty('--bajaCalc', `${media}px`); t.setProperty('--altaCalc', `${alto - media}px`);
   const on = plegadoManual === null ? plegadoAuto() : plegadoManual;
-  $('track').classList.toggle('plegado', on); $('bPlegado').classList.toggle('on', on);
+  $('track').classList.toggle('plegado', on); if (!on && $('track').classList.contains('amano')) ponAmano(false); $('bPlegado').classList.toggle('on', on);
 }
 $('bPlegado').onclick = () => {
   const on = !$('track').classList.contains('plegado');
@@ -1183,21 +1190,56 @@ const ent = $('entrada');
 let enviado = '';
 const olvidarTexto = () => { ent.value = ''; enviado = ''; };
 // La caja de teclear es una sola y se lleva a la vista que la pida: trackpad, Studio o panel principal
+// A mano: si se abre o se toca con el lápiz y el iPhone está a medio doblar, la caja baja a la mitad apoyada
+let conLapiz = false; // con qué se pulsó por última vez
+addEventListener('pointerdown', (e) => { conLapiz = e.pointerType === 'pen'; }, true);
+const amano = () => $('track').classList.contains('amano');
+const AYUDA = ent.placeholder;
+function ponAmano(si) {
+  si = !!si && $('track').classList.contains('plegado') && $('escribir').parentElement === $('track');
+  if (si === amano()) return;
+  $('track').classList.toggle('amano', si); ent.placeholder = si ? 'Escribí acá con el lápiz' : AYUDA;
+}
+/** Sin enfocar a propósito cuando es a mano: enfocar sacaría el teclado, que tapa justo esa mitad */
+const enfoca = () => { if (!amano()) ent.focus(); };
+ent.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'pen') return;
+  LAPIZ.visto = performance.now();
+  if ($('track').classList.contains('plegado') && !amano()) { e.preventDefault(); ponAmano(true); if (amano()) ent.blur(); }
+});
+ent.addEventListener('pointermove', (e) => { if (e.pointerType === 'pen') LAPIZ.visto = performance.now(); });
+// Con la caja abajo, la mano se apoya en ella: solo un toque corto de dedo, sin lápiz de por medio, pide el teclado
+let toqueCaja = null;
+ent.addEventListener('touchstart', (e) => {
+  if (!amano() || e.changedTouches[0].touchType === 'stylus') return;
+  e.preventDefault(); const t = e.changedTouches[0]; toqueCaja = e.touches.length === 1 && !lapizEnUso() ? { t: performance.now(), x: t.clientX, y: t.clientY } : null;
+}, { passive: false });
+ent.addEventListener('touchend', (e) => {
+  const a = toqueCaja, t = e.changedTouches[0]; toqueCaja = null;
+  if (!a || !amano() || performance.now() - a.t > 300 || Math.hypot(t.clientX - a.x, t.clientY - a.y) > 10 || lapizEnUso()) return;
+  e.preventDefault(); ponAmano(false); ent.focus();
+});
+// Si aun así sale el teclado entero, la caja sube para que no la tape
+window.visualViewport?.addEventListener('resize', () => { if (amano() && innerHeight - visualViewport.height > innerHeight * 0.3) ponAmano(false); });
+
 function teclado(sitio) {
   const e = $('escribir'), abrir = !!sitio && (e.hidden || e.parentElement !== sitio);
-  olvidarTexto(); e.hidden = !abrir;
-  if (abrir) { if (e.parentElement !== sitio) sitio.append(e); abrirWs(); ent.focus(); } else ent.blur();
+  olvidarTexto(); e.hidden = !abrir; if (!abrir) ponAmano(false);
+  if (abrir) { if (e.parentElement !== sitio) sitio.append(e); abrirWs(); ponAmano(conLapiz); enfoca(); } else ent.blur();
   $('bTeclear')?.classList.toggle('on', abrir && sitio.id === 'dEscribir'); document.querySelector('.sb.tecl')?.classList.toggle('on', abrir && sitio.id === 'sEscribir');
 }
 $('bTeclado').onclick = () => teclado($('track'));
 $('bTeclear').onclick = () => teclado($('dEscribir'));
 // Al cerrar el teclado del iPhone/iPad (o tocar fuera), lo escrito no se arrastra al siguiente campo
-ent.addEventListener('blur', olvidarTexto);
+ent.addEventListener('blur', () => { if (!amano()) olvidarTexto(); }); // a mano se queda a la vista, para poder corregirlo
+$('volverPad').onclick = () => teclado(null);
+// A mano no hay «salir de la caja»: Intro, las teclas, los clics y el dictado cambian el sitio donde se escribe, así que se empieza de cero
+$('track').addEventListener('pointerdown', (e) => { if (amano() && e.target.closest('[data-k],[data-edicion],[data-modo],[data-clic],[data-captura],#tBorrador')) olvidarTexto(); }, true);
 let modoLista = (() => { try { return localStorage.getItem('consola:lista') === '1'; } catch { return false; } })();
 const pintarLista = () => { $('bLista').classList.toggle('on', modoLista); ent.setAttribute('enterkeyhint', modoLista ? 'enter' : 'send'); };
 pintarLista();
-$('bLista').onclick = () => { modoLista = !modoLista; try { localStorage.setItem('consola:lista', modoLista ? '1' : '0'); } catch {} pintarLista(); ent.focus(); };
-$('limpiar').onclick = () => { ent.value = ''; enviado = ''; ent.focus(); };
+$('bLista').onclick = () => { modoLista = !modoLista; try { localStorage.setItem('consola:lista', modoLista ? '1' : '0'); } catch {} pintarLista(); enfoca(); };
+$('limpiar').onclick = () => { ent.value = ''; enviado = ''; enfoca(); };
 function sincronizar() {
   const v = ent.value;
   if (v.includes('\n')) {
@@ -1238,10 +1280,11 @@ ent.addEventListener('keydown', (e) => {
 const bBorrar = document.querySelector('[data-k=Backspace]');
 bBorrar.removeAttribute('data-k'); bBorrar.onclick = null;
 let tRep = null, tIni = null;
+const borraUna = () => { tx({ t: 'd', n: 1 }); if (amano() && ent.value) enviado = ent.value = [...ent.value].slice(0, -1).join(''); };
 const pararBorrar = () => { clearTimeout(tIni); clearInterval(tRep); };
 bBorrar.addEventListener('pointerdown', (e) => {
-  e.preventDefault(); tx({ t: 'd', n: 1 });
-  tIni = setTimeout(() => { tRep = setInterval(() => tx({ t: 'd', n: 1 }), 70); }, 420);
+  e.preventDefault(); borraUna();
+  tIni = setTimeout(() => { tRep = setInterval(borraUna, 70); }, 420);
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => bBorrar.addEventListener(ev, pararBorrar));
 

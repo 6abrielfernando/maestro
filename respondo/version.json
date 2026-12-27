@@ -1,6 +1,6 @@
 {
- "version": "1.11.0",
- "notas": "En el iPhone Duo a medio doblar, los botones van arriba y el trackpad ocupa la mitad de abajo. Y se puede usar con el Apple Pencil: la mano apoyada no molesta.",
+ "version": "1.11.1",
+ "notas": "Con el iPhone Duo a medio doblar, si tocás Teclado con el Apple Pencil, la caja de texto baja a la mitad apoyada para escribir a mano.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -16,7 +16,7 @@
   "consola/tele-puente.js": "29335ee1656e5c8aab3ab605d5770ce0e899cacb601bb1b6f4542478a8c37185",
   "consola/tele.js": "1c82a21eebb74f77b73553e2b1f913ea3ebaaf8885b5f11ac3ec14690fb7ae3a",
   "main.js": "3ec6fa09d2a862b7b89c204a70dc637a2ae28fa61b06e9d232c8e7e6ded580db",
-  "package.json": "214b05a72ac6e3b2796f3edf34645a5c0e0c07efef39245413662788345eb33a",
+  "package.json": "aa28510003caf9f32cd0a54fbe2a15c4c0ebb56b0c8e9a34a7f0f367d047d929",
   "preload.js": "51041e69eb27d89b75e2d4b844f04b418c03b199118a37961580bd82fab985b5",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
@@ -24,7 +24,7 @@
   "ui/ajustes.html": "95aa0233e35ed7b85ee6b5207e1f3d5e31d3ffabebfffb5e9f6cbd579c5f19ee",
   "ui/consola-conectar.html": "25aef5b1b249c189e2218053d8c24f75ca6aba8b560fad105a3ec21c5556891a",
   "ui/consola-jsqr.js": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859",
-  "ui/consola.html": "99a4ce98cb8bce44da9b39c2530209532d021506a3fe8516d79b8f8da86dfb4c",
+  "ui/consola.html": "08d25bb4fc704b8b3db32ffb314e860deb75941b25d303bec4d4aa6cf4cf7ec1",
   "ui/consola.webmanifest": "d89f06fdbf461ac6776313c0db1d28bf80915ba2a716299637cec8b8cb23751f",
   "ui/escucha.html": "ccf32b1df79e8ca51d857966bcb3f39278447fe15569b9ad748afd64640e9923",
   "ui/icono-consola-180.png": "12fdc63bbd72a858b995896a94e29d72f625ec784c09e4f6f80b74359a0363ed",
