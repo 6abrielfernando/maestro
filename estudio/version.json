@@ -1,6 +1,6 @@
 {
- "version": "0.16.0",
- "notas": "EQ del canal en vivo: rueda, arrastre y flechas mueven Hz, dB y Q, y la curva lo muestra al momento. Nuevo EQ dinámico / De-esser. S suena aunque la pista tenga M. Supr borra la pista elegida. Clic en el nombre para renombrar. Las carpetas cerradas no se abren solas. Alt + arrastrar clona; Ctrl + Alt + arrastrar desliza el audio. El asistente abre en el último mensaje. El EQ dinámico pide el motor 0.10.0.",
+ "version": "0.16.1",
+ "notas": "Tempo de los audios importados: ya no confunde los contratiempos con cambios de velocidad, encuentra el 1 del compás y lo coloca en la grilla. «Detectar tempo» también alinea el evento. Motor de Windows 0.10.0 con el EQ dinámico.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -8,13 +8,13 @@
   "main.js": "169299ea4892ae573f5e2679c334753cb8c58fe685f698697266d5bf92a4d455",
   "preload.js": "682b0a98741dab7341b19baeab5749e5f954e2142d8f7cf24ea966c04b603ba1",
   "actualizador.js": "515f4f84716ed1c5fb417d131870bbf69edd751b45d254e2affafcd5e8cac832",
-  "package.json": "848e12aeaaafd6e966b299902eb34135058bbcc329c19785fa16dac63c21a7e6",
+  "package.json": "3583d55a0436b06b11dbb769b08cc6f39ebe203eadef0a7cca4b7d665cdb13b5",
   "motor/motor.py": "641172e5bdbdce7ce03dbcd68bdfb9c65a1973bab14afbd50c56bcbc15f1ffbd",
   "motor/nube-flac.js": "f972adce90ef05f2b8e4d0f111109df42734fd55e8b21f26c9310845e05321c7",
   "motor/nube-proyecto.js": "c3d5881c7af8e1a3c96114add430f71e3b940ead4ae9a7887fda930c6b162c4d",
   "ui/SignalsmithStretch.js": "b8b08de928e180cd5612ee371cbeba8708a79a5f2897ad91e44b8052178584d9",
   "ui/abc.js": "1094e76ef6c60979088bd53fb04c02f024d6784557f1ecd9ef6ab00f4661af10",
-  "ui/app.js": "ed836f598f9e56e0514f496e28017fe55e5952ba4172bf3cd6b6dbe4611f60cd",
+  "ui/app.js": "01007791cd09657ef0682da6ee73422cdf369160bae6fd022ac6b55dc9328383",
   "ui/arreglo.js": "7b1e71ba062951617718ccf7aaede8318dd69a9bef8fc227f791d4ce6e76e587",
   "ui/asistente.js": "f6cf3f62170453b600f594ef408fd21caae515011b1745abda42e7a4113d6018",
   "ui/bateria-ia.js": "c2114a995e566476b3a5fef27782a03793302b0334a03a6c1fa57c44e85464b3",
@@ -37,7 +37,7 @@
   "ui/proceso.js": "fcb6c9a52d20a9129c247c3b1dce994994209ab778f939f62416405eff8df6fe",
   "ui/puente.js": "6a556add80fb9bf8cd98463aab592748bb97ca076ef1123b3e4e88ff4baff30c",
   "ui/teclas.js": "378fa4f27053d133a122a87e15317ad29e36644e4119f77e9240714a7dcd7ed7",
-  "ui/tempo.js": "cb6b25bfc525cadb55a05c43f94b7df4ae205de0c9e3f821ed18592cdabebb9f",
+  "ui/tempo.js": "c00cc6b09571526a82b4b6330374c4257df1a2108e1334305e5cca8a3ea4afc7",
   "ui/util.js": "9d43473a46ce95b10bcb434e46cd58d7c195ec720b8839c72209127993636de8"
  }
 }

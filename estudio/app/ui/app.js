@@ -278,25 +278,38 @@ async function importarArchivos(rutas, pistaDestino, ini, mudo) {
 /** Mide el tempo en otro hilo; si no se puede, aquí mismo. */
 function tempoHilo(x, sr, dado) {
   return new Promise((ok) => {
-    const aqui = () => setTimeout(() => ok(tempoDe(x, sr, dado)), 30); let w; try { w = new Worker(URL.createObjectURL(new Blob([[tempoAtaques, tempoPeriodo, tempoGolpes, tempoDe].join('\n') + `\nconst tempoMediana=${tempoMediana},TEMPO_ATAQUE=${TEMPO_ATAQUE};onmessage=({data:d})=>postMessage(tempoDe(d.x,d.sr,d.dado));`], { type: 'text/javascript' }))); } catch { return aqui(); }
+    const aqui = () => setTimeout(() => ok(tempoDe(x, sr, dado)), 30); let w; try { w = new Worker(URL.createObjectURL(new Blob([[tempoAtaques, tempoPeriodo, tempoGolpes, tempoTramos, tempoFijo, tempoDe].join('\n') + `\nconst tempoMediana=${tempoMediana},TEMPO_ATAQUE=${TEMPO_ATAQUE};onmessage=({data:d})=>postMessage(tempoDe(d.x,d.sr,d.dado));`], { type: 'text/javascript' }))); } catch { return aqui(); }
     w.onmessage = (e) => { w.terminate(); ok(e.data); }; w.onerror = () => { w.terminate(); aqui(); }; w.postMessage({ x, sr, dado });
   });
 }
-/** Audios recién importados: si tienen tempo y no van con la grilla, pregunta si se ajustan. Se ajustan con marcadores de warp: el archivo no se toca y se puede deshacer. */
-async function importarTempo(clips) {
-  const archivo = A.archivo, P0 = A.P, l = clips.map((c) => ({ c, buf: A.bufs.get(c.archivo), dur: A.bufs.get(c.archivo)?.duration || 0 })).filter((q) => q.dur > 2.6 && q.dur < 1200); if (!l.length) return; const sigo = () => A.P === P0 && A.archivo === archivo;
-  estado('Escuchando el tempo…'); const partes = []; for (const ids of tempoGrupos(l)) { const q = ids.map((i) => l[i]), m = tempoMono(q.map((a) => a.buf)), n = Math.max(0, ...q.map((a) => tempoNombre(a.c.nombre))); let r = await tempoHilo(m.x, m.sr); if (n && (!r || r.confianza < 0.3)) r = tempoDado(await tempoHilo(m.x, m.sr, n), n); if (!sigo()) return estado(''); if (r && r.confianza >= TEMPO_CLARO) partes.push({ q, r, ...m, dur: q[0].dur }); }
-  estado(''); const bpm = A.P.bpm, seg1 = 60 / bpm, enc = (g) => tempoEncaje(g.r, g.dur, bpm, g.k), pend = partes.filter((g) => { const e = enc(g), s = tempoSitio(g.q[0].c.ini * seg1, e.golpe, seg1, g.x, g.sr, e.razon); return !g.r.fijo || Math.abs(e.razon - 1) * g.dur > 0.012 || Math.abs(s - g.q[0].c.ini * seg1) > 0.02; }); if (!pend.length) return;
-  const solo = pend.length === 1 && partes.length === 1 && !A.P.pistas.some((t) => t.clips?.some((c) => !clips.includes(c))), campos = [{ tipo: 'nota', etiqueta: `El proyecto va a ${tempoCifra(bpm)} BPM.` }];
-  pend.forEach((g, i) => { const e = enc(g), lg = Math.log2(g.r.bpm / bpm), dudo = Math.abs(Math.abs(lg - Math.floor(lg)) - 0.5) < 0.16; campos.push({ tipo: 'nota', etiqueta: `«${g.q.length > 1 ? g.q.map((a) => a.c.nombre).join('», «') : g.q[0].c.nombre}»: ${g.r.fijo ? 'el tempo es estable' : 'el tempo varía un poco y sigo sus golpes'}. ${tempoCambio(e.razon, g.dur)}` }, { id: 'b' + i, etiqueta: 'Su tempo (BPM)', tipo: 'num', valor: Math.round(e.va * 100) / 100, min: 30, max: 300, paso: 0.01 },
-    { id: 'q' + i, etiqueta: 'Qué hago', tipo: 'sel', valor: String(e.k), opciones: [...(dudo ? [{ v: String(Math.ceil(lg)), t: `Ajustarlo a ${tempoCifra(bpm)} (más rápido)` }, { v: String(Math.floor(lg)), t: `Ajustarlo a ${tempoCifra(bpm)} (más lento)` }] : [{ v: String(e.k), t: `Ajustarlo a ${tempoCifra(bpm)} BPM` }]), { v: 'no', t: 'Dejarlo como está' }, ...(solo && g.r.fijo ? [{ v: 'proy', t: 'Poner el proyecto a su tempo' }] : [])] }); });
-  const v = await dialogo('Tempo del audio importado', campos, 'Aceptar'); if (!v || !sigo()) return; let hubo = false;
+/** El 1 del compás de un audio, para un encaje dado: qué golpe es y cuántos golpes tiene el compás. Se recuerda en g. */
+function tempoCompas(g, e) { const n = Math.round(compas() * 2 ** e.k); if (Math.abs(compas() * 2 ** e.k - n) > 0.01 || n < 2 || g.r.suelto) return null; const u = ((g.unos ||= {})[n] ??= tempoUno(g.x, g.sr, g.r.golpes, n) || { i: 0, claro: false }); return { ...u, n }; }
+/** Segundo del audio original que hay en un punto del evento, y al revés, con el warp que ya tenga */
+const tempoOrigen = (c, s) => (c.warp?.length ? tempoPasa([[0, 0], ...c.warp.map((w) => [w.dst, w.src])], s) : s);
+/** Audios recién importados (o el evento elegido, con «pedido»): si tienen tempo y no van con la grilla, pregunta si se ajustan. Se ajustan con marcadores de warp: el archivo no se toca y se puede deshacer. */
+async function importarTempo(clips, pedido) {
+  const archivo = A.archivo, P0 = A.P, l = clips.map((c) => ({ c, buf: A.bufs.get(c.archivo), dur: A.bufs.get(c.archivo)?.duration || 0 })).filter((q) => q.dur > 2.6 && q.dur < 1200); if (!l.length) return pedido && aviso('Este audio es demasiado corto o largo para medir el tempo.', 5000); const sigo = () => A.P === P0 && A.archivo === archivo;
+  estado('Escuchando el tempo…'); const partes = []; for (const ids of tempoGrupos(l)) { const q = ids.map((i) => l[i]), m = tempoMono(q.map((a) => a.buf)), n = Math.max(0, ...q.map((a) => tempoNombre(a.c.nombre))); let r = await tempoHilo(m.x, m.sr); if (n && (!r || r.confianza < 0.3)) r = tempoDado(await tempoHilo(m.x, m.sr, n), n); if (!sigo()) return estado(''); if (r && r.confianza >= (pedido ? 0.12 : TEMPO_CLARO)) partes.push({ q, r, ...m, dur: q[0].dur }); }
+  estado(''); if (pedido && !partes.length) return aviso('No encuentro un pulso claro en este audio.', 5000);
+  // Dónde debe empezar el audio original para que su 1 caiga en un compás; si el 1 no está claro, para que sus golpes caigan en los tiempos
+  const bpm = A.P.bpm, enc = (g, k = g.k) => tempoEncaje(g.r, g.dur, bpm, k), inicio = (c, s1) => c.ini * s1 - tempoOrigen(c, c.off || 0), sitio = (g, e, s1, u) => { const uno = u != null && u >= 0; return tempoSitio(inicio(g.q[0].c, s1), uno ? tempoPasa(e.pts, g.r.golpes[u]) : e.golpe, uno ? s1 * compas() : s1, g.x, g.sr, e.razon); };
+  const pend = partes.filter((g) => { const e = enc(g), u = tempoCompas(g, e), s1 = 60 / bpm; return pedido || !g.r.fijo || Math.abs(e.razon - 1) * g.dur > 0.012 || Math.abs(sitio(g, e, s1, u?.claro ? u.i : null) - inicio(g.q[0].c, s1)) > 0.02; }); if (!pend.length) return;
+  const solo = pedido || (pend.length === 1 && partes.length === 1 && !A.P.pistas.some((t) => t.clips?.some((c) => !clips.includes(c)))), campos = [{ tipo: 'nota', etiqueta: `El proyecto va a ${tempoCifra(bpm)} BPM.` }];
+  pend.forEach((g, i) => { const e = enc(g), u = tempoCompas(g, e), lg = Math.log2(g.r.bpm / bpm), dudo = Math.abs(Math.abs(lg - Math.floor(lg)) - 0.5) < 0.16; campos.push({ tipo: 'nota', etiqueta: `«${g.q.length > 1 ? g.q.map((a) => a.c.nombre).join('», «') : g.q[0].c.nombre}»: ${g.r.confianza < TEMPO_CLARO ? 'creo que va a este tempo, pero no es muy claro' : g.r.fijo ? 'el tempo es estable' : 'el tempo varía un poco y sigo sus golpes'}. ${tempoCambio(e.razon, g.dur)}` }, { id: 'b' + i, etiqueta: 'Su tempo (BPM)', tipo: 'num', valor: Math.round(e.va * 100) / 100, min: 30, max: 300, paso: 0.01 },
+    { id: 'q' + i, etiqueta: 'Qué hago', tipo: 'sel', valor: pedido ? 'proy' : String(e.k), opciones: [...(dudo ? [{ v: String(Math.ceil(lg)), t: `Ajustarlo a ${tempoCifra(bpm)} (más rápido)` }, { v: String(Math.floor(lg)), t: `Ajustarlo a ${tempoCifra(bpm)} (más lento)` }] : [{ v: String(e.k), t: `Ajustarlo a ${tempoCifra(bpm)} BPM` }]), { v: 'no', t: 'Dejarlo como está' }, ...(solo ? [{ v: 'proy', t: g.r.fijo ? 'Poner el proyecto a su tempo' : 'Poner el proyecto a su tempo medio y ajustar sus golpes' }] : [])] });
+    if (u) campos.push({ id: 'u' + i, etiqueta: 'El 1 del compás', tipo: 'sel', valor: u.claro ? String(u.i) : '-1', opciones: [...Array.from({ length: Math.min(u.n, 16) }, (_, j) => ({ v: String(j), t: `En ${g.r.golpes[j].toFixed(2).replace('.', ',')} s${j === u.i ? (u.claro ? ' (detectado)' : ' (posible)') : ''}` })), { v: '-1', t: 'No lo sé: solo ajusta los tiempos' }] }); });
+  const v = await dialogo(pedido ? 'Tempo detectado' : 'Tempo del audio importado', campos, 'Aceptar'); if (!v || !sigo()) return; let hubo = false;
   for (const [i, g] of pend.entries()) {
-    const m = v['q' + i], b = v['b' + i]; if (m === 'no') continue; let k = +m, manual = Math.abs(b - Math.round(enc(g).va * 100) / 100) > 0.004 && b >= 30 && b <= 300; if (manual) { estado('Escuchando el tempo…'); g.r = tempoDado(await tempoHilo(g.x, g.sr, b), b); estado(''); if (!sigo()) return; k = undefined; }
-    if (!hubo) { antes(); hubo = true; } if (m === 'proy') { A.P.bpm = Math.round((manual ? b : enc(g).va) * 100) / 100; k = undefined; } const bp = A.P.bpm, s1 = 60 / bp, e = tempoEncaje(g.r, g.dur, bp, k), cambia = !g.r.fijo || Math.abs(e.razon - 1) * g.dur > 0.012;
-    for (const { c } of g.q) {
-      const c2 = clip(c.id); if (!c2) continue; const pos = c2.ini * s1, sitio = g.r.suelto ? pos : tempoSitio(pos, e.golpe, s1, g.x, g.sr, e.razon); if (cambia) { estado('Ajustando el tempo…'); c2.warp = e.pts.slice(1).map(([src, dst]) => ({ src, dst })); c2.off = 0; c2.dur = e.pts.at(-1)[1]; c2.bpmOrig = Math.round((g.r.dado || e.va) * 100) / 100; await reprocesar(c2, true); if (!sigo()) return estado(''); }
-      if (sitio < 0) { c2.off = -sitio; c2.dur -= -sitio; } c2.ini = Math.max(0, sitio) / s1;
+    const m = v['q' + i], b = v['b' + i], e0 = enc(g), u0 = tempoCompas(g, e0); if (m === 'no') continue; let k = +m, manual = Math.abs(b - Math.round(e0.va * 100) / 100) > 0.004 && b >= 30 && b <= 300; if (manual) { estado('Escuchando el tempo…'); g.r = tempoDado(await tempoHilo(g.x, g.sr, b), b); g.unos = null; estado(''); if (!sigo()) return; k = undefined; }
+    const inis = g.q.map(({ c }) => inicio(c, 60 / A.P.bpm)); if (!hubo) { antes(); hubo = true; } if (m === 'proy') { A.P.bpm = Math.round((manual ? b : e0.va) * 1000) / 1000; k = undefined; } const bp = A.P.bpm, s1 = 60 / bp, e = tempoEncaje(g.r, g.dur, bp, k), cambia = !g.r.fijo || Math.abs(e.razon - 1) * g.dur > 0.012;
+    // El 1 que se eligió vale si los golpes son los mismos; si cambió la escala (el doble, la mitad) o el tempo a mano, se vuelve a buscar
+    const u1 = tempoCompas(g, e), eleg = !u1 ? -1 : !manual && u0 && u1.n === u0.n && v['u' + i] != null ? +v['u' + i] : u1.claro ? u1.i : -1;
+    for (const [j, { c }] of g.q.entries()) {
+      const c2 = clip(c.id); if (!c2) continue; const off0 = c2.off || 0, a0 = tempoOrigen(c2, off0), z0 = tempoOrigen(c2, off0 + c2.dur), uno = eleg >= 0, sit = g.r.suelto ? inis[0] : tempoSitio(inis[0], uno ? tempoPasa(e.pts, g.r.golpes[eleg]) : e.golpe, uno ? s1 * compas() : s1, a0 > 0.001 ? new Float32Array(1) : g.x, g.sr, e.razon);
+      if (cambia) { estado('Ajustando el tempo…'); c2.warp = e.pts.slice(1).map(([src, dst]) => ({ src, dst })); c2.off = 0; c2.dur = e.pts.at(-1)[1]; c2.bpmOrig = Math.round((g.r.dado || e.va) * 100) / 100; await reprocesar(c2, true); if (!sigo()) return estado(''); }
+      else if (c2.warp?.length) { delete c2.warp; delete c2.bpmOrig; await reprocesar(c2, true); if (!sigo()) return estado(''); }
+      // Se respeta el recorte que tuviera el evento
+      const pasa = (s) => (cambia ? tempoPasa(e.pts, s) : s), tope = bufDe(c2)?.duration ?? Infinity; c2.off = pasa(a0); c2.dur = Math.min(pasa(z0), tope) - c2.off; let ini = sit + (inis[j] - inis[0]) + c2.off; if (ini < 0) { c2.off -= ini; c2.dur += ini; ini = 0; } c2.ini = ini / s1;
     }
   }
   estado(''); if (hubo) { estructura(); reiniciarSiSuena(); aviso('Listo: va con la grilla.', 3000); }
@@ -665,16 +678,12 @@ async function configEstudio() {
 }
 async function detectarTempoSel() {
   const c = clip([...A.selClips][0]) || A.editor?.clip, t = c && pistaDeClip(c.id); if (!c || !t || t.tipo !== 'audio') return aviso('Selecciona antes un evento de audio.');
-  const buf = A.bufs.get(c.archivo); if (!buf) return aviso('El audio de este evento no está cargado.');
-  estado('Detectando tempo…'); await new Promise((r) => setTimeout(r, 40)); const r = detectarTempo(buf); estado('');
-  if (!r) return aviso('No encuentro un pulso claro en este audio.');
-  const f = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
-  const v = await dialogo('Tempo detectado', [{ id: 'bpm', etiqueta: 'Tempo (BPM)', tipo: 'num', valor: r.bpm, min: 20, max: 400, paso: 0.01 }, { id: 'n', tipo: 'nota', etiqueta: `Si el pulso real es la mitad o el doble, escribe ${f(r.bpm / 2)} o ${f(r.bpm * 2)}. Al aceptar pasa a ser el tempo del proyecto.` }], 'Usar como tempo');
-  if (!v || !(v.bpm >= 20 && v.bpm <= 400)) return; antes(); A.P.bpm = v.bpm; estructura(); reiniciarSiSuena(); aviso(`Tempo del proyecto: ${f(v.bpm)} BPM.`, 3000);
+  if (!A.bufs.get(c.archivo)) return aviso('El audio de este evento no está cargado.');
+  await importarTempo([c], true);   // el mismo camino que al importar: mide, alinea los golpes y el compás
 }
 async function dialogoTempo() {
   const v = await dialogo('Tempo y compás del proyecto', [{ id: 'bpm', etiqueta: 'Tempo (BPM), con hasta dos decimales', tipo: 'num', valor: Math.round(A.P.bpm * 100) / 100, min: 20, max: 400, paso: 0.01 }, { id: 'num', etiqueta: 'Compás: tiempos', tipo: 'num', valor: A.P.compas[0], min: 1, max: 16 }, { id: 'den', etiqueta: 'Compás: figura', tipo: 'sel', valor: String(A.P.compas[1]), opciones: ['2', '4', '8', '16'] }]);
-  if (!v || !(v.bpm >= 20)) return; antes(); A.P.bpm = Math.round(clamp(v.bpm, 20, 400) * 100) / 100; A.P.compas = [clamp(Math.round(v.num) || 4, 1, 16), +v.den]; estructura();
+  if (!v || !(v.bpm >= 20)) return; antes(); if (Math.abs(v.bpm - A.P.bpm) > 0.0051) A.P.bpm = Math.round(clamp(v.bpm, 20, 400) * 100) / 100; A.P.compas = [clamp(Math.round(v.num) || 4, 1, 16), +v.den]; estructura();
 }
 
 // ---------- menús y teclado ----------

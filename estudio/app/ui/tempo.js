@@ -28,6 +28,21 @@ function tempoGolpes({ env, n }, P) {
   let u = n - 1, m = -Infinity; for (let i = Math.max(0, Math.floor(n - P * 1.2)); i < n; i++) if (c[i] > m) { m = c[i]; u = i; } const l = []; for (let i = u; i >= 0; i = de[i]) l.push(i); l.reverse();
   return l.map((i) => { let k = i; for (let j = Math.max(1, i - 6); j <= Math.min(n - 2, i + 6); j++) if (env[j] > env[k]) k = j; const y0 = env[k - 1] || 0, y1 = env[k], y2 = env[k + 1] || 0, q = y0 - 2 * y1 + y2; return { t: k + (q < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / q)) : 0), f: env[k] }; });
 }
+/** Fase de una subdivisión del tiempo (m partes) a lo largo de la canción, con periodo b en cuadros. Un contratiempo cambia qué parte suena, pero no la fase de la subdivisión:
+ *  por eso distingue un tempo fijo con síncopas de un tempo que respira. → C: 1 si todos los tramos coinciden; E: cuánto pesa esa subdivisión; ang: su fase */
+function tempoTramos({ env, n }, b, m) {
+  const H = Math.max(1, Math.round(4 * b)), t = [], w = 2 * Math.PI * m / b, cw = Math.cos(w), sw = Math.sin(w);
+  for (let o = 0; o < n; o += H) { let cr = 0, ci = 0, s = 0, c = Math.cos(w * o), q = Math.sin(w * o); const z = Math.min(n, o + H); for (let i = o; i < z; i++) { const e = env[i]; cr += e * c; ci -= e * q; s += e; const c2 = c * cw - q * sw; q = q * cw + c * sw; c = c2; } t.push([cr, ci, s]); }
+  let R = 0, I = 0, S = 0, T = 0; const l = []; for (let i = 0; i + 1 < t.length; i++) { const x = t[i][0] + t[i + 1][0], y = t[i][1] + t[i + 1][1], h = Math.hypot(x, y); R += x; I += y; S += h; T += t[i][2] + t[i + 1][2]; l.push([Math.atan2(y, x), h]); }
+  return { C: S ? Math.hypot(R, I) / S : 0, E: T ? S / T : 0, ang: Math.atan2(I, R), l };
+}
+/** ¿Tempo fijo? Busca el periodo exacto alrededor de b0 y mira si toda la canción cae en la misma rejilla. → { fijo, b, m, ang } */
+function tempoFijo(A, b0) {
+  let m = 1, E = 0; for (const k of [1, 2, 3, 4, 6]) { const r = tempoTramos(A, b0, k), v = r.E * (k === 1 ? 0.8 : k === 6 ? 0.9 : 1); if (v > E) { E = v; m = k; } }
+  let mejor = { C: -1 }; const paso = b0 / (A.n * m) / 6, vale = (q) => { const b = b0 / (1 + q), r = tempoTramos(A, b, m); if (r.C > mejor.C) mejor = { ...r, b }; }; const lim = Math.min(0.012, paso * 160); for (let q = -lim; q <= lim; q += paso) vale(q); const c = b0 / mejor.b - 1; for (let j = -5; j <= 5; j++) vale(c + j * paso / 6);
+  const T = 2 * Math.PI, d = mejor.l.map(([a, h]) => { let x = a - mejor.ang; x -= T * Math.round(x / T); return [Math.abs(x) / (T * m) * mejor.b / A.fr, h]; }).sort((x, y) => x[0] - y[0]); let tot = 0; for (const q of d) tot += q[1]; let ac = 0, p85 = 0; for (const q of d) { ac += q[1]; p85 = q[0]; if (ac > tot * 0.85) break; }
+  return { fijo: mejor.C > 0.92 && mejor.E > 0.1 && p85 < 0.022, b: mejor.b, m, C: mejor.C, E: mejor.E, p85, ang: mejor.ang };
+}
 const tempoMediana = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
 const TEMPO_ATAQUE = 0.008;   // el golpe se nota en la curva un poco antes de llegar al centro del cuadro (medido con golpes de prueba)
 /** x: mono. dado: tempo escrito por la persona. → null si no hay pulso, o { bpm, fijo, golpes: [segundos], fuerza: [], confianza } */
@@ -39,18 +54,37 @@ function tempoDe(x, sr, dado, avisa) {
   const dist = g.slice(1).map((q, i) => q.t - g[i].t), P = tempoMediana(dist.filter((d) => Math.abs(d / P0 - 1) < 0.25)) || P0; let k = 0; g[0].k = 0; for (let i = 1; i < g.length; i++) { k += Math.max(1, Math.round((g[i].t - g[i - 1].t) / P)); g[i].k = k; }
   // Recta que mejor pasa por los golpes, sin hacer caso de los que se salen
   let ben = g, a = 0, b = P; for (let v = 0; v < 5; v++) { let sk = 0, st = 0, kk = 0, kt = 0, w = 0; for (const q of ben) { const p = 0.2 + q.f; w += p; sk += p * q.k; st += p * q.t; kk += p * q.k * q.k; kt += p * q.k * q.t; } b = (w * kt - sk * st) / (w * kk - sk * sk); a = (st - b * sk) / w; const res = g.map((q) => Math.abs(q.t - a - b * q.k)), t = Math.max(3, tempoMediana(res) * 3); const n2 = g.filter((_, i) => res[i] <= t); if (n2.length < 4) break; ben = n2; }
-  const desv = g.map((q) => q.t - a - b * q.k), sua = desv.map((_, i) => tempoMediana(desv.slice(Math.max(0, i - 4), i + 5))), salen = sua.map(Math.abs).sort((p, q) => p - q), cuantil = (q) => salen[Math.floor((salen.length - 1) * q)] / A.fr, fijo = cuantil(0.8) < 0.025 && cuantil(0.95) < 0.06;   // una estrofa sincopada puede engañar un rato; un tempo que respira se sale casi siempre
-  let bpm = 60 * A.fr / b, fase = a / A.fr; const f0 = 512 / sr + TEMPO_ATAQUE; fase += f0;
+  // Un estribillo sincopado puede arrastrar los golpes a un contratiempo durante un rato: esos saltos son de una subdivisión justa. Se deshacen para no doblar la música
+  const F = tempoFijo(A, b), sub = b / F.m; let desv = g.map((q) => q.t - a - b * q.k);
+  const suave = (d) => d.map((_, i) => tempoMediana(d.slice(Math.max(0, i - 4), i + 5))), vaiven = (d) => { const u = suave(d); let q = 0; for (let i = 2; i < u.length; i++) q += Math.abs(u[i] - 2 * u[i - 1] + u[i - 2]); return q; };
+  if (F.m > 1) { const n = [], ref = [], d2 = desv.map((d) => { const j = Math.round((d - (ref.length ? tempoMediana(ref.slice(-8)) : d)) / sub); ref.push(d - j * sub); n.push(j); return d - j * sub; });
+    if (vaiven(d2) < vaiven(desv) * 0.9) { const cu = new Map(); n.forEach((j, i) => cu.set(j, (cu.get(j) || 0) + 0.2 + g[i].f)); const moda = [...cu].sort((x, y) => y[1] - x[1])[0][0]; desv = d2.map((d) => d + moda * sub); } }   // solo si así queda más continuo: un tempo que acelera de verdad no se toca
+  const sua = suave(desv), fijo = F.fijo;
+  let bpm = 60 * A.fr / (fijo ? F.b : b), fase = a / A.fr; const f0 = 512 / sr + TEMPO_ATAQUE; fase += f0;
   // ¿Los golpes caen de verdad sobre ataques? Se compara con mirar entre golpe y golpe
   let en = 0, entre = 0, c = 0; for (const q of g) { const m = (i) => { let v = 0; for (let j = Math.max(0, Math.round(i) - 3); j <= Math.min(A.n - 1, Math.round(i) + 3); j++) v = Math.max(v, A.env[j]); return v; }; en += m(q.t); entre += (m(q.t + b * 0.37) + m(q.t + b * 0.63)) / 2; c++; } const claro = en / (entre + 0.15 * c), orden = 1 - Math.min(1, tempoMediana(desv.map((d, i) => Math.abs(d - sua[i]))) / (b * 0.08)), brutos = tempoMediana(g.map((q) => { let v = 0; for (let j = Math.max(0, Math.round(q.t) - 3); j <= Math.min(A.n - 1, Math.round(q.t) + 3); j++) v = Math.max(v, A.bruto[j]); return v; })), cr = (v, a, b) => Math.max(0, Math.min(1, (v - a) / (b - a))), confianza = (cr(claro, 1, 2.5) * 0.4 + cr(ac, 0, 0.35) * 0.35 + orden * 0.25) * cr(ac, 0.08, 0.25) * cr(brutos, 3.5, 8);   // sin repetición, o sin ataques de verdad (una nota tenida, un habla), no hay tempo que valga
   if (fijo) {
     // Un bucle cortado a compás: su duración dice el tempo exacto
-    const nb = Math.round(dur * bpm / 60), ex = nb * 60 / dur; if (dur < 70 && nb >= 4 && nb % 4 === 0 && Math.abs(ex / bpm - 1) < Math.min(0.006, 0.004 * (16 / g.length) ** 1.5)) bpm = ex; const tol = Math.max(0.04, 1.2 / g.length); if (Math.abs(bpm - Math.round(bpm)) < tol) bpm = Math.round(bpm); else bpm = Math.round(bpm * 100) / 100; if (dado && Math.abs(bpm / dado - 1) < 0.004) bpm = dado;
-    const p = 60 / bpm, med = g.length ? tempoMediana(ben.map((q) => q.t / A.fr + f0 - q.k * p)) : fase; fase = med; const l = [], fz = []; for (let i = Math.ceil((-fase - 1e-3) / p); fase + i * p < dur; i++) { l.push(fase + i * p); const j = Math.round((fase + i * p - f0) * A.fr); let v = 0; for (let z = Math.max(0, j - 3); z <= Math.min(A.n - 1, j + 3); z++) v = Math.max(v, A.env[z]); fz.push(v); } return { bpm, fijo, golpes: l, fuerza: fz, confianza };
+    const nb = Math.round(dur * bpm / 60), ex = nb * 60 / dur; if (dur < 70 && nb >= 4 && nb % 4 === 0 && Math.abs(ex / bpm - 1) < Math.min(0.006, 0.004 * (16 / g.length) ** 1.5)) bpm = ex; if (Math.abs(bpm - Math.round(bpm)) * dur / bpm < 0.015) bpm = Math.round(bpm); else bpm = Math.round(bpm * 1000) / 1000; // se redondea solo si al final del audio no se nota
+    if (dado && Math.abs(bpm / dado - 1) < 0.004) bpm = dado;
+    const p = 60 / bpm, med = tempoMediana(g.map((q, i) => (a + b * q.k + desv[i]) / A.fr + f0 - q.k * p)); fase = med; const l = [], fz = []; for (let i = Math.ceil((-fase - 1e-3) / p); fase + i * p < dur; i++) { l.push(fase + i * p); const j = Math.round((fase + i * p - f0) * A.fr); let v = 0; for (let z = Math.max(0, j - 3); z <= Math.min(A.n - 1, j + 3); z++) v = Math.max(v, A.env[z]); fz.push(v); } return { bpm, fijo, golpes: l, fuerza: fz, confianza };
   }
   // Tempo que respira: un golpe por número, con la curva suavizada para no copiar el temblor de la medida
   const l = [], fz = []; let i = 0; for (let q = 0; q <= g.at(-1).k; q++) { while (i + 1 < g.length && g[i + 1].k <= q) i++; const s0 = sua[i], n2 = g[i + 1], s1 = n2 ? sua[i + 1] : s0, w = n2 ? (q - g[i].k) / (n2.k - g[i].k) : 0; l.push((a + b * q + s0 * (1 - w) + s1 * w) / A.fr + f0); fz.push(g[i].k === q ? g[i].f : 0); }
   const med = 60 / tempoMediana(l.slice(1).map((t, j) => t - l[j])); return { bpm: Math.round(med * 10) / 10, fijo, golpes: l, fuerza: fz, confianza };
+}
+
+/** Qué golpe es el 1 del compás. n: golpes por compás. Mira cuándo cambia la armonía y cuándo entra el bombo. → { i, claro } */
+function tempoUno(x, sr, golpes, n) {
+  if (n < 2 || golpes.length < n * 3) return null; const N = 4096, H = N / 2, rev = new Uint16Array(N), ven = new Float32Array(N), C = new Float32Array(H), S = new Float32Array(H); for (let i = 0; i < N; i++) { let a = i, b = 0; for (let k = 0; k < 12; k++) { b = (b << 1) | (a & 1); a >>= 1; } rev[i] = b; ven[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); } for (let i = 0; i < H; i++) { C[i] = Math.cos(2 * Math.PI * i / N); S[i] = -Math.sin(2 * Math.PI * i / N); }
+  const croma = new Int8Array(H).fill(-1); for (let k = Math.ceil(110 * N / sr); k < Math.min(H, 2200 * N / sr); k++) croma[k] = ((Math.round(12 * Math.log2(k * sr / N / 440)) % 12) + 12) % 12; const re = new Float32Array(N), im = new Float32Array(N), kg = Math.round(150 * N / sr);
+  const mira = (t) => { const o = Math.round(t * sr), c = new Float32Array(12); let g = 0; for (let i = 0; i < N; i++) { re[rev[i]] = (x[o + i] || 0) * ven[i]; im[i] = 0; } for (let m = 2; m <= N; m *= 2) { const h = m / 2, q = N / m; for (let a = 0; a < N; a += m) for (let k = 0; k < h; k++) { const i = a + k, j = i + h, u = re[j] * C[k * q] - im[j] * S[k * q], v = re[j] * S[k * q] + im[j] * C[k * q]; re[j] = re[i] - u; im[j] = im[i] - v; re[i] += u; im[i] += v; } }
+    for (let k = 1; k < H; k++) { const p = Math.hypot(re[k], im[k]); if (k <= kg) g += p; if (croma[k] >= 0) c[croma[k]] += Math.sqrt(p); } const m = c.reduce((a, b) => a + b, 0) / 12, d = Math.hypot(...c.map((v) => v - m)) || 1; return { c: c.map((v) => (v - m) / d), g }; };
+  const paso = tempoMediana(golpes.slice(1).map((t, i) => t - golpes[i])), l = golpes.map((t) => { const a = mira(t - 0.01), b = mira(t + Math.max(0, paso - N / sr) * 0.6); return { c: a.c.map((v, i) => v + b.c[i]), g: a.g }; }), dist = (a, b) => { let p = 0, q = 0, r = 0; for (let i = 0; i < 12; i++) { p += a[i] * b[i]; q += a[i] * a[i]; r += b[i] * b[i]; } return 1 - p / (Math.sqrt(q * r) || 1); };
+  const nov = l.map((q, i) => (i ? dist(q.c, l[i - 1].c) : 0)), gr = tempoMediana(l.map((q) => q.g)) || 1, val = (de, a) => { const u = Array.from({ length: n }, () => [0, 0, 0]); for (let i = Math.max(1, de); i < a; i++) { const q = u[i % n]; q[0] += Math.min(1, nov[i]); q[1] += Math.min(3, l[i].g / gr); q[2]++; } const z = (k) => { const v = u.map((q) => q[k] / (q[2] || 1)), m = v.reduce((a, b) => a + b, 0) / n, d = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / n) || 1; return v.map((q) => (q - m) / d); }, A = z(0), B = z(1); return A.map((v, i) => v + 0.6 * B[i]); };
+  const todo = val(0, l.length), i = todo.indexOf(Math.max(...todo)), P = 4; let votos = 0; for (let k = 0; k < P; k++) { const v = val(Math.floor(l.length * k / P), Math.floor(l.length * (k + 1) / P)); if (v.indexOf(Math.max(...v)) === i) votos++; }
+  const ord = [...todo].sort((a, b) => b - a), med = (f) => { let q = 0, c = 0; nov.forEach((v, j) => { if (j && f(j % n === i)) { q += v; c++; } }); return q / (c || 1); }, contraste = med((v) => v) / (med((v) => !v) || 1);
+  return { i, claro: contraste > 1.15 && (votos >= 3 || (votos >= 2 && ord[0] - ord[1] > 0.6)), votos, contraste, puntos: todo };
 }
 
 // ---------- encajar en la secuencia (lo usan el móvil y el ordenador) ----------
