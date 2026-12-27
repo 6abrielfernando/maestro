@@ -1,11 +1,12 @@
 // Editor de teclas (piano roll) para las partes MIDI.
+const Q_PASOS = new Map();   // cuántas veces se ha cuantizado ya cada nota
 function crearEditorTeclas(cont, t, c) {
   const TEC = 48, REG = 18, VEL = 56;
   const ed = { clip: c, sel: new Set(), zoom: 60, sx: 0, alto: 13, sy: 0, cuant: 0.25, herr: 'sel', arr: null };
   const cv = el('canvas', { class: 'edLienzo' }), g = cv.getContext('2d');
   const selCuant = el('select', { title: 'Cuantización y rejilla', onchange: (e) => { ed.cuant = +e.target.value; e.target.blur(); ed.dibujar(); } }); for (const [v, n] of [[1, '1/4'], [0.5, '1/8'], [0.25, '1/16'], [0.125, '1/32'], [1 / 3, '1/8 T'], [1 / 6, '1/16 T']]) selCuant.append(el('option', { value: v, text: n })); selCuant.value = 0.25;
   const bh = {}; const herr = el('div', { class: 'grupo' }); for (const [id, ic, tit] of [['sel', '➤', 'Seleccionar'], ['dib', '✎', 'Dibujar'], ['bor', '⌫', 'Borrar']]) herr.append(bh[id] = el('button', { text: ic, title: tit, class: id === 'sel' ? 'on' : '', onclick: () => { ed.herr = id; for (const k in bh) bh[k].classList.toggle('on', k === id); } }));
-  cont.append(el('div', { class: 'edBarra' }, herr, el('label', {}, 'Rejilla ', selCuant), el('button', { text: 'Cuantizar (Q)', onclick: () => ed.cuantizar() }), el('button', { text: 'Transponer…', onclick: () => ed.transponer() }), el('button', { text: 'Legato', title: 'Alargar cada nota hasta la siguiente', onclick: () => ed.legato() }), botonSeguir(),
+  cont.append(el('div', { class: 'edBarra' }, herr, el('label', {}, 'Rejilla ', selCuant), el('button', { text: 'Cuantizar (Q)', title: 'Cada pulsación acerca las notas un 25 % a la rejilla. Con cuatro quedan exactas.', onclick: () => ed.cuantizar() }), el('button', { text: 'Transponer…', onclick: () => ed.transponer() }), el('button', { text: 'Legato', title: 'Alargar cada nota hasta la siguiente', onclick: () => ed.legato() }), botonSeguir(),
     el('span', { class: 'nota', text: 'Doble clic: crear nota · arrastra el borde: duración · abajo: velocidad · ↑↓ transponer' })), cv);
   const notas = () => c.notas, aj = (b) => Math.round(b / ed.cuant) * ed.cuant;
   // Vista inicial: centrada en las notas que haya
@@ -81,7 +82,13 @@ function crearEditorTeclas(cont, t, c) {
   const objetivo = () => (ed.sel.size ? [...ed.sel] : c.notas);
   ed.suprimir = () => { if (!A.focoEditor || !ed.sel.size) return false; antes(); c.notas = c.notas.filter((n) => !ed.sel.has(n)); ed.sel.clear(); reiniciarSiSuena(); pintar(); return true; };
   ed.todo = () => { if (!A.focoEditor) return false; ed.sel = new Set(c.notas); ed.dibujar(); return true; };
-  ed.cuantizar = () => { antes(); for (const n of objetivo()) n.t = Math.max(0, aj(n.t)); reiniciarSiSuena(); pintar(); };
+  // Cada Q acerca las notas un cuarto del camino a la rejilla; a la cuarta quedan justas. Cada nota recuerda por dónde va, también al deshacer o al tocar otras.
+  ed.cuantizar = () => {
+    const l = [...objetivo()].map((n) => ({ n, a: Math.max(0, aj(n.t)) })).filter(({ n, a }) => Math.abs(n.t - a) > 1e-6); if (!l.length) return aviso(c.notas.length ? 'Las notas ya están en la rejilla.' : 'No hay notas que cuantizar.', 1800);
+    antes(); if (Q_PASOS.size > 40000) Q_PASOS.clear(); const clave = (n) => `${c.id}|${ed.cuant.toFixed(4)}|${n.n}|${n.t.toFixed(6)}`; let menos = 4;
+    for (const { n, a } of l) { const paso = Q_PASOS.get(clave(n)) || 0; n.t = paso >= 3 ? a : n.t + (a - n.t) / (4 - paso); if (paso < 3) Q_PASOS.set(clave(n), paso + 1); menos = Math.min(menos, paso + 1); }
+    reiniciarSiSuena(); pintar(); aviso(menos >= 4 ? 'Cuantizado al 100 %.' : `Cuantizado al ${menos * 25} %. Pulsa Q para acercar más.`, 1800);
+  };
   ed.legato = () => { antes(); const o = [...objetivo()].sort((a, b) => a.t - b.t); o.forEach((n, i) => { const sig = o.slice(i + 1).find((m) => m.t > n.t + 1e-6); if (sig) n.d = sig.t - n.t; }); reiniciarSiSuena(); pintar(); };
   ed.transponer = async () => { const v = await dialogo('Transponer', [{ id: 's', etiqueta: 'Semitonos (12 = una octava)', tipo: 'num', valor: 12, paso: 1 }]); if (!v || !v.s) return; antes(); for (const n of objetivo()) n.n = clamp(n.n + Math.round(v.s), 0, 127); reiniciarSiSuena(); pintar(); };
   ed.tecla = (e) => { if (!ed.sel.size) return false; const d = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-ed.cuant, 0], ArrowRight: [ed.cuant, 0] }[e.key]; if (!d) return false; antes(); for (const n of ed.sel) { n.t = Math.max(0, n.t + d[0]); n.n = clamp(n.n + d[1] * (e.shiftKey ? 12 : 1), 0, 127); } if (d[1]) sonar([...ed.sel][0].n); reiniciarSiSuena(); pintar(); return true; };

@@ -499,7 +499,8 @@ function separar(z, lim) {
     if (ult && !A.cerrando) { A.aj = { ...A.aj, limAparte: { ...(A.aj?.limAparte || {}), [z]: ult } }; window.est.ajustes({ limAparte: A.aj.limAparte }); }
     for (const k in paneles) if (paneles[k].el.ownerDocument === d) paneles[k].cerrar(true);
     d.querySelectorAll('.menu,.velo').forEach((m) => m.remove()); DOCS.splice(DOCS.indexOf(d), 1);
-    $('inferior').append(nodo); if (!A.cerrando) recordarAparte(z, false); A.zonaInf = z; $('inferior').classList.remove('oculta'); zonaInferior();
+    $('inferior').append(nodo); if (A.porEntrar === z) { A.porEntrar = null; return zonaInferior(); }   // cerrada con Entrar: abajo no cambia nada
+    if (!A.cerrando) recordarAparte(z, false); A.zonaInf = z; $('inferior').classList.remove('oculta'); zonaInferior();
   };
   reloj = setInterval(() => { if (w.closed) volver(); else if (w.outerWidth > 0) ult = limDe(w); }, 250);
   recordarAparte(z, true); zonaInferior(); if (z === 'editor') A.focoEditor = true;
@@ -530,8 +531,15 @@ $('tirador').onpointerdown = (e) => { const z = $('inferior'), y0 = e.clientY, h
 
 // ---------- editores ----------
 function cerrarEditor() { A.editor?.cerrar?.(); A.editor = null; $('zEditor').innerHTML = '<div class="vacio">Haz doble clic en un evento para editarlo: MIDI en el editor de teclas, audio en el editor de muestras (AudioWarp, VariAudio y hitpoints).</div>'; $('tituloEditor').textContent = ''; }
+const editorALaVista = () => !!A.editor && (!!A.aparte.editor || (A.zonaInf === 'editor' && !$('inferior').classList.contains('oculta')));
+/** Cierra el editor y deja la zona de abajo como estaba antes de abrirlo: oculta, o con el mezclador */
+function ocultarEditor() {
+  if (!A.editor) return; const era = A.antesEditor; A.antesEditor = null; cerrarEditor();
+  if (A.aparte.editor) { const w = A.aparte.editor; A.porEntrar = 'editor'; w.close(); return; }   // en ventana propia: se cierra, y el próximo editor vuelve a abrirse en ella
+  if (era?.mezcla) zonaInferior('mezcla'); else { $('inferior').classList.add('oculta'); zonaInferior(); } $('lienzo').focus?.();
+}
 function abrirEditor(c, modo) {
-  const t = pistaDeClip(c.id); if (!t) return; A.editor?.cerrar?.(); $('zEditor').innerHTML = '';
+  const t = pistaDeClip(c.id); if (!t) return; if (!editorALaVista()) A.antesEditor = { mezcla: A.zonaInf === 'mezcla' && !A.aparte.mezcla && !$('inferior').classList.contains('oculta') }; A.editor?.cerrar?.(); $('zEditor').innerHTML = '';
   A.editor = t.tipo === 'inst' ? crearEditorTeclas($('zEditor'), t, c) : crearEditorAudio($('zEditor'), t, c, modo);
   $('tituloEditor').textContent = `${t.tipo === 'inst' ? 'Editor de teclas' : 'Editor de muestras'} — ${c.nombre || t.nombre}`; zonaInferior('editor');
   if (seguirOn()) A.editor.seguir?.();   // se abre donde está la línea de reproducción
