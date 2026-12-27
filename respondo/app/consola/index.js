@@ -13,6 +13,7 @@ const sistema = require('./sistema');
 const tailscale = require('./tailscale');
 const ordenes = require('./ordenes');
 const puntero = require('./puntero');
+const tele = require('./tele');
 
 const MAC = process.platform === 'darwin';
 
@@ -204,7 +205,9 @@ function iniciar(d) {
   }
 
   // ---------------- servidor ----------------
+  const pantalla = tele.crear({ cfg, guardarConfig: d.guardarConfig, mostrarIndicador: d.mostrarIndicador, ui: d.ui, nombre: () => srv.nombre(), cambia: () => d.cambia?.() });
   const srv = servidor.crear({
+    tele: pantalla.conecta,
     puerto: cfg.consolaPuerto,
     id: cfg.consolaId,
     tokens: () => cfg.aparatos.map((a) => a.t),
@@ -324,7 +327,7 @@ function iniciar(d) {
     if (MAC) app.focus({ steal: true });
   }
 
-  return { abrirConectar, carpetaIdeas, accion, estado: () => ({ ...est, puerto: cfg.consolaPuerto }) };
+  return { abrirConectar, carpetaIdeas, accion, tele: pantalla, estado: () => ({ ...est, puerto: cfg.consolaPuerto }) };
 }
 
 module.exports = { iniciar };

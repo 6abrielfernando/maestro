@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Pantalla en la tele</title></head>
+<body><script>
+  // Ventana oculta: captura la pantalla y la manda a la tele por WebRTC. Aquí no hay red propia: todo pasa por el puente.
+  let pc = null, video = null, orden = null, flujo = null, turno = 0;
+
+  /** Mínimo igual a máximo: Chromium entrega siempre ese tamaño y pone bandas si la pantalla tiene otra forma. La tele lo pide fijo */
+  const capta = (id, sonido) => navigator.mediaDevices.getUserMedia({
+    audio: sonido ? { mandatory: { chromeMediaSource: 'desktop' } } : false,
+    video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, minWidth: orden.ancho, maxWidth: orden.ancho, minHeight: orden.alto, maxHeight: orden.alto, minFrameRate: 30, maxFrameRate: 60 } },
+  });
+
+  async function empieza(o) {
+    orden = o;
+    let sonido = o.sonido;
+    try { flujo = await capta(o.fuentes[o.pantalla], sonido); } catch (e) { if (!sonido) throw e; sonido = false; flujo = await capta(o.fuentes[o.pantalla], false); } // sin salida de sonido: solo imagen
+    pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
+    const vt = flujo.getVideoTracks()[0]; vt.contentHint = 'motion'; // prima el retardo
+    const tx = pc.addTransceiver(vt, { direction: 'sendonly', streams: [flujo], sendEncodings: [{ maxBitrate: o.alto > 1080 ? 50e6 : 25e6, maxFramerate: 60, priority: 'high', networkPriority: 'high' }] });
+    video = tx.sender;
+    // La tele descodifica H.264 con su propio chip. Los demás quedan detrás por si acaso
+    const c = RTCRtpSender.getCapabilities('video').codecs, h = c.filter((x) => /h264/i.test(x.mimeType) && /packetization-mode=1/.test(x.sdpFmtpLine || ''));
+    tx.setCodecPreferences([...h.filter((x) => /profile-level-id=42e0/i.test(x.sdpFmtpLine)), ...h.filter((x) => !/profile-level-id=42e0/i.test(x.sdpFmtpLine)), ...c.filter((x) => !h.includes(x))]);
+    const at = flujo.getAudioTracks()[0]; if (at) pc.addTransceiver(at, { direction: 'sendonly', streams: [flujo] });
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') puente.manda({ t: 'mal', error: 'sin camino' }); };
+    await pc.setLocalDescription(await pc.createOffer());
+    await new Promise((r) => { if (pc.iceGatheringState === 'complete') return r(); pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && r(); setTimeout(r, 2000); });
+    puente.manda({ t: 'oferta', sdp: paraTele(pc.localDescription.sdp), pantallas: o.fuentes.length, pantalla: o.pantalla, forma: o.formas[o.pantalla], sonido: sonido && !!at });
+  }
+  /** Samsung pide declarar el tamaño y los cuadros por segundo antes de empezar */
+  function paraTele(sdp) {
+    const pt = [...sdp.matchAll(/^a=rtpmap:(\d+) H264\/90000/gm)].map((m) => m[1]), t = `send [x=[${orden.ancho}:${orden.ancho}],y=[${orden.alto}:${orden.alto}],fps=[60:60]]`;
+    return pt.reduce((s, p) => s.replace(new RegExp(`^(a=rtpmap:${p} H264/90000)$`, 'm'), `$1\r\na=imageattr:${p} ${t}`), sdp.replace(/\r\n/g, '\n')).replace(/\r?\n/g, '\r\n');
+  }
+  /** En casa sobra ancho de banda: arranca nítido en vez de ir subiendo. Y el nivel de H.264 que toca a ese tamaño */
+  function deTele(sdp) {
+    const nivel = orden.alto > 1080 ? '34' : '2a';
+    return sdp.replace(/^(a=fmtp:\d+ .*?profile-level-id=[0-9a-f]{4})[0-9a-f]{2}(.*)$/gmi, (_t, a, b) => `${a}${nivel}${b.trimEnd()};x-google-start-bitrate=15000;x-google-min-bitrate=4000;x-google-max-bitrate=${orden.alto > 1080 ? 50000 : 25000}`);
+  }
+  async function respuesta(m) {
+    try { await pc.setRemoteDescription({ type: 'answer', sdp: deTele(m.sdp) }); } catch { await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }); }
+    const p = video.getParameters(); p.degradationPreference = 'maintain-resolution'; await video.setParameters(p).catch(() => {});
+  }
+  async function otra(i) {
+    const n = orden.fuentes.length, k = ((i % n) + n) % n, mio = ++turno;
+    const f = await capta(orden.fuentes[k], false), vt = f.getVideoTracks()[0]; vt.contentHint = 'motion';
+    if (mio !== turno) return vt.stop();
+    const antes = video.track; await video.replaceTrack(vt); antes?.stop();
+    puente.manda({ t: 'pantalla', pantalla: k, forma: orden.formas[k] });
+  }
+  puente.alEntrar((m) => {
+    const f = { empieza: () => empieza(m), respuesta: () => respuesta(m), pantalla: () => otra(m.pantalla) }[m.t];
+    f?.().catch((e) => puente.manda({ t: 'mal', error: `${e.name}: ${e.message}` }));
+  });
+</script></body></html>

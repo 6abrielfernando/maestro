@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Respondo</title>
+<style>
+  :root{color-scheme:light dark}
+  body{margin:0;padding:24px 28px;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:Canvas;color:CanvasText;-webkit-user-select:none;user-select:none}
+  h1{font-size:18px;line-height:1.3;margin:0 0 14px}
+  p{margin:0;color:GrayText}
+  #num{font-size:42px;font-weight:600;letter-spacing:.06em;line-height:1.2;color:CanvasText;font-variant-numeric:tabular-nums;margin:2px 0 18px}
+  div{display:flex;gap:10px}
+  button{flex:1;padding:10px 14px;border-radius:8px;border:1px solid color-mix(in srgb,CanvasText 22%,transparent);background:ButtonFace;color:ButtonText;font:inherit;cursor:pointer}
+  button.pri{background:#7c3aed;color:#fff;border-color:#7c3aed}
+</style></head>
+<body>
+  <h1 id="que"></h1>
+  <p>Comprobá que la tele muestra este número:</p>
+  <p id="num"></p>
+  <div><button id="no">No permitir</button><button id="si" class="pri">Permitir</button></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  document.getElementById('que').textContent = `¿Mostrar esta pantalla en la tele «${q.get('nombre')}»?`;
+  document.getElementById('num').textContent = q.get('num');
+  document.getElementById('si').onclick = () => puente.permiso(true);
+  document.getElementById('no').onclick = () => puente.permiso(false);
+</script>
+</body></html>
