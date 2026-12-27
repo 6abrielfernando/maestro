@@ -218,7 +218,7 @@
   .tk.vz.esperando{opacity:.6}
     #bPuntero.on{border-color:rgba(56,189,248,.7);background:rgba(56,189,248,.18)}
   @media (max-width:500px){.track .tit,.sens span,#cambiarLado span,#eqTrackN,#bPuntero span,#bMicN,#bPlegado span{display:none}.sens input{width:110px}.tk.vz small{display:none}.tk.vz{font-size:14px;padding:0 6px}.pulgar{width:88px}.tk.vz.grande{font-size:15px}}
-  @media (max-width:760px){.track .tit{display:none}.track .sup .tk{white-space:nowrap}}
+  @media (max-width:760px){.track .tit{display:none}.track .sup{gap:6px}.track .sup .tk{flex:none;white-space:nowrap;padding:0 9px;font-size:14px}.track .sens{flex:1 1 60px;min-width:60px}.track .sens span{display:none}.track .sens input{width:100%;min-width:0}#eqTrackN{display:inline-block;max-width:84px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}}
   .tfeed{display:flex;flex-direction:column;gap:8px;max-height:38vh;overflow:auto}
   .tfeed:empty{display:none}
   .tfeed .card textarea{min-height:80px}
@@ -904,10 +904,11 @@ function plegadoAuto() {
   try { return localStorage.getItem('consola:plegado') === '1' && vertical() && innerWidth >= 600; } catch { return false; }
 }
 function aplicarPlegado() {
-  // El pliegue: donde diga el sistema si es creíble (cerca del centro); si no, el centro de la pantalla. El navegador ocupa sitio arriba
-  const alto = innerHeight, centro = alto - Math.min(Math.max(screen.width, screen.height) / 2, alto * 0.6), t = $('track').style;
+  // El pliegue está en el centro de la pantalla. Con la pantalla de dentro abierta, el iPhone Duo sigue dando en screen la de fuera
+  // (466 × 678), así que el alto sale de lo que se ve y de su proporción (669 × 951). Lo que ocupe el navegador queda arriba
+  const alto = innerHeight, pantalla = Math.max(alto, Math.min(alto * 1.15, Math.max(screen.width, screen.height, innerWidth * 951 / 669))), centro = alto - pantalla / 2, t = $('track').style;
   let sube = centro, baja = centro;
-  try { const g = window.viewport?.segments; if (g?.length === 2 && Math.abs(g[0].bottom - centro) < alto * 0.1 && g[1].top >= g[0].bottom && g[1].top - g[0].bottom < alto * 0.1) { sube = g[0].bottom; baja = g[1].top; } } catch {}
+  try { const g = window.viewport?.segments; if (g?.length === 2 && Math.abs(g[0].bottom - centro) < alto * 0.08 && g[1].top >= g[0].bottom && g[1].top - g[0].bottom < alto * 0.1) { sube = g[0].bottom; baja = g[1].top; } } catch {}
   t.setProperty('--alta', `${Math.round(sube)}px`); t.setProperty('--desde', `${Math.round(baja)}px`);
   const on = plegadoManual === null ? plegadoAuto() : plegadoManual;
   $('track').classList.toggle('plegado', on); if (!on && $('track').classList.contains('amano')) ponAmano(false); $('bPlegado').classList.toggle('on', on);
@@ -918,7 +919,7 @@ $('bPlegado').onclick = () => {
   else {
     try { localStorage.setItem('consola:plegado', on ? '1' : '0'); } catch {}
     plegadoManual = on && !plegadoAuto() ? true : null; // en una pantalla más chica, solo por esta vez
-    if (on && /iPhone/.test(navigator.userAgent) && Math.min(screen.width, screen.height) >= 600) tarjeta('<div class="r">Puede cambiar solo al doblar el iPhone</div><div class="nota2">Ajustes › Apps › Safari › Avanzado › Feature Flags. Activá «Device Posture API» y «Viewport Segments API», y volvé a abrir la Consola.</div>');
+    if (on && /iPhone/.test(navigator.userAgent) && innerWidth >= 600) tarjeta('<div class="r">Puede cambiar solo al doblar el iPhone</div><div class="nota2">Ajustes › Apps › Safari › Avanzado › Feature Flags. Activá «Device Posture API» y «Viewport Segments API», y volvé a abrir la Consola.</div>');
   }
   aplicarPlegado();
 };
