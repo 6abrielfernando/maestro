@@ -29,6 +29,55 @@ struct Bicuad {
   void limpiar() { z1[0] = z1[1] = z2[0] = z2[1] = 0; }
 };
 
+// ====================== EQ dinámico ======================
+// Cuatro bandas. Cada una mide la energía de su zona y baja solo esa zona cuando se pasa del umbral.
+// rel: el umbral se compara con el nivel total de la señal (cuánto sobresale la banda), así responde igual en frases suaves y fuertes.
+// El mismo cálculo está en ui/dineq-worklet.js para el motor interno: si se cambia uno, se cambia el otro.
+struct DinEq {
+  static constexpr int BANDAS = 4, PASO = 16;
+  struct Banda {
+    bool on = false, rel = true; int tipo = 0; double f = 1000, q = 1, umbral = -12, inten = 0.7, rango = 10, ataque = 0.001, relaj = 0.06;
+    Bicuad det; double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] = { 0, 0 }, z2[2] = { 0, 0 }, cw = 1, sw = 0, am = 0.01, ms = 0, msT = 0, env = 0, puesto = 99, ca = 0, cr = 0; std::atomic<float> red { 0 }, nivel { -100 };
+  } b[BANDAS];
+  double sr = 48000; int cuenta = 0, escucha = -1;
+  void limpiar() { for (auto& x : b) { x.det.limpiar(); x.z1[0] = x.z1[1] = x.z2[0] = x.z2[1] = 0; x.ms = x.msT = x.env = 0; x.puesto = 99; x.red = 0; x.nivel = -100; } cuenta = 0; }
+  void poner(const var& p, double s) {
+    sr = s; escucha = juce::roundToInt(num(p, "escucha", -1));
+    for (int i = 0; i < BANDAS; ++i) { auto& x = b[i]; const String k(i + 1); auto v = [&] (const char* n, double d) { return num(p, (String(n) + k).toRawUTF8(), d); };
+      const bool antes = x.on; x.on = v("on", 0) >= 0.5; if (x.on && ! antes) { x.det.limpiar(); x.z1[0] = x.z1[1] = x.z2[0] = x.z2[1] = 0; x.ms = x.msT = x.env = 0; }
+      x.tipo = juce::jlimit(0, 2, juce::roundToInt(v("tipo", 0))); x.f = juce::jlimit(20.0, sr * 0.45, v("f", 1000)); x.q = juce::jlimit(0.2, 12.0, v("q", 1)); x.umbral = v("umbral", -12); x.inten = juce::jlimit(0.0, 1.0, v("int", 0.7)); x.rango = juce::jlimit(0.0, 24.0, v("rango", 10));
+      x.ataque = juce::jlimit(0.0002, 1.0, v("ataque", 0.001)); x.relaj = juce::jlimit(0.005, 3.0, v("relajacion", 0.06)); x.rel = v("rel", 1) >= 0.5;
+      const double w = juce::MathConstants<double>::twoPi * x.f / sr; x.cw = std::cos(w); x.sw = std::sin(w); x.puesto = 99;
+      x.det.poner(x.tipo == 1 ? "highpass" : x.tipo == 2 ? "lowpass" : "bandpass", x.f, 0, x.tipo == 0 ? x.q : -3.0, sr);
+      x.am = 1.0 - std::exp(-1.0 / (juce::jlimit(0.002, 0.02, 2.0 / x.f) * sr)); x.ca = std::exp(-PASO / (x.ataque * sr)); x.cr = std::exp(-PASO / (x.relaj * sr)); if (! x.on) { x.red = 0; x.nivel = -100; } }
+  }
+  static void coef(Banda& x, double g) {
+    const double A = std::pow(10.0, g / 40.0); double B0, B1, B2, A0, A1, A2; const double cw = x.cw;
+    if (x.tipo == 0) { const double al = x.sw / (2 * x.q); B0 = 1 + al * A; B1 = -2 * cw; B2 = 1 - al * A; A0 = 1 + al / A; A1 = -2 * cw; A2 = 1 - al / A; }
+    else { const double s = x.tipo == 1 ? 1.0 : -1.0, r = std::sqrt(2.0 * A) * x.sw, m = A - 1, t = A + 1;   // estante de agudos (s = 1) o de graves (s = -1)
+      B0 = A * (t + s * m * cw + r); B1 = -2 * s * A * (m + s * t * cw); B2 = A * (t + s * m * cw - r); A0 = t - s * m * cw + r; A1 = 2 * s * (m - s * t * cw); A2 = t - s * m * cw - r; }
+    x.b0 = B0 / A0; x.b1 = B1 / A0; x.b2 = B2 / A0; x.a1 = A1 / A0; x.a2 = A2 / A0;
+  }
+  static double exceso(double d) { return d <= -3 ? 0.0 : d >= 3 ? d : (d + 3) * (d + 3) / 12.0; }   // rodilla suave de 6 dB
+  void procesar(float* L, float* R, int n) {
+    float peor[BANDAS] = { 0, 0, 0, 0 }, alto[BANDAS] = { -100, -100, -100, -100 };
+    for (int i = 0; i < n; ++i) {
+      const double l = L[i], r = R[i], tot = juce::jmax(l * l, r * r); const bool toca = cuenta == 0; if (++cuenta >= PASO) cuenta = 0; double yl = l, yr = r, el = 0, er = 0;
+      for (int k = 0; k < BANDAS; ++k) { auto& x = b[k]; if (! x.on && escucha != k) continue;
+        const double dl = x.det.uno(l, 0), dr = x.det.uno(r, 1); if (escucha == k) { el = dl; er = dr; } if (! x.on) continue;
+        x.ms += x.am * (juce::jmax(dl * dl, dr * dr) - x.ms); x.msT += x.am * (tot - x.msT);
+        if (toca) {
+          const double nt = 10 * std::log10(2 * x.msT + 1e-12), nb = 10 * std::log10(2 * x.ms + 1e-12), med = x.rel ? (nt < -55 ? -100.0 : nb - nt) : nb, obj = -juce::jmin(x.rango, exceso(med - x.umbral) * x.inten);
+          x.env = obj + (x.env - obj) * (obj < x.env ? x.ca : x.cr); if (x.env > -1e-4) x.env = 0; if (std::abs(x.env - x.puesto) > 0.01) { coef(x, x.env); x.puesto = x.env; }
+          peor[k] = juce::jmin(peor[k], (float) x.env); alto[k] = juce::jmax(alto[k], (float) med); }
+        auto uno = [&x] (double e, int c) { const double y = x.b0 * e + x.z1[c]; x.z1[c] = x.b1 * e - x.a1 * y + x.z2[c]; x.z2[c] = x.b2 * e - x.a2 * y; return y; };
+        yl = uno(yl, 0); yr = uno(yr, 1); }
+      if (escucha >= 0) { yl = el; yr = er; } L[i] = (float) yl; R[i] = (float) yr;
+    }
+    for (int k = 0; k < BANDAS; ++k) if (b[k].on) { b[k].red = peor[k]; if (alto[k] > -100) b[k].nivel = alto[k]; else if (n >= PASO) b[k].nivel = -100; }
+  }
+};
+
 // ====================== efectos de inserción ======================
 struct Fx {
   String tipo; double sr = 48000, bpm = 120;
@@ -38,16 +87,17 @@ struct Fx {
   float cantidad = 0.3f, salida = 0;                                                     // saturación
   float corte = 2000, reson = 1; int tipoF = 0;                                          // filtro
   double env = 0; std::atomic<float> red { 0 }, nivE { 0 }, nivS { 0 };
-  juce::Reverb rev; juce::AudioBuffer<float> linea; int pos = 0; float lp[2] = { 0, 0 }; Bicuad bq; std::vector<float> tL, tR;
+  juce::Reverb rev; juce::AudioBuffer<float> linea; int pos = 0; float lp[2] = { 0, 0 }; Bicuad bq; std::vector<float> tL, tR; DinEq din;
 
-  static bool conocido(const String& t) { return t == "comp" || t == "reverb" || t == "delay" || t == "sat" || t == "filtro" || t == "gan"; }
-  void preparar(double s, int bloque) { sr = s; linea.setSize(2, (int) (sr * 4.2) + 8); linea.clear(); pos = 0; lp[0] = lp[1] = 0; rev.setSampleRate(sr); rev.reset(); env = 0; bq.limpiar(); tL.assign((size_t) bloque * 2 + 16, 0.0f); tR.assign((size_t) bloque * 2 + 16, 0.0f); }
+  static bool conocido(const String& t) { return t == "comp" || t == "reverb" || t == "delay" || t == "sat" || t == "filtro" || t == "gan" || t == "dineq"; }
+  void preparar(double s, int bloque) { sr = s; linea.setSize(2, (int) (sr * 4.2) + 8); linea.clear(); pos = 0; lp[0] = lp[1] = 0; rev.setSampleRate(sr); rev.reset(); env = 0; bq.limpiar(); din.sr = sr; din.limpiar(); tL.assign((size_t) bloque * 2 + 16, 0.0f); tR.assign((size_t) bloque * 2 + 16, 0.0f); }
   void poner(const var& p, double tempo) {
     bpm = tempo; umbral = (float) num(p, "umbral", -18); ratio = (float) juce::jmax(1.0, num(p, "ratio", 4)); ataque = (float) num(p, "ataque", 0.01); relajacion = (float) num(p, "relajacion", 0.2); ganancia = (float) num(p, "ganancia", 0);
     mezcla = (float) num(p, "mezcla", tipo == "delay" ? 0.3 : 0.25); decaimiento = (float) num(p, "decaimiento", 2.2); predelay = (float) num(p, "predelay", 0.02); brillo = (float) num(p, "brillo", 7000);
     tiempo = (float) num(p, "tiempo", 0.5); realim = (float) num(p, "realim", 0.35); tono = (float) num(p, "tono", 5000); cantidad = (float) num(p, "cantidad", 0.3); salida = (float) num(p, "salida", 0);
     corte = (float) num(p, "corte", 2000); reson = (float) num(p, "reson", 1); tipoF = juce::jlimit(0, 2, juce::roundToInt(num(p, "tipo", 0)));
     if (tipo == "reverb") { juce::Reverb::Parameters rp; const double realim = std::pow(10.0, -3.0 * 0.03 / (1.8 * juce::jmax(0.2f, decaimiento))); rp.roomSize = (float) juce::jlimit(0.0, 1.0, (realim - 0.7) / 0.28); rp.damping = (float) juce::jlimit(0.0, 1.0, (1.0 - brillo / 16000.0) * 0.8); rp.wetLevel = 0.17f; rp.dryLevel = 0; rp.width = 1; rp.freezeMode = 0; rev.setParameters(rp); }
+    if (tipo == "dineq") din.poner(p, sr);
     if (tipo == "filtro") bq.poner(tipoF == 1 ? "highpass" : tipoF == 2 ? "bandpass" : "lowpass", corte, 0, reson, sr);
   }
   // Curva del compresor (dB de entrada → dB de salida), con rodilla suave de 6 dB
@@ -70,6 +120,7 @@ struct Fx {
     } else if (tipo == "sat") {
       const float k = 1 + cantidad * 30, norma = 1.0f / std::tanh(k), g = dbG(salida) / (1 + cantidad * 0.8f);
       for (int i = 0; i < n; ++i) { L[i] = std::tanh(k * juce::jlimit(-1.0f, 1.0f, L[i])) * norma * g; R[i] = std::tanh(k * juce::jlimit(-1.0f, 1.0f, R[i])) * norma * g; }
+    } else if (tipo == "dineq") { float pe = 0, ps = 0; for (int i = 0; i < n; ++i) pe = juce::jmax(pe, std::abs(L[i]), std::abs(R[i])); din.procesar(L, R, n); for (int i = 0; i < n; ++i) ps = juce::jmax(ps, std::abs(L[i]), std::abs(R[i])); nivE = pe; nivS = ps;
     } else if (tipo == "filtro") { bq.procesar(L, n, 0); bq.procesar(R, n, 1); }
     else { const float g = dbG(ganancia); for (int i = 0; i < n; ++i) { L[i] *= g; R[i] *= g; } }
   }

@@ -21,7 +21,7 @@ function refrescarValores(t) { $$(`[data-vol="${t.id}"]`).forEach((e) => { e.tex
 function ranurasInsert(t, compacto) {
   const c = el('div', { class: 'ranuras' });
   t.inserts.forEach((ins, i) => {
-    const abrirMenu = (e) => menuFlotante(e.currentTarget, [...Object.entries(FX).map(([k, f]) => [f.nombre, () => { antes(); t.inserts[i] = fxDefecto(k); if ((t.tipo === 'fx') && 'mezcla' in t.inserts[i].p) t.inserts[i].p.mezcla = 1; estructura(); abrirFx(t, i); }]), ['-'], [[icono('fx'), 'Plugin VST…'], async () => { const p = await elegirPlugin(false); if (!p) return; antes(); t.inserts[i] = { tipo: 'vst', id: p.id, nombre: p.nombre, on: true }; estructura(); if (!motorEsNativo()) aviso('Plugin añadido. Sonará al activar el motor nativo (menú Estudio).', 6000); }], ...(ins ? [['-'], ['Quitar efecto', () => { antes(); t.inserts[i] = null; cerrarPanel('fx'); estructura(); }]] : [])]);
+    const abrirMenu = (e) => menuFlotante(e.currentTarget, [...Object.entries(FX).map(([k, f]) => [k === 'dineq' ? 'EQ dinámico / De-esser' : f.nombre, () => { antes(); t.inserts[i] = fxDefecto(k); if ((t.tipo === 'fx') && 'mezcla' in t.inserts[i].p) t.inserts[i].p.mezcla = 1; estructura(); abrirFx(t, i); }]), ['-'], [[icono('fx'), 'Plugin VST…'], async () => { const p = await elegirPlugin(false); if (!p) return; antes(); t.inserts[i] = { tipo: 'vst', id: p.id, nombre: p.nombre, on: true }; estructura(); if (!motorEsNativo()) aviso('Plugin añadido. Sonará al activar el motor nativo (menú Estudio).', 6000); }], ...(ins ? [['-'], ['Quitar efecto', () => { antes(); t.inserts[i] = null; cerrarPanel('fx'); estructura(); }]] : [])]);
     c.append(el('div', { class: 'ranura' + (ins ? ' llena' : '') + (ins && ins.on === false ? ' off' : '') },
       ins ? el('button', { class: 'pot' + (ins.on !== false ? ' on' : ''), title: 'Activar / desactivar', text: '⏻', onclick: () => { antes(); ins.on = ins.on === false; estructura(); } }) : null,
       el('button', { class: 'nom', text: ins ? (ins.tipo === 'vst' ? ins.nombre : ins.lim ? 'Limitador' : FX[ins.tipo].nombre) : compacto ? '' : 'Sin efecto', title: ins ? 'Clic: editar · clic derecho: cambiar' : 'Elegir efecto', onclick: (e) => (ins ? abrirFx(t, i) : abrirMenu(e)), oncontextmenu: (e) => { e.preventDefault(); abrirMenu(e); } }),
@@ -44,12 +44,14 @@ function ranurasEnvio(t, compacto) {
 }
 
 // ---------- inspector ----------
+/** El nombre del inspector: un clic y se escribe encima */
+const nombreInspector = (t) => el('b', { class: t.id === 'master' ? '' : 'renombrable', text: t.nombre, title: t.id === 'master' ? '' : 'Clic para renombrar', onclick: (e) => t.id !== 'master' && renombrar(e.currentTarget, t) });
 function pintarInspector() {
   const c = $('inspector'); c.innerHTML = ''; const t = pista(A.selPista); if (!t) { c.append(el('div', { class: 'vacio', text: 'Añade una pista con «＋ Pista» o arrastra un audio al proyecto.' })); return; }
-  if (t.tipo === 'carpeta') { c.append(el('div', { class: 'insTit', style: `border-color:${t.color}` }, icono('carpeta'), el('b', { text: t.nombre }), movilBoton(t)), el('div', { class: 'vacio', text: 'Una carpeta solo ordena la lista de pistas. No es un bus: para sumar el audio de varias pistas usa un canal de grupo.' }), el('div', { class: 'vacio', text: 'El botón del móvil envía o quita todas sus pistas. Cada una viaja por separado.' })); return; }
+  if (t.tipo === 'carpeta') { c.append(el('div', { class: 'insTit', style: `border-color:${t.color}` }, icono('carpeta'), nombreInspector(t), movilBoton(t)), el('div', { class: 'vacio', text: 'Una carpeta solo ordena la lista de pistas. No es un bus: para sumar el audio de varias pistas usa un canal de grupo.' }), el('div', { class: 'vacio', text: 'El botón del móvil envía o quita todas sus pistas. Cada una viaja por separado.' })); return; }
   const sec = (tit, ...h) => el('section', {}, el('h4', { text: tit }), ...h);
   const selec = (ops, val, fn) => { const s = el('select', { onchange: (e) => { fn(e.target.value); e.target.blur(); } }); for (const o of ops) s.append(el('option', { value: o.v ?? o, text: o.t ?? o })); s.value = val; return s; };
-  c.append(el('div', { class: 'insTit', style: `border-color:${t.color}` }, icono(t.id === 'master' ? 'grupo' : t.tipo), el('b', { text: t.nombre }), t.tipo === 'audio' || t.tipo === 'inst' ? movilBoton(t) : null, el('button', { class: 'e', text: 'e', title: 'Configuraciones de canal', onclick: () => abrirCanal(t) })));
+  c.append(el('div', { class: 'insTit', style: `border-color:${t.color}` }, icono(t.id === 'master' ? 'grupo' : t.tipo), nombreInspector(t), t.tipo === 'audio' || t.tipo === 'inst' ? movilBoton(t) : null, el('button', { class: 'e', text: 'e', title: 'Configuraciones de canal', onclick: () => abrirCanal(t) })));
   c.append(sec('Canal',
     el('label', { class: 'lin' }, el('span', { text: 'Volumen' }), desliz({ min: 0, max: 1, valor: dbAFader(t.vol), doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') }), el('span', { class: 'val', 'data-vol': t.id, text: fmtDb(t.vol) })),
     el('label', { class: 'lin' }, el('span', { text: 'Panorama' }), desliz({ min: -1, max: 1, valor: t.pan, doble: 0, cambio: (v) => cambiarPan(t, v), fin: () => soltar(t, 'pan') }), el('span', { class: 'val', 'data-pan': t.id, text: fmtPan(t.pan) })),
@@ -65,7 +67,9 @@ function pintarInspector() {
   c.append(sec('Ecualizadores', el('div', { class: 'lin' }, el('button', { class: 'pot' + (t.eq.on ? ' on' : ''), text: '⏻', onclick: () => { antes(); t.eq.on = !t.eq.on; A.motor.ponerEq(t); pintarInspector(); } }), el('button', { class: 'ancho', text: 'Editar EQ…', onclick: () => abrirCanal(t) })), miniEq(t)));
   c.append(sec('Envíos', ranurasEnvio(t)));
 }
-function miniEq(t) { const cv = el('canvas', { class: 'miniEq', width: 220, height: 56, onclick: () => abrirCanal(t) }); requestAnimationFrame(() => dibujarCurvaEq(cv, t, null)); return cv; }
+/** Redibuja las curvas pequeñas de un canal mientras se mueve su EQ */
+function pintarMiniEq(t) { $$(`canvas[data-minieq="${t.id}"]`).forEach((cv) => dibujarCurvaEq(cv, t, null)); }
+function miniEq(t) { const cv = el('canvas', { class: 'miniEq', width: 220, height: 56, 'data-minieq': t.id, onclick: () => abrirCanal(t) }); requestAnimationFrame(() => dibujarCurvaEq(cv, t, null)); return cv; }
 
 // ---------- MixConsole ----------
 const tirasUI = new Map();
@@ -77,12 +81,12 @@ function pintarMezclador() {
     const pan = desliz({ min: -1, max: 1, valor: t.pan, clase: 'pan', titulo: 'Panorama', doble: 0, cambio: (v) => cambiarPan(t, v), fin: () => soltar(t, 'pan') });
     const bot = (cls, txt, on, fn, tit) => el('button', { class: cls + (on ? ' on' : ''), text: txt, title: tit || '', onclick: fn });
     const ruta = t.id === 'master' ? el('div', { class: 'rutaM', text: 'Salida' }) : (() => { const s = el('select', { class: 'rutaM', title: 'Ruteo de salida', onchange: (e) => { antes(); t.out = e.target.value; estructura(); } }); for (const o of destinos(t)) s.append(el('option', { value: o.v, text: o.t })); s.value = t.out; return s; })();
-    const tira = el('div', { class: 'tira' + (t.id === A.selPista ? ' sel' : '') + (t.id === 'master' ? ' master' : '') + ' t-' + t.tipo, onclick: (e) => { if (t.id !== 'master' && A.selPista !== t.id && !/INPUT|SELECT|BUTTON/.test(e.target.tagName)) { A.selPista = t.id; todo(); } } },
+    const tira = el('div', { class: 'tira' + (t.id === A.selPista ? ' sel' : '') + (t.id === 'master' ? ' master' : '') + ' t-' + t.tipo, onclick: (e) => { if (t.id === 'master' || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return; focoPista(); if (A.selPista !== t.id) { A.selPista = t.id; todo(); } } },
       ruta, el('div', { class: 'secM' }, ranurasInsert(t, true)), el('div', { class: 'secM' }, ranurasEnvio(t, true)),
       el('div', { class: 'panM' }, pan, el('span', { class: 'val', 'data-pan': t.id, text: fmtPan(t.pan) })),
-      el('div', { class: 'botsM' }, bot('m', 'M', t.mute, () => { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }, 'Enmudecer'), t.id !== 'master' ? bot('s', 'S', t.solo, () => { antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }, 'Solo') : null, bot('e', 'e', false, () => abrirCanal(t), 'Configuraciones de canal')),
+      el('div', { class: 'botsM' }, bot('m' + (muteEnEspera(t) ? ' espera' : ''), 'M', t.mute && !muteEnEspera(t), () => { antes(); t.mute = !t.mute; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }, muteEnEspera(t) ? 'Mute en espera: vuelve al quitar el solo' : 'Enmudecer'), t.id !== 'master' ? bot('s', 'S', t.solo, () => { antes(); t.solo = !t.solo; A.motor.aplicarMute(); pintarCabeceras(); pintarMezclador(); }, 'Solo') : null, bot('e', 'e', false, () => abrirCanal(t), 'Configuraciones de canal')),
       el('div', { class: 'faderM' }, fader, med), el('div', { class: 'val db', 'data-vol': t.id, text: fmtDb(t.vol) }),
-      el('div', { class: 'nomM', style: `background:${t.color}`, title: t.nombre, text: t.nombre }));
+      el('div', { class: 'nomM', style: `background:${t.color}`, title: t.nombre + (t.id === 'master' ? '' : '. Con la pista elegida, un clic lo renombra'), text: t.nombre, onclick: (e) => { if (t.id !== 'master' && A.selPista === t.id) { e.stopPropagation(); renombrar(e.currentTarget, t); } } }));
     c.append(tira); tirasUI.set(t.id, { t, med, fader, pan, pico: 0 });
   }
 }
@@ -144,7 +148,7 @@ function soltarPanel(k, sinRecordar) {
 
 // Panel de un efecto de inserción
 function abrirFx(t, i) {
-  const ins = t.inserts[i]; if (!ins) return; if (ins.tipo === 'vst') return abrirVst(t, i); if (ins.tipo === 'comp') return abrirCompresor(t, i); const def = FX[ins.tipo], cuerpo = el('div', { class: 'fxCuerpo' });
+  const ins = t.inserts[i]; if (!ins) return; if (ins.tipo === 'vst') return abrirVst(t, i); if (ins.tipo === 'comp') return abrirCompresor(t, i); if (ins.tipo === 'dineq') return abrirDinEq(t, i); const def = FX[ins.tipo], cuerpo = el('div', { class: 'fxCuerpo' });
   for (const [k, [min, max, , un]] of Object.entries(def.p)) {
     const log = un === 'Hz' || un === 's', aPos = (v) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min)), aVal = (x) => (log ? min * Math.pow(max / min, x) : min + x * (max - min));
     const fmt = (v) => (un === 'LP/HP/BP' ? ['Paso bajo', 'Paso alto', 'Paso banda'][Math.round(v)] : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)) + ' ' + un), val = el('span', { class: 'val', text: fmt(ins.p[k]) });
@@ -235,18 +239,37 @@ async function abrirPlugins() {
   if (await ordenMotor(null)) { await ordenMotor({ cmd: 'lista' }); }
 }
 
+// ---------- rueda del ratón y campos que responden en vivo ----------
+/** Cuántos pasos pide la rueda (positivo: hacia arriba). Con Mayús algunos sistemas mandan el giro en horizontal. */
+const pasoRueda = (e) => -(e.deltaY || e.deltaX) * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 100 : 1) / 100;
+/** Un giro seguido de rueda es un solo paso de deshacer */
+const gestoRueda = (() => { let quien = null, cuando = 0; return (k) => { const ya = performance.now(); if (k !== quien || ya - cuando > 900) antes(); quien = k; cuando = ya; }; })();
+/** Campo numérico: rueda encima, arrastre vertical, flechas o escribir y Entrar. o: { valor(), min, max, paso, log, fmt(v), cambio(v), titulo } */
+function campoVivo(o) {
+  const inp = el('input', { type: 'text', class: 'vivo', inputmode: 'decimal', spellcheck: 'false', title: `${o.titulo}: rueda del ratón, arrastrar arriba o abajo, o escribir. Con Mayús, más fino.` });
+  const poner = () => { inp.value = o.fmt(o.valor()); }, a = (v) => { v = clamp(v, o.min, o.max); if (v !== o.valor()) o.cambio(v); poner(); }, mover = (d, desde = o.valor()) => a(o.log ? desde * Math.pow(o.paso, d) : desde + d * o.paso);
+  inp.onwheel = (e) => { e.preventDefault(); e.stopPropagation(); gestoRueda(inp); mover(pasoRueda(e) * (e.shiftKey ? 0.2 : 1)); };
+  inp.onpointerdown = (e) => { if (e.button || inp.ownerDocument.activeElement === inp) return; const y0 = e.clientY, v0 = o.valor(); let arr = false; inp.setPointerCapture(e.pointerId);
+    inp.onpointermove = (m) => { if (!arr && Math.abs(m.clientY - y0) < 4) return; if (!arr) { arr = true; antes(); } mover((y0 - m.clientY) / (m.shiftKey ? 30 : 6), v0); };
+    inp.onpointerup = inp.onpointercancel = (u) => { inp.onpointermove = inp.onpointerup = inp.onpointercancel = null; if (!arr && u.type === 'pointerup') { inp.focus(); inp.select(); } }; };
+  inp.onmousedown = (e) => { if (inp.ownerDocument.activeElement !== inp) e.preventDefault(); };
+  inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); gestoRueda(inp); mover((e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 0.2 : 1)); } else if (e.key === 'Enter') inp.blur(); else if (e.key === 'Escape') { poner(); inp.blur(); } };
+  inp.onchange = () => { const v = parseFloat(inp.value.replace(',', '.')); if (Number.isFinite(v) && inp.value !== o.fmt(o.valor())) { antes(); a(v); } else poner(); };
+  inp.poner = () => { if (inp.ownerDocument.activeElement !== inp) poner(); }; poner(); return inp;
+}
+
 // ---------- perilla giratoria ----------
 // o: { etiqueta, min, max, valor, def, log, fmt(v), cambio(v) }. Se arrastra en vertical; doble clic vuelve al valor por defecto.
 function perilla(o) {
   const aPos = (v) => (o.log ? Math.log(v / o.min) / Math.log(o.max / o.min) : (v - o.min) / (o.max - o.min)), aVal = (x) => (o.log ? o.min * Math.pow(o.max / o.min, x) : o.min + x * (o.max - o.min));
   let x = clamp(aPos(o.valor), 0, 1);
   const arco = (a, b) => { const p = (g) => [22 + 16 * Math.cos(g), 22 + 16 * Math.sin(g)], A0 = Math.PI * 0.75, a1 = A0 + a * Math.PI * 1.5, a2 = A0 + b * Math.PI * 1.5, [x1, y1] = p(a1), [x2, y2] = p(a2); return `M${x1.toFixed(2)} ${y1.toFixed(2)}A16 16 0 ${a2 - a1 > Math.PI ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`; };
-  const cont = el('div', { class: 'perilla', title: 'Arrastra arriba o abajo · doble clic: valor por defecto' }), val = el('b'), dial = el('div', { class: 'dial' });
+  const cont = el('div', { class: 'perilla', title: 'Arrastra arriba o abajo, o usa la rueda · Mayús: más fino · doble clic: valor por defecto' }), val = el('b'), dial = el('div', { class: 'dial' });
   const pintarP = () => { const g = Math.PI * 0.75 + x * Math.PI * 1.5; dial.innerHTML = `<svg viewBox="0 0 44 44"><path d="${arco(0, 1)}" class="pf"/><path d="${arco(0, Math.max(0.001, x))}" class="pv"/><circle cx="22" cy="22" r="11" class="pc"/><line x1="${(22 + 5 * Math.cos(g)).toFixed(2)}" y1="${(22 + 5 * Math.sin(g)).toFixed(2)}" x2="${(22 + 10 * Math.cos(g)).toFixed(2)}" y2="${(22 + 10 * Math.sin(g)).toFixed(2)}" class="pl"/></svg>`; val.textContent = o.fmt(aVal(x)); };
   const poner = (nx, avisar = true) => { x = clamp(nx, 0, 1); pintarP(); if (avisar) o.cambio(aVal(x)); };
   dial.onpointerdown = (e) => { antes(); const y0 = e.clientY, x0 = x; dial.setPointerCapture(e.pointerId); dial.onpointermove = (m) => poner(x0 + (y0 - m.clientY) / (m.shiftKey ? 600 : 160)); dial.onpointerup = () => { dial.onpointermove = null; }; };
   dial.ondblclick = () => { antes(); poner(aPos(o.def)); };
-  dial.onwheel = (e) => { e.preventDefault(); poner(x - Math.sign(e.deltaY) * 0.02); };
+  dial.onwheel = (e) => { e.preventDefault(); gestoRueda(dial); poner(x + pasoRueda(e) * (e.shiftKey ? 0.004 : 0.02)); };
   cont.append(dial, val, el('span', { text: o.etiqueta })); pintarP(); cont.poner = (v) => poner(aPos(v), false); return cont;
 }
 
@@ -332,6 +355,22 @@ function respuestaEq(t, frecs) {
       total[i] += 10 * Math.log10(Math.max(1e-12, (nr * nr + ni * ni) / (dr * dr + di * di))); } }
   return total;
 }
+const usaQ = (b) => b.tipo !== 'lowshelf' && b.tipo !== 'highshelf', usaG = (b) => b.tipo !== 'highpass' && b.tipo !== 'lowpass' && b.tipo !== 'notch';
+/** Nivel del espectro en una frecuencia. Vale para el analizador de Web Audio ({ d }) y para el del motor nativo ({ b }: 120 zonas de 20 Hz a 20 kHz). */
+function dbEspectro(e, f) {
+  if (e.b) { const x = clamp(Math.log(f / F_MIN) / Math.log(F_MAX / F_MIN) * 120 - 0.5, 0, 119), i = Math.floor(x), k = x - i; return e.b[i] * (1 - k) + e.b[Math.min(119, i + 1)] * k; }
+  const n = e.d.length; return e.d[clamp(Math.round(f / (A.ctx.sampleRate / 2) * n), 0, n - 1)];
+}
+// El motor analiza un canal a la vez: manda la última ventana abierta y, al cerrarla, vuelve la anterior.
+const ESPECTROS = [];
+const mandarEspectro = () => { const u = ESPECTROS.at(-1); A.motor?.analizar?.(u?.id, u?.r); };
+function pedirEspectro(clave, id, r) { const i = ESPECTROS.findIndex((x) => x.clave === clave); if (i >= 0) ESPECTROS.splice(i, 1); ESPECTROS.push({ clave, id, r }); mandarEspectro(); }
+function soltarEspectro(clave) { const i = ESPECTROS.findIndex((x) => x.clave === clave); if (i < 0) return; ESPECTROS.splice(i, 1); mandarEspectro(); }
+/** Espectro vivo de esa ventana, con caída suave. Devuelve null si no hay. */
+function leerEspectro(clave, ant, t, ranura) {
+  if (A.motor?.nativo) { const u = ESPECTROS.find((x) => x.clave === clave), e = A.motor.espectro, hay = u && e && e.de === `${u.id}/${u.r}`; if (!hay && !ant?.b) return null; const b = ant?.b || new Float32Array(120).fill(-120); let vivo = false; for (let i = 0; i < 120; i++) { const v = hay ? e.b[i] : -120; b[i] = v > b[i] ? b[i] + (v - b[i]) * 0.6 : Math.max(v, b[i] - 1.2); if (b[i] > -119) vivo = true; } return vivo ? { b } : null; }
+  const an = ranura == null ? null : A.motor?.tiras.get(t.id)?.fx[ranura]?.din?.an; if (!an) return null; const d = ant?.d?.length === an.frequencyBinCount ? ant.d : new Float32Array(an.frequencyBinCount); an.getFloatFrequencyData(d); return { d };
+}
 function dibujarCurvaEq(cv, t, espectro, sel) {
   const dpr = devicePixelRatio || 1, w = cv.clientWidth || cv.width, h = cv.clientHeight || cv.height; if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0b0b0f'; g.fillRect(0, 0, w, h);
@@ -339,44 +378,59 @@ function dibujarCurvaEq(cv, t, espectro, sel) {
   g.strokeStyle = '#1e1e27'; g.fillStyle = '#55556a'; g.font = '10px system-ui'; g.textBaseline = 'bottom';
   for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = Math.round(xF(f)) + 0.5; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); if (grande) g.fillText(f >= 1000 ? f / 1000 + 'k' : f, x + 3, h - 2); }
   for (const db of [-18, -12, -6, 0, 6, 12, 18]) { const y = Math.round(yG(db)) + 0.5; g.strokeStyle = db === 0 ? '#34343f' : '#1e1e27'; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); if (grande && db) g.fillText((db > 0 ? '+' : '') + db, 3, y - 1); }
-  if (espectro) { const n = espectro.d.length, sr = A.ctx.sampleRate; g.fillStyle = t.color + '33'; g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 2) { const f = F_MIN * Math.pow(F_MAX / F_MIN, x / w), i = clamp(Math.round(f / (sr / 2) * n), 0, n - 1); g.lineTo(x, h - clamp((espectro.d[i] + 100) / 90, 0, 1) * h); } g.lineTo(w, h); g.fill(); }
+  if (espectro) { g.fillStyle = t.color + '33'; g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 2) { g.lineTo(x, h - clamp((dbEspectro(espectro, F_MIN * Math.pow(F_MAX / F_MIN, x / w)) + 100) / 90, 0, 1) * h); } g.lineTo(w, h); g.fill(); }
   const N = Math.max(60, Math.floor(w / 2)), frecs = new Float32Array(N); for (let i = 0; i < N; i++) frecs[i] = F_MIN * Math.pow(F_MAX / F_MIN, i / (N - 1));
+  // La banda elegida, en su color: su forma y el ancho que ocupa. Así el Q se ve aunque la ganancia esté a cero.
+  const bs = grande ? t.eq.bandas[sel] : null;
+  if (bs) { const col = COLORES[sel % COLORES.length], fuerte = bs.on && t.eq.on; if (usaQ(bs) && usaG(bs) || bs.tipo === 'notch') { const o = Math.asinh(1 / (2 * bs.q)) / Math.LN2, x0 = xF(bs.f * 2 ** -o), x1 = xF(bs.f * 2 ** o); g.fillStyle = col + (fuerte ? '1f' : '10'); g.fillRect(x0, 0, x1 - x0, h); g.fillStyle = col + '99'; g.fillRect(x0, 0, 1, h); g.fillRect(x1, 0, 1, h); }
+    const rb = respuestaEq({ eq: { on: true, bandas: [{ ...bs, on: true }] } }, frecs); g.beginPath(); for (let i = 0; i < N; i++) { const x = i / (N - 1) * w, y = yG(clamp(rb[i], -G_MAX * 1.2, G_MAX * 1.2)); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.strokeStyle = col; g.lineWidth = 1.2; g.stroke(); g.lineTo(w, yG(0)); g.lineTo(0, yG(0)); g.closePath(); g.fillStyle = col + (fuerte ? '40' : '18'); g.fill(); g.lineWidth = 1; }
   const r = respuestaEq(t, frecs); g.strokeStyle = t.eq.on ? '#fff' : '#666'; g.lineWidth = 1.6; g.beginPath(); for (let i = 0; i < N; i++) { const x = i / (N - 1) * w, y = yG(clamp(r[i], -G_MAX * 1.2, G_MAX * 1.2)); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke();
   g.lineTo(w, yG(0)); g.lineTo(0, yG(0)); g.fillStyle = 'rgba(255,255,255,.05)'; g.fill(); g.lineWidth = 1;
   if (grande) t.eq.bandas.forEach((b, i) => { const x = xF(b.f), y = yG(b.tipo === 'highpass' || b.tipo === 'lowpass' ? 0 : b.g); g.globalAlpha = b.on && t.eq.on ? 1 : 0.35; g.fillStyle = COLORES[i % COLORES.length]; g.beginPath(); g.arc(x, y, sel === i ? 9 : 7, 0, 7); g.fill(); g.fillStyle = '#0b0b0f'; g.font = 'bold 10px system-ui'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(['LC', '1', '2', '3', '4', 'HC'][i] || i, x, y + 0.5); g.textAlign = 'left'; g.globalAlpha = 1; });
+  if (bs) { const txt = (bs.f >= 1000 ? (bs.f / 1000).toFixed(2) + ' kHz' : Math.round(bs.f) + ' Hz') + (usaG(bs) ? ` · ${bs.g > 0 ? '+' : ''}${bs.g.toFixed(1)} dB` : '') + (usaQ(bs) ? ` · Q ${bs.q.toFixed(2)}` : ''); g.font = '600 11px system-ui'; g.textBaseline = 'middle'; const an = g.measureText(txt).width + 14, y0 = yG(usaG(bs) ? bs.g : 0), x = clamp(xF(bs.f) - an / 2, 4, w - an - 4), y = y0 < 40 ? y0 + 24 : y0 - 24; g.fillStyle = 'rgba(20,20,28,.88)'; g.beginPath(); g.roundRect(x, y - 9, an, 18, 5); g.fill(); g.fillStyle = '#fff'; g.fillText(txt, x + 7, y + 0.5); }
 }
 function abrirCanal(t) {
-  const cv = el('canvas', { class: 'eqLienzo' }), filaBandas = el('div', { class: 'eqBandas' }); let sel = 2, an = null, raf = 0, datos = null;
+  const cv = el('canvas', { class: 'eqLienzo' }), filaBandas = el('div', { class: 'eqBandas' }), clave = 'canal/' + t.id; let sel = 2, an = null, raf = 0, datos = null, esp = null;
+  const sinUso = (tit) => el('input', { type: 'text', class: 'vivo', disabled: true, value: '—', title: tit });
   const s = A.motor.tiras.get(t.id);
   const TIPOS = [['highpass', 'Paso alto'], ['lowshelf', 'Estante graves'], ['peaking', 'Paramétrico'], ['highshelf', 'Estante agudos'], ['lowpass', 'Paso bajo'], ['notch', 'Rechazo']];
+  let campos = [];   // los campos de cada banda, para refrescarlos sin rehacerlos mientras se mueve un parámetro
+  const cambia = (i, nada) => { A.motor.ponerEq(t); marcarSucio(); if (!nada) refrescar(i); pintarMiniEq(t); };
+  const refrescar = (i) => { for (const c of campos[i] || []) c.poner(); };
+  const elige = (i) => { sel = i; [...filaBandas.children].forEach((d, k) => d.classList.toggle('sel', k === i)); };
+  const enciende = (i) => { const b = t.eq.bandas[i]; if (b.on) return; b.on = true; const d = filaBandas.children[i]; d?.classList.remove('off'); d?.querySelector('.pot').classList.add('on'); };
   const pintarBandas = () => {
-    filaBandas.innerHTML = '';
+    filaBandas.innerHTML = ''; campos = [];
     t.eq.bandas.forEach((b, i) => {
-      const num = (k, min, max, paso, tit) => { const inp = el('input', { type: 'number', min, max, step: paso, title: tit, value: k === 'f' ? Math.round(b.f) : b[k].toFixed(1) }); inp.onchange = () => { antes(); b[k] = clamp(parseFloat(inp.value) || 0, min, max); A.motor.ponerEq(t); pintarBandas(); }; return inp; };
-      const tipo = el('select', { onchange: (e) => { antes(); b.tipo = e.target.value; A.motor.ponerEq(t); pintarBandas(); } }); TIPOS.forEach(([v, n]) => tipo.append(el('option', { value: v, text: n }))); tipo.value = b.tipo;
-      filaBandas.append(el('div', { class: 'banda' + (i === sel ? ' sel' : '') + (b.on ? '' : ' off'), onpointerdown: () => { sel = i; } },
-        el('button', { class: 'pot' + (b.on ? ' on' : ''), style: `color:${COLORES[i % COLORES.length]}`, text: ['LC', '1', '2', '3', '4', 'HC'][i], title: 'Activar / desactivar la banda', onclick: () => { antes(); b.on = !b.on; A.motor.ponerEq(t); pintarBandas(); } }),
-        tipo, el('label', {}, 'Hz', num('f', 20, 20000, 1, 'Frecuencia')), el('label', {}, 'dB', num('g', -24, 24, 0.1, 'Ganancia')), el('label', {}, 'Q', num('q', 0.1, 18, 0.1, 'Anchura'))));
+      const num = (k, min, max, tit, o) => { const c = campoVivo({ min, max, titulo: tit, valor: () => b[k], fmt: (v) => (k === 'f' ? String(Math.round(v)) : v.toFixed(k === 'q' ? 2 : 1)), cambio: (v) => { b[k] = v; elige(i); enciende(i); cambia(i, true); }, ...o }); campos[i].push(c); return c; };
+      campos[i] = [];
+      const tipo = el('select', { onchange: (e) => { antes(); b.tipo = e.target.value; A.motor.ponerEq(t); pintarBandas(); pintarMiniEq(t); } }); TIPOS.forEach(([v, n]) => tipo.append(el('option', { value: v, text: n }))); tipo.value = b.tipo;
+      filaBandas.append(el('div', { class: 'banda' + (i === sel ? ' sel' : '') + (b.on ? '' : ' off'), onpointerdown: () => elige(i) },
+        el('button', { class: 'pot' + (b.on ? ' on' : ''), style: `color:${COLORES[i % COLORES.length]}`, text: ['LC', '1', '2', '3', '4', 'HC'][i], title: 'Activar / desactivar la banda', onclick: () => { antes(); b.on = !b.on; A.motor.ponerEq(t); pintarBandas(); pintarMiniEq(t); } }),
+        tipo, el('label', {}, 'Hz', num('f', 20, 20000, 'Frecuencia', { log: true, paso: 1.05 })), el('label', {}, 'dB', usaG(b) ? num('g', -24, 24, 'Ganancia', { paso: 0.5 }) : sinUso('Este tipo no usa ganancia')), el('label', {}, 'Q', usaQ(b) ? num('q', 0.1, 18, 'Anchura', { log: true, paso: 1.1 }) : sinUso('Los estantes tienen una anchura fija'))));
     });
   };
   const posEq = (e) => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; return { x, y, f: F_MIN * Math.pow(F_MAX / F_MIN, clamp(x / r.width, 0, 1)), g: clamp((r.height / 2 - y) / (r.height / 2 - 6) * G_MAX, -G_MAX, G_MAX), r }; };
   const bandaEn = (p) => { let m = -1, md = 16; t.eq.bandas.forEach((b, i) => { const x = Math.log(b.f / F_MIN) / Math.log(F_MAX / F_MIN) * p.r.width, y = p.r.height / 2 - (b.tipo === 'highpass' || b.tipo === 'lowpass' ? 0 : b.g) / G_MAX * (p.r.height / 2 - 6), d = Math.hypot(x - p.x, y - p.y); if (d < md) { md = d; m = i; } }); return m; };
-  cv.onpointerdown = (e) => { const p = posEq(e), i = bandaEn(p); if (i < 0) return; sel = i; antes(); const b = t.eq.bandas[i]; if (!b.on) b.on = true; if (!t.eq.on) t.eq.on = true; cv.setPointerCapture(e.pointerId);
-    cv.onpointermove = (m) => { const q = posEq(m); b.f = clamp(q.f, 20, 20000); if (b.tipo !== 'highpass' && b.tipo !== 'lowpass') b.g = Math.abs(q.g) < 0.4 ? 0 : q.g; A.motor.ponerEq(t); };
-    cv.onpointerup = () => { cv.onpointermove = null; pintarBandas(); pintarInspector(); }; };
-  cv.ondblclick = (e) => { const i = bandaEn(posEq(e)); if (i < 0) return; antes(); t.eq.bandas[i].on = !t.eq.bandas[i].on; A.motor.ponerEq(t); pintarBandas(); };
-  cv.onwheel = (e) => { e.preventDefault(); const i = bandaEn(posEq(e)); const b = t.eq.bandas[i < 0 ? sel : i]; b.q = clamp(b.q * Math.exp(-e.deltaY * 0.002), 0.1, 18); A.motor.ponerEq(t); pintarBandas(); };
+  cv.onpointerdown = (e) => { const p = posEq(e), i = bandaEn(p); if (i < 0) return; elige(i); antes(); const b = t.eq.bandas[i]; enciende(i); if (!t.eq.on) { t.eq.on = true; eqOn.classList.add('on'); } cv.setPointerCapture(e.pointerId);
+    cv.onpointermove = (m) => { const q = posEq(m); b.f = clamp(q.f, 20, 20000); if (usaG(b)) b.g = Math.abs(q.g) < 0.4 ? 0 : q.g; cambia(i); };
+    cv.onpointerup = cv.onpointercancel = () => { cv.onpointermove = null; }; };
+  cv.ondblclick = (e) => { const i = bandaEn(posEq(e)); if (i < 0) return; antes(); t.eq.bandas[i].on = !t.eq.bandas[i].on; A.motor.ponerEq(t); pintarBandas(); pintarMiniEq(t); };
+  // Rueda: anchura (en los estantes, ganancia). Con Mayús: ganancia. Con Ctrl: frecuencia.
+  cv.onwheel = (e) => { e.preventDefault(); const c = bandaEn(posEq(e)), i = c < 0 ? sel : c, b = t.eq.bandas[i], d = pasoRueda(e); if (c >= 0) elige(c); gestoRueda(cv); enciende(i);
+    if (e.ctrlKey || e.metaKey) b.f = clamp(b.f * 1.05 ** d, 20, 20000); else if ((e.shiftKey || !usaQ(b)) && usaG(b)) b.g = clamp(b.g + d * 0.5, -G_MAX, G_MAX); else if (usaQ(b)) b.q = clamp(b.q * 1.12 ** d, 0.1, 18); cambia(i); };
   const eqOn = el('button', { class: 'pot' + (t.eq.on ? ' on' : ''), text: '⏻ EQ', onclick: () => { antes(); t.eq.on = !t.eq.on; A.motor.ponerEq(t); eqOn.classList.toggle('on', t.eq.on); pintarInspector(); } });
   const cuerpo = el('div', { class: 'canal' },
     el('div', { class: 'colC' }, el('h4', { text: 'Inserciones' }), ranurasInsert(t), el('h4', { text: 'Envíos' }), ranurasEnvio(t)),
-    el('div', { class: 'colEq' }, el('div', { class: 'lin' }, eqOn, el('span', { class: 'nota', text: 'Arrastra los puntos · rueda: anchura (Q) · doble clic: activar o desactivar' }), el('button', { text: 'Restablecer', onclick: () => { antes(); t.eq = eqDefecto(); A.motor.ponerEq(t); pintarBandas(); pintarInspector(); } })), cv, filaBandas),
+    el('div', { class: 'colEq' }, el('div', { class: 'lin' }, eqOn, el('span', { class: 'nota', text: 'Arrastra los puntos · rueda: Q · Mayús + rueda: ganancia · Ctrl + rueda: frecuencia' }), el('button', { text: 'Restablecer', onclick: () => { antes(); t.eq = eqDefecto(); A.motor.ponerEq(t); pintarBandas(); pintarInspector(); } })), cv, filaBandas),
     el('div', { class: 'colF' }, el('h4', { text: t.nombre }), el('div', { class: 'faderM' }, desliz({ min: 0, max: 1, valor: dbAFader(t.vol), clase: 'fader', doble: dbAFader(0), cambio: (v) => cambiarVol(t, faderADb(v)), fin: () => soltar(t, 'vol') }), (MED.canal = { id: t.id, cv: el('canvas', { class: 'med', width: 16, height: 240 }) }).cv), el('div', { class: 'val db', 'data-vol': t.id, text: fmtDb(t.vol) })));
-  const pCanal = panel('canal', `Configuraciones de canal — ${t.nombre}`, cuerpo, () => { cancelAnimationFrame(raf); if (an) try { s.post.disconnect(an); } catch {} if (PUENTE.canal === t.id) PUENTE.canal = null; });
+  const pCanal = panel('canal', `Configuraciones de canal — ${t.nombre}`, cuerpo, () => { cancelAnimationFrame(raf); if (an) try { s.post.disconnect(an); } catch {} soltarEspectro(clave); if (PUENTE.canal === t.id) PUENTE.canal = null; });
   // Icono pequeño: abrir este canal en la consola de Respondo (iPad). Solo aparece si Respondo está escuchando.
   window.est.puenteRespondo().then((hay) => { const h = pCanal?.querySelector('header'); if (!hay || !h || h.querySelector('.aConsola')) return; h.insertBefore(el('button', { class: 'aConsola', text: '📱', title: 'Abrir este canal en la consola de Respondo', onclick: () => canalAConsola(t) }), h.querySelector('button')); });
   if (s) { an = A.ctx.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0.8; s.post.connect(an); datos = new Float32Array(an.frequencyBinCount); }
-  pintarBandas();
-  const bucleEq = () => { if (!paneles.canal || !cv.isConnected) return; if (an) an.getFloatFrequencyData(datos); dibujarCurvaEq(cv, t, an ? { d: datos } : null, sel); raf = requestAnimationFrame(bucleEq); }; bucleEq();
+  pintarBandas(); pedirEspectro(clave, t.id, -1);
+  const bucleEq = () => { if (!paneles.canal || !cv.isConnected) return; const ahora = t.id === 'master' ? A.P.master : pista(t.id); if (ahora && ahora !== t) return abrirCanal(ahora);   // deshacer cambia los datos: se vuelve a abrir con los buenos
+    if (an) an.getFloatFrequencyData(datos); esp = an ? { d: datos } : leerEspectro(clave, esp, t); dibujarCurvaEq(cv, t, esp, sel); raf = requestAnimationFrame(bucleEq); }; bucleEq();
 }
 
 // ---------- transporte ----------

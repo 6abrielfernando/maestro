@@ -86,8 +86,8 @@ function crearEditorAudio(cont, t, c, modoIni) {
   ed.seguir = () => { const b = A.cursor - c.ini; if (b < 0 || b > largoClip(t, c)) return false; const s = c.off + seg(b), ancho = (cv.clientWidth || 800) / ed.zoom; if (s >= ed.sx && s <= ed.sx + ancho * 0.95) return false; ed.sx = clamp(s - ancho * 0.1, -0.2, Math.max(0, durOut() - 0.5)); return true; };
   ed.zoomTecla = (f) => { const w = cv.clientWidth || 800, s = tDeX(w / 2); ed.zoom = clamp(ed.zoom * f, 4, 4000); ed.sx = clamp(s - w / 2 / ed.zoom, -0.2, Math.max(0, durOut() - 0.5)); ed.dibujar(); return true; };
   cv.addEventListener('pointerdown', (e) => {
-    if (e.button === 1) { e.preventDefault(); A.focoEditor = true; const p = pos(e); cv.setPointerCapture(e.pointerId); ed.arr = { mano: true, x0: p.x, y0: p.y, sx: ed.sx, ny: ed.ny }; cv.style.cursor = 'grabbing'; return; }
-    if (e.button !== 0) return; A.focoEditor = true; const { x, y } = pos(e), s = tDeX(x); cv.setPointerCapture(e.pointerId);
+    if (e.button === 1) { e.preventDefault(); A.focoEditor = true; A.foco = null; const p = pos(e); cv.setPointerCapture(e.pointerId); ed.arr = { mano: true, x0: p.x, y0: p.y, sx: ed.sx, ny: ed.ny }; cv.style.cursor = 'grabbing'; return; }
+    if (e.button !== 0) return; A.focoEditor = true; A.foco = null; const { x, y } = pos(e), s = tDeX(x); cv.setPointerCapture(e.pointerId);
     if (y < REG) { irA(Math.max(0, c.ini + beat(s - c.off))); return; }
     if (ed.modo === 'warp') {
       let m = marcadorEn(x); antes();

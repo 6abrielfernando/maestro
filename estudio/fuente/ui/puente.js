@@ -148,7 +148,7 @@ const PUENTE_ORDENES = {
   canal({ id }) {
     const t = puentePista(id || PUENTE.canal || A.selPista), ds = [...A.P.pistas.filter((x) => x.tipo === 'fx' || x.tipo === 'grupo')];
     return { id: t.id, nombre: t.nombre, tipo: t.tipo, vol: t.vol, pan: t.pan, eq: { on: t.eq?.on !== false, bandas: (t.eq?.bandas || []).map((b) => ({ tipo: b.tipo, f: Math.round(b.f), g: +(+b.g).toFixed(1), q: +(+b.q).toFixed(2), on: !!b.on })) },
-      inserts: (t.inserts || []).map((x, i) => (!x ? null : x.tipo === 'vst' ? { i, tipo: 'vst', nombre: x.nombre, on: x.on !== false } : { i, tipo: x.tipo, nombre: FX[x.tipo].nombre, on: x.on !== false, p: Object.entries(FX[x.tipo].p).map(([k, d]) => ({ k, unidad: d[3] || '', min: d[0], max: d[1], v: x.p[k] })) })).filter(Boolean),
+      inserts: (t.inserts || []).map((x, i) => (!x ? null : x.tipo === 'vst' ? { i, tipo: 'vst', nombre: x.nombre, on: x.on !== false } : { i, tipo: x.tipo, nombre: FX[x.tipo].nombre, on: x.on !== false, p: Object.entries(FX[x.tipo].p).filter(([k]) => x.tipo !== 'dineq' || (/^(f|umbral|int|rango)\d/.test(k) && x.p['on' + k.slice(-1)] >= 0.5)).map(([k, d]) => ({ k, unidad: d[3] || '', min: d[0], max: d[1], v: x.p[k] })) })).filter(Boolean),
       envios: (t.envios || []).map((e, i) => (e ? { i, a: e.a, nombre: ds.find((d) => d.id === e.a)?.nombre || '—', nivel: e.nivel, on: e.on !== false } : null)).filter(Boolean) };
   },
   canalPoner({ id, eq, insert, envio }) {

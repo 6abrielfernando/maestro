@@ -15,36 +15,38 @@ class MotorNativo {
     const nombre = await window.est.escribirAudio(A.dir, `_proc-${c.id}.wav`, aWav(buf, 24)); MotorNativo.procesados.set(c.id, { firma, nombre, dir: A.dir }); return nombre;
   }
   async enviarYa() {
-    clearTimeout(this.tEnv); if (!A.dir) return; const pistas = [];
+    clearTimeout(this.tEnv); if (!A.dir) return; const pistas = [], libres = sinMute(this.P), conP = (l) => (l || []).map((x) => (x && A.dqEscucha?.ins === x ? { ...x, p: pMotor(x) } : x));
     for (const t of this.P.pistas) {
-      let clips = [];
+      let clips = []; const libre = libres.has(t.id);
       if (t.tipo === 'audio') for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout, cin: c.cin | 0, cout: c.cout | 0 }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
       else if (t.tipo === 'inst') clips = t.clips.map((c) => ({ ini: c.ini, len: c.len, notas: c.notas, mute: c.mute }));
       const enRack = t.tipo === 'inst' && t.rack && (this.P.rack || []).some((r) => r.id === t.rack);
-      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, inserts: t.inserts, vsti: enRack ? undefined : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, pads: esPads(t) ? padsDe(t).map((p, i) => (p && p.proc ? { i, archivo: p.proc, gan: p.gan, pan: p.pan, tono: p.tono, grupo: p.grupo, mantener: p.modo === 'mantener', sens: p.sens ?? 1, ...(p.capas?.length ? { capas: p.capas.filter((c) => c.proc).map((c) => ({ archivo: c.proc, hasta: c.hasta, gan: c.gan || 0 })) } : {}) } : null)).filter(Boolean) : undefined, monitor: t.tipo === 'audio' && !!t.monitor, entrada: t.entrada, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
+      pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: !!t.mute && !libre, solo: t.solo, out: t.out, envios: t.envios, inserts: conP(t.inserts), vsti: enRack ? undefined : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, pads: esPads(t) ? padsDe(t).map((p, i) => (p && p.proc ? { i, archivo: p.proc, gan: p.gan, pan: p.pan, tono: p.tono, grupo: p.grupo, mantener: p.modo === 'mantener', sens: p.sens ?? 1, ...(p.capas?.length ? { capas: p.capas.filter((c) => c.proc).map((c) => ({ archivo: c.proc, hasta: c.hasta, gan: c.gan || 0 })) } : {}) } : null)).filter(Boolean) : undefined, monitor: t.tipo === 'audio' && !!t.monitor, entrada: t.entrada, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
     }
     // Instrumentos del rack (F11): cada uno es un canal de mezcla que recibe las notas de las pistas asignadas
-    for (const r of this.P.rack || []) pistas.push({ id: r.id, tipo: 'rack', vol: r.vol, pan: r.pan, mute: r.mute, solo: r.solo, out: r.out, envios: r.envios, inserts: r.inserts, vsti: r.on === false ? undefined : r.vsti, eq: r.eq, auto: r.auto, clips: [] });
-    await this.orden({ cmd: 'proyecto', dir: A.dir, p: { bpm: this.P.bpm, compas: this.P.compas, metronomo: !!this.P.metronomo, master: { vol: this.P.master.vol }, pistas } });
+    for (const r of this.P.rack || []) pistas.push({ id: r.id, tipo: 'rack', vol: r.vol, pan: r.pan, mute: !!r.mute && !libres.has(r.id), solo: r.solo, out: r.out, envios: r.envios, inserts: conP(r.inserts), vsti: r.on === false ? undefined : r.vsti, eq: r.eq, auto: r.auto, clips: [] });
+    await this.orden({ cmd: 'proyecto', dir: A.dir, p: { bpm: this.P.bpm, compas: this.P.compas, metronomo: !!this.P.metronomo, master: { vol: this.P.master.vol }, pistas } }); if (this.an) this.orden({ cmd: 'analizar', ...this.an });
   }
   posBeat() { return this.sonando ? this.ultimo.beat + (performance.now() - this.ultimo.t) / 1000 * this.P.bpm / 60 : this.b0; }
   play(b) { this.b0 = Math.max(0, b); this.sonando = true; this.ultimo = { beat: this.b0, t: performance.now() }; const turno = (this.turno = (this.turno || 0) + 1); this.enviarYa().then(() => { if (this.sonando && turno === this.turno) this.orden({ cmd: 'play', beat: this.b0 }); }); }
   stop() { if (!this.sonando) return; this.b0 = this.posBeat(); this.sonando = false; this.niveles = {}; this.fxDatos = {}; this.orden({ cmd: 'stop' }); }
   // Parado, los niveles valen cero: el último aviso del motor trae los del último bloque que sonó y los vúmetros se quedaban congelados.
-  alPos(e) { const vivo = this.sonando && e.sonando; this.niveles = vivo ? (e.niveles || {}) : {}; this.fxDatos = vivo ? (e.fx || {}) : {};
+  alPos(e) { const vivo = this.sonando && e.sonando; this.niveles = vivo ? (e.niveles || {}) : {}; this.fxDatos = vivo ? (e.fx || {}) : {}; this.espectro = vivo && e.espectro ? { de: e.espectroDe, b: e.espectro } : null;
     // Mientras graba, el motor manda el nivel de la entrada y los picos de lo grabado (100 por segundo)
     if (vivo && A.grab && e.entrada) { A.grab.nivel = e.entrada; if (e.picos?.length) for (const v of e.picos) A.grab.picos.push(v); }
     if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
   nivel(id) { return this.niveles[id] || [0, 0]; }
-  aplicarMute() { for (const t of [...this.P.pistas, ...(this.P.rack || [])]) if (t.tipo !== 'carpeta') this.orden({ cmd: 'mezcla', id: t.id, mute: !!t.mute, solo: !!t.solo }); }
+  aplicarMute() { const libres = sinMute(this.P); for (const t of [...this.P.pistas, ...(this.P.rack || [])]) if (t.tipo !== 'carpeta') this.orden({ cmd: 'mezcla', id: t.id, mute: !!t.mute && !libres.has(t.id), solo: !!t.solo }); }
   ponerVol(t) { this.orden({ cmd: 'mezcla', id: t.id, vol: t.vol }); }
   ponerPan(t) { this.orden({ cmd: 'mezcla', id: t.id, pan: t.pan }); }
-  ponerEnvio() { this.enviar(); } ponerEq(t) { if (t.id !== 'master') this.orden({ cmd: 'mezcla', id: t.id, eq: t.eq }); } ponerFx(t, i) { const ins = t.inserts[i]; if (ins && ins.tipo !== 'vst') this.orden({ cmd: 'mezcla', id: t.id, ranura: i, fx: { tipo: ins.tipo, p: ins.p, on: ins.on !== false } }); }
-  // Datos en vivo de un compresor interno: [reducción dB, pico de entrada, pico de salida]
+  ponerEnvio() { this.enviar(); } ponerEq(t) { if (t.id !== 'master') this.orden({ cmd: 'mezcla', id: t.id, eq: t.eq }); } ponerFx(t, i) { const ins = t.inserts[i]; if (ins && ins.tipo !== 'vst') this.orden({ cmd: 'mezcla', id: t.id, ranura: i, fx: { tipo: ins.tipo, p: pMotor(ins), on: ins.on !== false } }); }
+  /** Pide el espectro de un canal (ranura -1: tras el EQ; 0 a 3: lo que entra en esa inserción). Sin id, lo quita. Necesita el motor 0.10.0. */
+  analizar(id, ranura = -1) { this.an = id ? { id, ranura } : null; this.espectro = null; this.orden({ cmd: 'analizar', id: id || '', ranura }); }
+  // Datos en vivo de un compresor interno: [reducción dB, pico de entrada, pico de salida]. El EQ dinámico añade, por banda, reducción y nivel.
   datosFx(t, i) { return this.fxDatos[t.id + '/' + i] || null; }
   ponerMetronomo() { this.orden({ cmd: 'mezcla', id: 'master', metronomo: !!this.P.metronomo }); }
   // Mezcla a un archivo sin pasar por la tarjeta
-  exportar(desde, hasta, archivo) { const r = MotorNativo.cola.then(() => new Promise((res) => { MotorNativo.alBounce = (e) => { MotorNativo.alBounce = null; res(e); }; this.enviarYa().then(() => this.orden({ cmd: 'bounce', desde, hasta, archivo })); })); MotorNativo.cola = r.catch(() => {}); return r; }
+  exportar(desde, hasta, archivo) { A.dqEscucha = null; const r = MotorNativo.cola.then(() => new Promise((res) => { MotorNativo.alBounce = (e) => { MotorNativo.alBounce = null; res(e); }; this.enviarYa().then(() => this.orden({ cmd: 'bounce', desde, hasta, archivo })); })); MotorNativo.cola = r.catch(() => {}); return r; }
   alcanza(...a) { return Motor.prototype.alcanza.apply(this, a); }
   // Parámetros de un plugin VST: aplica los cambios (si hay) y devuelve cómo quedan. ranura -1: el instrumento. Necesita el motor 0.6.1.
   parametros(idPista, ranura, cambios, filtro) { return new Promise((res) => { const fin = (v) => { if (MotorNativo.alParametros === fin) MotorNativo.alParametros = null; res(v); }; MotorNativo.alParametros = fin; this.orden({ cmd: 'parametros', pista: idPista, ranura, cambios: cambios || [], filtro: filtro || '' }); setTimeout(() => fin(null), 4000); }); }

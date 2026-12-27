@@ -45,8 +45,8 @@ function crearEditorTeclas(cont, t, c) {
   ed.seguir = () => { const b = A.cursor - c.ini; if (b < 0 || b > largoClip(t, c)) return false; const ancho = ((cv.clientWidth || cont.clientWidth || 800) - TEC) / ed.zoom; if (b >= ed.sx && b <= ed.sx + ancho * 0.95) return false; ed.sx = Math.max(-0.5, b - ancho * 0.1); return true; };
   ed.zoomTecla = (f) => { const w = cv.clientWidth || 800, xm = TEC + (w - TEC) / 2, b = bDeX(xm); ed.zoom = clamp(ed.zoom * f, 8, 600); ed.sx = Math.max(-0.5, b - (xm - TEC) / ed.zoom); ed.dibujar(); return true; };
   cv.addEventListener('pointerdown', (e) => {
-    if (e.button === 1) { e.preventDefault(); A.focoEditor = true; const p = pos(e); cv.setPointerCapture(e.pointerId); ed.arr = { tipo: 'mano', x0: p.x, y0: p.y, sx: ed.sx, sy: ed.sy }; cv.style.cursor = 'grabbing'; return; }
-    if (e.button !== 0) return; A.focoEditor = true; const { x, y } = pos(e); cv.setPointerCapture(e.pointerId);
+    if (e.button === 1) { e.preventDefault(); A.focoEditor = true; A.foco = null; const p = pos(e); cv.setPointerCapture(e.pointerId); ed.arr = { tipo: 'mano', x0: p.x, y0: p.y, sx: ed.sx, sy: ed.sy }; cv.style.cursor = 'grabbing'; return; }
+    if (e.button !== 0) return; A.focoEditor = true; A.foco = null; const { x, y } = pos(e); cv.setPointerCapture(e.pointerId);
     if (y < REG) { irA(c.ini + Math.max(0, aj(bDeX(x)))); return; }
     if (y > altoNotas()) { antes(); ed.arr = { tipo: 'vel' }; ponerVel(x, y); return; }
     if (x < TEC) { sonar(nDeY(y)); return; }

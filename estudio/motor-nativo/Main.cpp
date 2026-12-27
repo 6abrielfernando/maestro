@@ -15,6 +15,7 @@
 //   {"cmd":"mezcla","id":"…","vol":-6,"pan":0,"mute":false,"solo":false}   cambia una pista en caliente
 //   {"cmd":"editor","pista":"…","ranura":-1}    abre la ventana de un plugin (-1: el instrumento)
 //   {"cmd":"parametros","pista":"…","ranura":-1,"filtro":"…","cambios":[{"i":3,"valor":0.5},{"nombre":"Mix","texto":"30 %"}]}   lee (y antes cambia) los parámetros de un plugin; valor de 0 a 1
+//   {"cmd":"analizar","id":"…","ranura":-1}   manda el espectro de un canal con cada aviso de posición (-1: tras el EQ; 0 a 3: entrada de esa ranura; id vacío: nada)
 //   {"cmd":"estados"}                           devuelve el estado de cada plugin, para guardarlo con el proyecto
 //   {"cmd":"midi","pista":"…","on":true,"n":60,"v":100}   nota en directo al instrumento de una pista (teclado MIDI)
 //   {"cmd":"entradas"}                    abre las entradas de la tarjeta y dice qué canales tiene
@@ -117,6 +118,18 @@ public:
     plug.processBlock(vista, midi);
     buf.copyFrom(0, 0, vista, 0, 0, n); buf.copyFrom(1, 0, vista, plug.getTotalNumOutputChannels() > 1 ? 1 : 0, 0, n);
   }
+  // Analizador de espectro de un canal: se copia lo que entra en una ranura, o lo que sale del EQ (anRanura -1). Lo pide la ventana abierta en Studio.
+  String anId; int anRanuraPedida = -1; std::atomic<int> anPista { -1 }, anRanura { -1 }; static constexpr int AN = 4096; std::vector<float> anillo = std::vector<float>(AN * 2, 0.0f); std::atomic<int> anPos { 0 };
+  void buscarAnalisis() { anRanura = anRanuraPedida; anPista = anId.isEmpty() ? -1 : indice(anId); }
+  void tomar(const AudioBuffer<float>& b, int n) { const float* l = b.getReadPointer(0); const float* r = b.getReadPointer(1); int k = anPos.load(); for (int i = 0; i < n; ++i) { anillo[(size_t) k] = 0.5f * (l[i] + r[i]); if (++k >= AN * 2) k = 0; } anPos = k; }
+  // Espectro en 120 bandas repartidas en octavas, de 20 Hz a 20 kHz, en dB (un tono a tope da 0)
+  void espectro(Array<var>& sal) const {
+    std::vector<double> re((size_t) AN), im((size_t) AN, 0.0); const int fin = anPos.load(); const double dosPi = MathConstants<double>::twoPi;
+    for (int i = 0; i < AN; ++i) re[(size_t) i] = anillo[(size_t) ((fin - AN + i + AN * 2) % (AN * 2))] * (0.5 - 0.5 * std::cos(dosPi * i / AN));
+    for (int i = 1, j = 0; i < AN; ++i) { int bit = AN >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap(re[(size_t) i], re[(size_t) j]); }
+    for (int len = 2; len <= AN; len <<= 1) { const double cr = std::cos(dosPi / len), ci = -std::sin(dosPi / len); for (int i = 0; i < AN; i += len) { double wr = 1, wi = 0; for (int k = 0; k < len / 2; ++k) { const size_t a = (size_t) (i + k), b = a + (size_t) (len / 2); const double xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr; re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; const double t = wr * cr - wi * ci; wi = wr * ci + wi * cr; wr = t; } } }
+    for (int k = 0; k < 120; ++k) { const double f0 = 20.0 * std::pow(1000.0, k / 120.0), f1 = 20.0 * std::pow(1000.0, (k + 1) / 120.0); const int a = jlimit(1, AN / 2 - 1, (int) std::floor(f0 * AN / sr)), z = jlimit(a, AN / 2 - 1, (int) std::ceil(f1 * AN / sr)); double m = 0; for (int i = a; i <= z; ++i) m = jmax(m, re[(size_t) i] * re[(size_t) i] + im[(size_t) i] * im[(size_t) i]); sal.add(roundToInt(jmax(-120.0, 10.0 * std::log10(m * 16.0 / ((double) AN * AN) + 1e-13)))); }
+  }
   // Mezcla n muestras en `mezcla` (estéreo). Lo usan la tarjeta y el bounce.
   const float* const* ents = nullptr; int nEnts = 0;   // entradas de la tarjeta en este bloque (nulo en la mezcla sin tiempo real)
   const float* ent(int i) const { return ents != nullptr && i >= 0 && i < nEnts ? ents[i] : nullptr; }
@@ -150,8 +163,10 @@ public:
           const int pos = jlimit(0, n - 1, (int) ((e.seg - t0) * sr)); midi.addEvent(e.on ? MidiMessage::noteOn(e.canal, e.n, (uint8) jlimit(1, 127, e.v)) : MidiMessage::noteOff(e.canal, e.n), pos); }
         if (p.inst) procesarPlugin(*p.inst, b, n, midi); else if (p.pads) p.pads->procesar(b.getWritePointer(0), b.getWritePointer(1), n, midi); else p.sinte->procesar(b.getWritePointer(0), b.getWritePointer(1), n, midi);
       }
-      for (auto& r : p.ins) { if (! r.on) continue; if (r.plug) { MidiBuffer vacio; procesarPlugin(*r.plug, b, n, vacio); } else if (r.fx) r.fx->procesar(b.getWritePointer(0), b.getWritePointer(1), n); }
+      const int analiza = anPista.load() == idx ? anRanura.load() : -2; int numR = -1;
+      for (auto& r : p.ins) { if (++numR == analiza) tomar(b, n); if (! r.on) continue; if (r.plug) { MidiBuffer vacio; procesarPlugin(*r.plug, b, n, vacio); } else if (r.fx) r.fx->procesar(b.getWritePointer(0), b.getWritePointer(1), n); }
       for (auto& f : p.eq) if (f.activo) { f.procesar(b.getWritePointer(0), n, 0); f.procesar(b.getWritePointer(1), n, 1); }
+      if (analiza == -1) tomar(b, n);
       // Volumen y panorama con la misma ley que el motor interno: fuente mono, potencia constante (-3 dB al centro); fuente estéreo, balance con cruce
       const bool suena = p.audible.load() && ! p.mute.load(); const bool autoOn = toca; const float g = autoOn && p.aVol.hay() ? (float) p.aVol.en(t0) : p.gan.load(), pan = autoOn && p.aPan.hay() ? (float) jlimit(-1.0, 1.0, p.aPan.en(t0)) : p.pan.load();
       float k[4]; { const double pi = MathConstants<double>::pi; if (p.mono) { const double x = (pan + 1.0) * pi / 4; k[0] = g * (float) std::cos(x); k[1] = 0; k[2] = 0; k[3] = g * (float) std::sin(x); } else if (pan <= 0) { const double x = (pan + 1.0) * pi / 2; k[0] = g; k[1] = g * (float) std::cos(x); k[2] = 0; k[3] = g * (float) std::sin(x); } else { const double x = pan * pi / 2; k[0] = g * (float) std::cos(x); k[1] = 0; k[2] = g * (float) std::sin(x); k[3] = g; } }
@@ -243,6 +258,7 @@ private:
     else if (cmd == "midi") { int i = mez.indice(v["pista"].toString()); if (i >= 0) { conectarMezclador(); int canal = 1; if (mez.pistas[(size_t) i]->rackDestino >= 0) { canal = mez.pistas[(size_t) i]->canalMidi; i = mez.pistas[(size_t) i]->rackDestino; } auto& p = *mez.pistas[(size_t) i]; const int n = jlimit(0, 127, (int) v.getProperty("n", 60)); const ScopedLock l(p.cerrojoMidi); p.pendiente.addEvent((bool) v.getProperty("on", true) ? MidiMessage::noteOn(canal, n, (uint8) jlimit(1, 127, (int) v.getProperty("v", 100))) : MidiMessage::noteOff(canal, n), 0); } }
     else if (cmd == "grabar") prepararGrabacion(v["archivo"].toString(), v["canales"].toString());
     else if (cmd == "mezcla") mezclaEnCaliente(v);
+    else if (cmd == "analizar") { const ScopedLock l(mez.cerrojo); mez.anId = v["id"].toString(); mez.anRanuraPedida = (int) v.getProperty("ranura", -1); mez.buscarAnalisis(); }
     else if (cmd == "editor") abrirEditor(v["pista"].toString(), (int) v.getProperty("ranura", -1));
     else if (cmd == "estados") estados();
     else if (cmd == "parametros") parametros(v["pista"].toString(), (int) v.getProperty("ranura", -1), v["cambios"], v["filtro"].toString());
@@ -407,7 +423,7 @@ private:
     for (auto& q : nuevas) std::sort(q->notas.begin(), q->notas.end(), [] (const NotaEv& a, const NotaEv& b) { return a.seg < b.seg || (a.seg == b.seg && ! a.on && b.on); });
     if (auto* lista = p["pistas"].getArray()) for (auto& t : *lista) { const int i = indice(t["id"].toString()); if (i < 0) continue; nuevas[(size_t) i]->destino = indice(t["out"].toString());
       if (auto* envs = t["envios"].getArray()) { int num = -1; for (auto& e : *envs) { ++num; if (e.isObject() && (bool) e.getProperty("on", true)) { const int a = indice(e["a"].toString()); if (a >= 0 && a != i) nuevas[(size_t) i]->envios.push_back({ a, dbAGan((double) e.getProperty("nivel", -6.0)), (bool) e.getProperty("pre", false), jlimit(0, 3, num) }); } } } }
-    { const ScopedLock l(mez.cerrojo); mez.sonando = false; mez.pistas = std::move(nuevas); mez.bpm = bpm; mez.metronomo = (bool) p.getProperty("metronomo", false); if (auto* cp = p["compas"].getArray()) { mez.compas = jmax(1, (int) (*cp)[0]); if (cp->size() > 1) mez.compasDen = jlimit(1, 32, (int) (*cp)[1]); } mez.ganMaster = dbAGan((double) p["master"].getProperty("vol", 0.0)); mez.preparar(sr, bloque); mez.ordenar(); mez.recalcularAudible(); mez.irA(0); }
+    { const ScopedLock l(mez.cerrojo); mez.sonando = false; mez.pistas = std::move(nuevas); mez.bpm = bpm; mez.metronomo = (bool) p.getProperty("metronomo", false); if (auto* cp = p["compas"].getArray()) { mez.compas = jmax(1, (int) (*cp)[0]); if (cp->size() > 1) mez.compasDen = jlimit(1, 32, (int) (*cp)[1]); } mez.ganMaster = dbAGan((double) p["master"].getProperty("vol", 0.0)); mez.preparar(sr, bloque); mez.ordenar(); mez.recalcularAudible(); mez.buscarAnalisis(); mez.irA(0); }
     // Se cierran las ventanas de los plugins que ya no existen, antes de destruirlos
     for (auto it = ventanas.begin(); it != ventanas.end();) { const String pista = it->first.upToLastOccurrenceOf("/", false, false); const int ranura = it->first.fromLastOccurrenceOf("/", false, false).getIntValue(); if (pluginDe(pista, ranura) != pluginDeVentana[it->first]) { pluginDeVentana.erase(it->first); it = ventanas.erase(it); } else ++it; }
     viejos.clear();
@@ -466,7 +482,9 @@ private:
     auto* niv = new DynamicObject(); for (auto& p : mez.pistas) { Array<var> par; par.add(p->nivL.load()); par.add(p->nivR.load()); niv->setProperty(p->id, par); }
     Array<var> m; m.add(mez.nivL.load()); m.add(mez.nivR.load()); niv->setProperty("master", m);
     auto* fxs = new DynamicObject(); for (auto& p : mez.pistas) for (int r = 0; r < (int) p->ins.size(); ++r) if (auto* f = p->ins[(size_t) r].fx.get()) if (f->tipo == "comp") { Array<var> d; d.add(f->red.load()); d.add(f->nivE.load()); d.add(f->nivS.load()); fxs->setProperty(p->id + "/" + String(r), d); }
+      else if (f->tipo == "dineq") { Array<var> d; d.add(0); d.add(f->nivE.load()); d.add(f->nivS.load()); for (auto& x : f->din.b) { d.add(roundToInt(x.red.load() * 10) / 10.0); d.add(roundToInt(x.nivel.load() * 10) / 10.0); } fxs->setProperty(p->id + "/" + String(r), d); }
     auto* ev = new DynamicObject(); ev->setProperty("ev", "pos"); ev->setProperty("beat", mez.posSeg.load() * mez.bpm / 60.0); ev->setProperty("sonando", mez.sonando.load()); ev->setProperty("niveles", var(niv)); ev->setProperty("fx", var(fxs));
+    if (mez.anPista.load() >= 0 && mez.sonando.load()) { Array<var> es; mez.espectro(es); ev->setProperty("espectro", es); ev->setProperty("espectroDe", mez.anId + "/" + String(mez.anRanuraPedida)); }
     if (escritorGrab) { Array<var> en; en.add(mez.entL.exchange(0)); en.add(mez.entR.exchange(0)); ev->setProperty("entrada", en);
       Array<var> pc; int i1, n1, i2, n2; const int hay = mez.colaPicos.getNumReady(); mez.colaPicos.prepareToRead(hay, i1, n1, i2, n2); for (int i = 0; i < n1; ++i) pc.add(mez.picos[i1 + i]); for (int i = 0; i < n2; ++i) pc.add(mez.picos[i2 + i]); mez.colaPicos.finishedRead(n1 + n2); ev->setProperty("picos", pc); }
     emitir(var(ev));
