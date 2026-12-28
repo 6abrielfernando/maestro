@@ -181,18 +181,20 @@ window.est.al('motor', (e) => {
   else if (e.ev === 'escaneando') { PLUG.estado = `Buscando… ${e.archivo} (${Math.round(e.progreso * 100)} %)` + (PLUG.cortes.length ? ` · apartados: ${PLUG.cortes.length}` : ''); PLUG.ultimo = e.archivo; PLUG.visto = Date.now(); }
   else if (e.ev === 'lista') { PLUG.ventana = null; PLUG.lista = e.plugins.sort((a, b) => a.nombre.localeCompare(b.nombre)); PLUG.estado = PLUG.lista.length ? `${PLUG.lista.length} plugins` : 'Sin plugins todavía: pulsa «Buscar plugins instalados».'; }
   else if (e.ev === 'cargado') { PLUG.probando = null; PLUG.cargado = e; PLUG.estado = `${e.nombre} cargado · ${e.frecuencia / 1000} kHz · bloque ${e.bloque}`; }
-  else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') { if (PLUG.buscando) { PLUG.listos.clear(); PLUG.cola = []; plugRetomar(); } else { PLUG.estado = 'El motor se ha cerrado.'; plugCaida(e); } } }
+  else if (e.ev === 'descargado' || e.ev === 'cerrado') { PLUG.cargado = null; if (e.ev === 'cerrado') { motorOlvidar(); if (PLUG.buscando) { PLUG.listos.clear(); PLUG.cola = []; plugRetomar(); } else { PLUG.estado = 'El motor se ha cerrado.'; plugCaida(e); } } }
   else if (e.ev === 'error' || e.ev === 'aviso') { PLUG.estado = e.texto; aviso(e.texto, 7000); }
   else if (e.ev === 'plugin-fallido') { const n = String(e.archivo || '').split(/[\\/]/).pop(), txt = n + (e.motivo ? ` (${e.motivo})` : ''); if (n && !PLUG.fallidos.some((x) => x.startsWith(n))) PLUG.fallidos.push(txt); }
+  else if (e.ev === 'leyendo' || e.ev === 'cargando' || e.ev === 'plugin') { motorCarga(e); return; }
+  else if (e.ev === 'leidos') return;
   else if (e.ev === 'pos') { if (A.motor?.nativo) A.motor.alPos(e); return; }
   else if (e.ev === 'estados') { MotorNativo.alEstados?.(e.plugins); return; }
   else if (e.ev === 'parametros') { MotorNativo.alParametros?.(e); return; }
   else if (e.ev === 'bounce') { MotorNativo.alBounce?.(e); return; }
   else if (e.ev === 'grabado') { MotorNativo.alGrabado?.(e); return; }
   else if (e.ev === 'grabando') return;
-  else if (e.ev === 'dispositivos') { MotorNativo.alDispositivos?.(e); return; }
+  else if (e.ev === 'dispositivos') { if (e.cambio) MotorNativo.clave = null; MotorNativo.alDispositivos?.(e); return; }
   else if (e.ev === 'entradas') { const c = Array.isArray(e.canales) ? e.canales.map(String).slice(0, 64) : []; if (c.length && JSON.stringify(c) !== JSON.stringify(A.aj.entradasNat || [])) window.est.ajustes({ entradasNat: c }).then((a) => { A.aj = a; }); MotorNativo.alEntradas?.(c); return; }
-  else if (e.ev === 'proyecto') { plugCargado(); const f = String(e.fallos || '').split(' · ').filter((x) => x && !/^Plugin no encontrado: *$/.test(x)).join(' · '); if (f) aviso('Motor nativo: ' + f, 9000); return; }   // los apartados viajan sin nombre: ya se avisó
+  else if (e.ev === 'proyecto') { if (e.hay) motorCarga(e); else plugCargado(); const f = String(e.fallos || '').split(' · ').filter((x) => x && !/^Plugin no encontrado: *$/.test(x)).join(' · '); if (f) aviso('Motor nativo: ' + f, 9000); return; }   // los apartados viajan sin nombre: ya se avisó
   PLUG.pintar?.();
 });
 async function ordenMotor(o) {

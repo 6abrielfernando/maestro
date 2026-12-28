@@ -102,12 +102,12 @@ app.whenReady().then(() => {
 // Trae delante una ventana de Studio que ya está abierta, también si estaba minimizada o detrás de otro programa
 ipcMain.handle('ventana:frente', (_e, nombre) => { const w = hijas.get(String(nombre)); if (!w || w.isDestroyed()) return false; if (w.isMinimized()) w.restore(); w.show(); w.moveTop(); w.focus(); return true; });
 // ---------- motor nativo (plugins VST3 / AU): programa aparte, una orden JSON por línea ----------
-let motorN = null, bufN = '';
+let motorN = null, bufN = '', versionMotor = null;
 // Últimas órdenes y respuestas del motor. Si se cierra solo o se queda parado por un plugin, se guardan en Descargas para poder encontrar la causa.
 const motorHist = []; let motorVoluntario = false;
 const motorAnota = (t) => { motorHist.push(`[${new Date().toISOString().slice(11, 23)}] ${String(t).slice(0, 700)}`); if (motorHist.length > 400) motorHist.splice(0, 100); };
 const motorDiag = (motivo) => { try { fs.writeFileSync(path.join(app.getPath('downloads'), 'Studio-motor-diagnostico.txt'), `Studio ${app.getVersion()} · ${process.platform} · ${new Date().toISOString()}\n${motivo}\n\n${motorHist.join('\n')}\n`); } catch {} };
-const motorResume = (o) => { if (o.cmd !== 'proyecto') return JSON.stringify(o, (k, v) => (k === 'estado' ? '…' : v)); const l = []; for (const t of o.p?.pistas || []) { if (t.vsti?.id) l.push(t.vsti.id); for (const x of t.inserts || []) if (x?.tipo === 'vst') l.push(x.id); } return `proyecto: ${o.p?.pistas?.length || 0} pistas, plugins: ${l.join(' ; ') || 'ninguno'}`; };
+const motorResume = (o) => { if (o.cmd === 'leer') return `leer ${o.archivos?.length || 0} audios`; if (o.cmd !== 'proyecto') return JSON.stringify(o, (k, v) => (k === 'estado' ? '…' : v)); const l = []; for (const t of o.p?.pistas || []) { if (t.vsti?.id) l.push(t.vsti.id); for (const x of t.inserts || []) if (x?.tipo === 'vst') l.push(x.id); } return `proyecto: ${o.p?.pistas?.length || 0} pistas, plugins: ${l.join(' ; ') || 'ninguno'}`; };
 ipcMain.handle('motor:diag', (_e, motivo) => { motorDiag(String(motivo || '').slice(0, 300)); return true; });
 const rutaMotor = () => { const d = path.join(app.getPath('appData'), 'Studio', 'motor'); return MAC ? path.join(d, 'studio-motor.app', 'Contents', 'MacOS', 'studio-motor') : path.join(d, WIN ? 'studio-motor.exe' : 'studio-motor'); };
 // El motor ya compilado se publica en el canal de actualización (estudio/motor/). Studio lo descarga solo: no hay que compilar en cada equipo.
@@ -158,9 +158,11 @@ ipcMain.handle('motor:orden', async (_e, o) => {
   }
   if (o && typeof o === 'object') { if (o.cmd === 'bounce' && o.archivo && o.archivo !== rutaExport && o.archivo !== rutaAnalisis) return { ok: false, error: 'Ruta de exportación no válida' };
     if (o.cmd === 'grabar') { try { const f = libre(enDir(o.dir, limpiar(o.nombre) || 'Toma.wav')); o = { cmd: 'grabar', archivo: f, canales: o.canales }; motorN.stdin.write(JSON.stringify(o) + '\n'); return { ok: true, archivo: path.basename(f) }; } catch (e) { return { ok: false, error: e.message }; } }
-    if (o.cmd === 'proyecto' && o.dir) { try { o = { ...o, dirAudio: path.join(dirOk(o.dir), 'audio') }; delete o.dir; } catch (e) { return { ok: false, error: e.message }; } }
+    if ((o.cmd === 'proyecto' || o.cmd === 'leer') && o.dir) { try { o = { ...o, dirAudio: path.join(dirOk(o.dir), 'audio') }; delete o.dir; } catch (e) { return { ok: false, error: e.message }; } }
     if (o.cmd !== 'midi') motorAnota('→ ' + motorResume(o)); try { motorN.stdin.write(JSON.stringify(o) + '\n'); } catch (e) { return { ok: false, error: e.message }; } }
-  let version = null; try { version = fs.readFileSync(path.join(path.dirname(MAC ? path.resolve(r, '../../..') : r), 'version.txt'), 'utf8').trim(); } catch {}
+  // La versión se lee al preguntar por el motor, no con cada orden: silenciar una pista en un proyecto grande manda decenas
+  if (o && versionMotor) return { ok: true, version: versionMotor };
+  let version = null; try { version = fs.readFileSync(path.join(path.dirname(MAC ? path.resolve(r, '../../..') : r), 'version.txt'), 'utf8').trim(); } catch {} versionMotor = version;
   return { ok: true, version };
 });
 app.on('window-all-closed', () => { motorSep?.kill(); motorN?.kill(); genProc?.kill(); yueProc?.kill(); app.quit(); });
@@ -633,7 +635,7 @@ ipcMain.handle('audio:importar', (_e, dir, origen) => {
   fs.copyFileSync(origen, destino); return { nombre: path.basename(destino), datos: fs.readFileSync(destino) };
 });
 ipcMain.handle('archivo:leer', (_e, ruta) => fs.readFileSync(ruta));   // solo rutas elegidas por el usuario en un diálogo o arrastradas
-ipcMain.handle('audio:leer', (_e, dir, nombre) => { const f = enDir(dir, nombre); return fs.existsSync(f) ? fs.readFileSync(f) : null; });
+ipcMain.handle('audio:leer', async (_e, dir, nombre) => { try { return await fs.promises.readFile(enDir(dir, nombre)); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } });   // sin parar el programa: al abrir un proyecto se leen varios a la vez
 ipcMain.handle('audio:escribir', (_e, dir, nombre, datos) => {
   const f = libre(enDir(dir, limpiar(nombre) || 'audio.wav')); fs.writeFileSync(f, Buffer.from(datos)); return path.basename(f);
 });
