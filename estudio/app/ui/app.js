@@ -96,7 +96,7 @@ async function iniciarAudio() {
 function serieProyecto() { const conv = typeof iaParaGuardar === 'function' ? iaParaGuardar() : null; return JSON.stringify(conv ? { ...A.P, asistente: conv } : A.P); }
 async function ponerProyecto(P, dir, archivo) {
   P.rack ||= []; const conv = P.asistente; delete P.asistente; if (typeof iaCargar === 'function') iaCargar(conv);
-  A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
+  A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.obras.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
   await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } await plugAjustar(P); A.motor = crearMotor(P); pintarMotor();
   todo();
@@ -106,6 +106,7 @@ async function ponerProyecto(P, dir, archivo) {
   await reprocesarTodo(); estado(''); pintar();
   await aplicarVista(P.vista || A.aj?.vista);
 }
+A.obras = new Map();   // evento → cálculo en marcha
 const firmas = new WeakMap();   // AudioBuffer procesado → con qué marcadores y notas se generó
 const firmaProc = (c) => JSON.stringify([c.archivo, c.warp || [], (c.afin?.notas || []).map((n) => [n.a, n.b, n.des, n.recto])]);
 async function reprocesarTodo() {
@@ -121,8 +122,10 @@ async function reprocesar(c, silencioso) {
   const src = A.bufs.get(c.archivo); if (!src) return;
   const antesDur = bufDe(c).duration, completo = c.off < 0.005 && Math.abs(c.off + c.dur - antesDur) < 0.01;
   if (!silencioso) estado('Procesando audio…');
-  const r = await procesarClip(c, src);
-  if (r) { A.proc.set(c.id, r); firmas.set(r, firmaProc(c)); } else A.proc.delete(c.id);
+  // Si el evento cambia otra vez mientras se calcula, vale solo el último cálculo. La firma se toma antes: dice con qué ajustes se hizo este audio
+  const firma = firmaProc(c), turno = {}; const obra = procesarClip({ archivo: c.archivo, warp: c.warp && JSON.parse(JSON.stringify(c.warp)), afin: c.afin }, src); A.obras.set(c.id, { turno, obra }); let r; try { r = await obra; } catch (e) { if (A.obras.get(c.id)?.turno === turno) A.obras.delete(c.id); throw e; }
+  if (A.obras.get(c.id)?.turno !== turno) { while (A.obras.has(c.id)) await A.obras.get(c.id).obra.catch(() => {}); return; } A.obras.delete(c.id);
+  if (r) { A.proc.set(c.id, r); firmas.set(r, firma); } else A.proc.delete(c.id);
   A.picos.delete('p:' + c.id);
   const nueva = bufDe(c).duration; if (completo && !silencioso) c.dur = nueva - c.off; else c.dur = Math.min(c.dur, nueva - c.off);
   if (!silencioso) { estado(''); if (A.motor.sonando) { const p = A.motor.posBeat(); A.motor.play(p); } pintar(); }

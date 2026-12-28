@@ -11,8 +11,10 @@ class MotorNativo {
   enviar() { clearTimeout(this.tEnv); this.tEnv = setTimeout(() => this.enviarYa(), 80); }
   // Los eventos con warp o afinación se procesan en Studio y el motor lee el resultado de un archivo
   async archivoProcesado(c) {
-    const buf = A.proc.get(c.id); if (!buf) return null; const firma = firmaProc(c), ya = MotorNativo.procesados.get(c.id); if (ya && ya.firma === firma && ya.dir === A.dir) return ya.nombre;
-    const nombre = await window.est.escribirAudio(A.dir, `_proc-${c.id}.wav`, aWav(buf, 24)); MotorNativo.procesados.set(c.id, { firma, nombre, dir: A.dir }); return nombre;
+    // Si se está recalculando, se espera: antes se guardaba el audio viejo con la firma del ajuste nuevo, y sonaba distinto de lo que se veía
+    for (let k = 0; A.obras.has(c.id) && k < 50; k++) { await A.obras.get(c.id).obra.catch(() => {}); await 0; }
+    const buf = A.proc.get(c.id); if (!buf) return null; const ya = MotorNativo.escritos.get(buf); if (ya && ya.dir === A.dir) return ya.nombre;
+    const dir = A.dir, nombre = window.est.escribirAudio(dir, `_proc-${c.id}.wav`, aWav(buf, 24)); MotorNativo.escritos.set(buf, { nombre, dir }); nombre.catch(() => MotorNativo.escritos.delete(buf)); return nombre;
   }
   async enviarYa() {
     clearTimeout(this.tEnv); if (!A.dir) return; const plan = plugPlan(this.P), fuera = (id) => plan.fuera.has(id), pistas = [], libres = sinMute(this.P), conP = (l) => (l || []).map((x) => (x?.tipo === 'vst' && fuera(x.id) ? null : x && A.dqEscucha?.ins === x ? { ...x, p: pMotor(x) } : x));
@@ -53,7 +55,7 @@ class MotorNativo {
   // Pide al motor el estado de cada plugin y lo guarda en el proyecto, para que se abra igual la próxima vez
   estados() { return new Promise((res) => { MotorNativo.alEstados = (l) => { for (const x of l) { const t = this.P.pistas.find((q) => q.id === x.pista) || (this.P.rack || []).find((q) => q.id === x.pista); if (!t) continue; if (x.ranura < 0) { if (t.vsti) t.vsti.estado = x.estado; } else if (t.inserts[x.ranura]?.tipo === 'vst') t.inserts[x.ranura].estado = x.estado; } MotorNativo.alEstados = null; res(true); }; this.orden({ cmd: 'estados' }); setTimeout(() => { if (MotorNativo.alEstados) { MotorNativo.alEstados = null; res(false); } }, 2500); }); }
 }
-MotorNativo.procesados = new Map(); MotorNativo.cola = Promise.resolve();
+MotorNativo.escritos = new WeakMap(); MotorNativo.cola = Promise.resolve();
 const motorEsNativo = () => !!A.motor?.nativo;
 // El motor nativo se usa siempre que esté instalado. Sin él (o con uno antiguo, sin los efectos internos) queda el motor interno.
 const MOTOR_MIN = '0.3.0';
