@@ -1,6 +1,6 @@
 {
- "version": "1.11.3",
- "notas": "iPhone Duo a medio doblar: el trackpad ocupa la mitad justa y los textos de arriba ya no se salen de sus botones.",
+ "version": "1.12.0",
+ "notas": "LifeHub TV: pantalla única en 4K para la tele (Windows), ver el ordenador llenando la tele con la imagen siguiendo al ratón, y sonido en estéreo.",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -11,12 +11,13 @@
   "consola/puntero.js": "cd78b5be60a7c02914aa285dac867e8126ce482466ec9e518716e05597474ce8",
   "consola/servidor.js": "bfae80d5ce9011504bc0058c05c32df8755b03465ed64e0bb30a36bf06510292",
   "consola/sistema.js": "144da93d9696442e4111b317ea330382222a75fcbd874ee7653823c76d3aa099",
+  "consola/sola.js": "e879a0bfb27c00babacf4c7de1d6442acac08afc4b8ad0a5b6cfe45038c369c4",
   "consola/tailscale.js": "ad96ff2bbdb35686f7ce344f8f25e59ac223ca91284a2baa6198cbe10530bf73",
   "consola/teclas.js": "f5a72eda7517052f061e35404dec48a79eb93db30c9d311c88abd0b7d2092dee",
   "consola/tele-puente.js": "29335ee1656e5c8aab3ab605d5770ce0e899cacb601bb1b6f4542478a8c37185",
-  "consola/tele.js": "1c82a21eebb74f77b73553e2b1f913ea3ebaaf8885b5f11ac3ec14690fb7ae3a",
+  "consola/tele.js": "d2ee6ac154ad94fe3141f056849c686a41537809ba42a49a9f046b49d418a441",
   "main.js": "3ec6fa09d2a862b7b89c204a70dc637a2ae28fa61b06e9d232c8e7e6ded580db",
-  "package.json": "8a8c46d99870d985a5cd35473476be6610d3dd7aaed0129a0f157f1be64b59dd",
+  "package.json": "f0fc53d731562b27502074e38558b8bc89d85275b07b457c945464bb760d6510",
   "preload.js": "51041e69eb27d89b75e2d4b844f04b418c03b199118a37961580bd82fab985b5",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
@@ -34,6 +35,6 @@
   "ui/instruccion.html": "a6a53eddbd151a55f5a1c30cf4c9ea3eeaf28787c798ed035a2b3d3d81025cb3",
   "ui/qrcode.js": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780",
   "ui/tele-permiso.html": "e7713c5fbffb564a3ce0290732a79022597d60b38141b022667e2be9e6f042c5",
-  "ui/tele.html": "1271bccf5f49ea8f1bafce7c8d0c9c54cfa31ebc33eb45e3284dc6eb0c906775"
+  "ui/tele.html": "a59ac5f30dd5a9cdb8a7bf7cd09579d00fb231eaccce5349190569c150165fdc"
  }
 }
