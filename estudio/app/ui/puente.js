@@ -81,7 +81,7 @@ async function descongelarPistas(ts) {
   // ¿Están en este equipo los plugins que hacen falta?
   const ids = (o) => [o.vsti?.id, ...(o.inserts || []).filter((x) => x?.tipo === 'vst').map((x) => x.id)].filter(Boolean), falta = [];
   if (PLUG.lista.length) for (const t of ts) for (const id of ids(t.congelado.orig)) if (!PLUG.lista.some((p) => p.id === id)) { const o = t.congelado.orig, n = o.vsti?.id === id ? o.vsti.nombre : (o.inserts.find((x) => x?.id === id) || {}).nombre; falta.push(`${n || id} (en «${t.nombre}»)`); }
-  if (falta.length && (await window.est.confirmar('Faltan plugins en este ordenador', 'No están instalados: ' + [...new Set(falta)].join(', ') + '. Si descongelas, esas pistas no sonarán hasta que los instales. Mientras estén congeladas, suenan bien.', ['Descongelar igualmente', 'Cancelar'])) !== 0) return;
+  if (falta.length && (await preguntar('Faltan plugins en este ordenador', 'No están instalados: ' + [...new Set(falta)].join(', ') + '. Si descongelas, esas pistas no sonarán hasta que los instales. Mientras estén congeladas, suenan bien.', ['Descongelar igualmente', 'Cancelar'])) !== 0) return;
   antes();
   for (const t of ts) {
     const o = t.congelado.orig, vivo = { nombre: t.nombre, color: t.color, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, out: t.out, envios: t.envios, eq: t.eq, carpeta: t.carpeta, alto: t.alto, autoVis: t.autoVis };
@@ -98,7 +98,7 @@ async function congelarTodo() {
   const vst = A.P.pistas.filter((t) => congelable(t) && t.vsti && t.clips.length);
   if (vst.length) return congelarPistas(vst);
   const cong = A.P.pistas.filter((t) => t.congelado); if (!cong.length) return aviso('No hay instrumentos VST que congelar.');
-  if ((await window.est.confirmar('Todo está congelado', `¿Descongelar las ${cong.length} pistas congeladas?`, ['Descongelar', 'Cancelar'])) === 0) descongelarPistas(cong);
+  if ((await preguntar('Todo está congelado', `¿Descongelar las ${cong.length} pistas congeladas?`, ['Descongelar', 'Cancelar'])) === 0) descongelarPistas(cong);
 }
 const congelarSel = () => { const ts = pistasSel(); if (ts.length && ts.every((t) => t.congelado)) return descongelarPistas(ts); return congelarPistas(ts.flatMap((t) => (t.tipo === 'carpeta' ? descendientes(t) : [t]))); };
 // Transporta las notas de los eventos MIDI seleccionados (o de la selección del editor de teclas)
