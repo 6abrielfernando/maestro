@@ -11,27 +11,32 @@ class MotorNativo {
   enviar() { clearTimeout(this.tEnv); this.tEnv = setTimeout(() => this.enviarYa(), 80); }
   // Los eventos con warp o afinación se procesan en Studio y el motor lee el resultado de un archivo
   async archivoProcesado(c) {
-    const buf = A.proc.get(c.id); if (!buf) return null; const firma = firmaProc(c), ya = MotorNativo.procesados.get(c.id); if (ya && ya.firma === firma && ya.dir === A.dir) return ya.nombre;
-    const nombre = await window.est.escribirAudio(A.dir, `_proc-${c.id}.wav`, aWav(buf, 24)); MotorNativo.procesados.set(c.id, { firma, nombre, dir: A.dir }); return nombre;
+    // Si se está recalculando, se espera: antes se guardaba el audio viejo con la firma del ajuste nuevo, y sonaba distinto de lo que se veía
+    for (let k = 0; A.obras.has(c.id) && k < 50; k++) { await A.obras.get(c.id).obra.catch(() => {}); await 0; }
+    const buf = A.proc.get(c.id); if (!buf) return null; const ya = MotorNativo.escritos.get(buf); if (ya && ya.dir === A.dir) return ya.nombre;
+    const dir = A.dir, nombre = window.est.escribirAudio(dir, `_proc-${c.id}.wav`, aWav(buf, 24)); MotorNativo.escritos.set(buf, { nombre, dir }); const firma = firmas.get(buf); nombre.then((n) => { if (firma) anotarProcesado(dir, c.id, firma, n); }, () => MotorNativo.escritos.delete(buf)); return nombre;
   }
   async enviarYa() {
-    clearTimeout(this.tEnv); if (!A.dir) return; const plan = plugPlan(this.P), fuera = (id) => plan.fuera.has(id), pistas = [], libres = sinMute(this.P), conP = (l) => (l || []).map((x) => (x?.tipo === 'vst' && fuera(x.id) ? null : x && A.dqEscucha?.ins === x ? { ...x, p: pMotor(x) } : x));
+    clearTimeout(this.tEnv); if (!A.dir) return; const vivo = motorVivo(), sinAudio = !!A.abriendo; if (sinAudio && !vivo) return;   // abriendo: los instrumentos se cargan ya, los audios van después, todos juntos
+    const plan = plugPlan(this.P), fuera = (id) => plan.fuera.has(id), pistas = [], libres = sinMute(this.P), conP = (l) => (l || []).map((x) => (x?.tipo === 'vst' && fuera(x.id) ? null : x && A.dqEscucha?.ins === x ? { ...x, p: pMotor(x) } : x));
     for (const t of this.P.pistas) {
       let clips = []; const libre = libres.has(t.id);
-      if (t.tipo === 'audio') for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout, cin: c.cin | 0, cout: c.cout | 0 }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
+      if (t.tipo === 'audio' && !sinAudio) for (const c of t.clips) { const o = { archivo: c.archivo, ini: c.ini, off: c.off, dur: c.dur, gan: c.gan, mute: c.mute, fin: c.fin, fout: c.fout, cin: c.cin | 0, cout: c.cout | 0 }; const pr = await this.archivoProcesado(c); if (pr) o.archivoMotor = pr; clips.push(o); }
       else if (t.tipo === 'inst') clips = t.clips.map((c) => ({ ini: c.ini, len: c.len, notas: c.notas, mute: c.mute }));
       const enRack = t.tipo === 'inst' && t.rack && (this.P.rack || []).some((r) => r.id === t.rack);
       pistas.push({ id: t.id, tipo: t.tipo, vol: t.vol, pan: t.pan, mute: !!t.mute && !libre, solo: t.solo, out: t.out, envios: t.envios, inserts: conP(t.inserts), vsti: enRack ? undefined : t.vsti && fuera(t.vsti.id) ? { id: '' } : t.vsti, inst: t.tipo === 'inst' ? t.inst : undefined, pads: esPads(t) ? padsDe(t).map((p, i) => (p && p.proc ? { i, archivo: p.proc, gan: p.gan, pan: p.pan, tono: p.tono, grupo: p.grupo, mantener: p.modo === 'mantener', sens: p.sens ?? 1, ...(p.capas?.length ? { capas: p.capas.filter((c) => c.proc).map((c) => ({ archivo: c.proc, hasta: c.hasta, gan: c.gan || 0 })) } : {}) } : null)).filter(Boolean) : undefined, monitor: t.tipo === 'audio' && !!t.monitor, entrada: t.entrada, rack: enRack ? t.rack : undefined, canal: t.canal || 1, eq: t.eq, auto: t.auto, clips });
     }
     // Instrumentos del rack (F11): cada uno es un canal de mezcla que recibe las notas de las pistas asignadas
     for (const r of this.P.rack || []) pistas.push({ id: r.id, tipo: 'rack', vol: r.vol, pan: r.pan, mute: !!r.mute && !libres.has(r.id), solo: r.solo, out: r.out, envios: r.envios, inserts: conP(r.inserts), vsti: r.on === false ? undefined : r.vsti && fuera(r.vsti.id) ? { id: '' } : r.vsti, eq: r.eq, auto: r.auto, clips: [] });
-    plugEspera(plan.nuevos); await this.orden({ cmd: 'proyecto', dir: A.dir, p: { bpm: this.P.bpm, compas: this.P.compas, metronomo: !!this.P.metronomo, master: { vol: this.P.master.vol }, pistas } }); if (this.an) this.orden({ cmd: 'analizar', ...this.an });
+    const p = { bpm: this.P.bpm, compas: this.P.compas, metronomo: !!this.P.metronomo, master: { vol: this.P.master.vol }, pistas };
+    if (vivo) { if (!motorPreparar(p)) return; } else plugEspera(plan.nuevos);
+    await this.orden({ cmd: 'proyecto', dir: A.dir, p }); if (this.an) this.orden({ cmd: 'analizar', ...this.an });
   }
   posBeat() { return this.sonando ? this.ultimo.beat + (performance.now() - this.ultimo.t) / 1000 * this.P.bpm / 60 : this.b0; }
   play(b) { this.b0 = Math.max(0, b); this.sonando = true; this.ultimo = { beat: this.b0, t: performance.now() }; const turno = (this.turno = (this.turno || 0) + 1); this.enviarYa().then(() => { if (this.sonando && turno === this.turno) this.orden({ cmd: 'play', beat: this.b0 }); }); }
   stop() { if (!this.sonando) return; this.b0 = this.posBeat(); this.sonando = false; this.niveles = {}; this.fxDatos = {}; this.orden({ cmd: 'stop' }); }
   // Parado, los niveles valen cero: el último aviso del motor trae los del último bloque que sonó y los vúmetros se quedaban congelados.
-  alPos(e) { const vivo = this.sonando && e.sonando; this.niveles = vivo ? (e.niveles || {}) : {}; this.fxDatos = vivo ? (e.fx || {}) : {}; this.espectro = vivo && e.espectro ? { de: e.espectroDe, b: e.espectro } : null;
+  alPos(e) { pintarCarga(e); const vivo = this.sonando && e.sonando; this.niveles = vivo ? (e.niveles || {}) : {}; this.fxDatos = vivo ? (e.fx || {}) : {}; this.espectro = vivo && e.espectro ? { de: e.espectroDe, b: e.espectro } : null;
     // Mientras graba, el motor manda el nivel de la entrada y los picos de lo grabado (100 por segundo)
     if (vivo && A.grab && e.entrada) { A.grab.nivel = e.entrada; if (e.picos?.length) for (const v of e.picos) A.grab.picos.push(v); }
     if (this.sonando && e.sonando) this.ultimo = { beat: e.beat, t: performance.now() }; }
@@ -53,7 +58,45 @@ class MotorNativo {
   // Pide al motor el estado de cada plugin y lo guarda en el proyecto, para que se abra igual la próxima vez
   estados() { return new Promise((res) => { MotorNativo.alEstados = (l) => { for (const x of l) { const t = this.P.pistas.find((q) => q.id === x.pista) || (this.P.rack || []).find((q) => q.id === x.pista); if (!t) continue; if (x.ranura < 0) { if (t.vsti) t.vsti.estado = x.estado; } else if (t.inserts[x.ranura]?.tipo === 'vst') t.inserts[x.ranura].estado = x.estado; } MotorNativo.alEstados = null; res(true); }; this.orden({ cmd: 'estados' }); setTimeout(() => { if (MotorNativo.alEstados) { MotorNativo.alEstados = null; res(false); } }, 2500); }); }
 }
-MotorNativo.procesados = new Map(); MotorNativo.cola = Promise.resolve();
+MotorNativo.escritos = new WeakMap(); MotorNativo.cola = Promise.resolve();
+// ---------- cambios en caliente (motor 0.11.0) ----------
+// El motor recibe el proyecto mientras suena y solo cambia lo que cambió. Los plugins que faltan los carga después, de uno en uno, sin parar.
+//   clave: lo último que se mandó, para no repetirlo. cargados: plugins que ya están vivos en el motor; sus ajustes (a veces, megas) no hace falta mandarlos otra vez.
+Object.assign(MotorNativo, { clave: null, cargados: new Set(), pedidos: new Set(), enviados: 0, recibidos: 0, esperan: [] });
+const motorVivo = () => motorEsNativo() && !!A.motorVersion && !verMenor(A.motorVersion, '0.11.0');
+/** Quita del proyecto los ajustes de los plugins que el motor ya tiene. Devuelve false si no hay nada nuevo que mandar. */
+function motorPreparar(p) {
+  const pedidos = new Set(), cada = (f) => { for (const t of p.pistas) { if (t.vsti?.id) t.vsti = f(t.vsti, t.id + '|-1|' + t.vsti.id) || t.vsti; (t.inserts || []).forEach((x, i) => { if (x?.tipo === 'vst' && x.id) t.inserts[i] = f(x, t.id + '|' + i + '|' + x.id) || x; }); } }, estados = new Map();
+  for (const t of p.pistas) if (t.inserts) t.inserts = [...t.inserts];   // copia: el proyecto de verdad no se toca
+  cada((x, k) => { pedidos.add(k); if (x.estado) estados.set(k, x.estado); const { estado: _, ...resto } = x; return resto; });
+  const clave = JSON.stringify([A.dir, p]); if (clave === MotorNativo.clave) return false; MotorNativo.clave = clave; MotorNativo.pedidos = pedidos;
+  for (const k of MotorNativo.cargados) if (!pedidos.has(k)) MotorNativo.cargados.delete(k);
+  cada((x, k) => (MotorNativo.cargados.has(k) || !estados.has(k) ? null : { ...x, estado: estados.get(k) })); MotorNativo.enviados++; return true;
+}
+/** Respuestas del motor sobre la carga */
+function motorCarga(e) {
+  if (e.ev === 'proyecto') { MotorNativo.recibidos++; if (MotorNativo.recibidos >= MotorNativo.enviados) { MotorNativo.cargados = new Set((e.hay || []).filter((k) => MotorNativo.pedidos.has(k))); MotorNativo.esperan.splice(0).forEach((f) => f(true)); } if (!e.faltan) plugProgreso(null); return; }
+  if (e.ev === 'leyendo') return void A.cargaP?.motor?.(e.hechos, e.total);
+  if (e.ev === 'cargando') { plugEspera([[e.id, e.nombre]]); return plugProgreso(e); }
+  if (e.ev === 'plugin') { const k = e.pista + '|' + e.ranura + '|' + e.id; if (e.ok && MotorNativo.pedidos.has(k)) MotorNativo.cargados.add(k); plugCargado(); if (!e.ok && e.error) aviso('Motor nativo: ' + e.error, 9000); plugProgreso(e); }
+}
+const motorOlvidar = () => { Object.assign(MotorNativo, { clave: null, enviados: 0, recibidos: 0 }); MotorNativo.cargados.clear(); MotorNativo.esperan.splice(0).forEach((f) => f(false)); plugProgreso(null); };
+/** Espera a que el motor tenga el último proyecto enviado (sin contar los plugins, que siguen por su cuenta) */
+const motorListo = (ms = 60000) => new Promise((res) => { if (!motorVivo() || MotorNativo.recibidos >= MotorNativo.enviados) return res(true); MotorNativo.esperan.push(res); setTimeout(() => res(false), ms); });
+// Aviso pequeño, abajo a la derecha: qué instrumento se está cargando. No tapa ni bloquea nada.
+function plugProgreso(e) {
+  const S = plugProgreso; if (!e) { S.hechos = 0; S.el?.remove(); S.el = null; S.pista = null; marcarCargando(); return; }
+  S.hechos ||= 0; if (e.ev === 'plugin') { S.hechos++; if (!e.quedan) return plugProgreso(null); return; }
+  S.pista = e.pista; const total = S.hechos + e.quedan; if (!S.el) { S.el = el('div', { class: 'cargaPl', role: 'status' }, el('span'), el('i', {}, el('b'))); document.body.append(S.el); }
+  S.el.firstChild.textContent = `Cargando ${e.nombre} (${S.hechos + 1} de ${total})`; S.el.title = 'El proyecto ya se puede tocar y editar. Los instrumentos y efectos VST se suman según se cargan.'; S.el.lastChild.firstChild.style.width = (S.hechos / total * 100) + '%'; marcarCargando();
+}
+/** Marca en la lista la pista cuyo plugin se está cargando */
+function marcarCargando() { const S = plugProgreso, ids = new Set(S.pista ? [S.pista, ...A.P.pistas.filter((t) => t.rack === S.pista).map((t) => t.id)] : []); for (const c of document.querySelectorAll('#cabInt .cab')) c.classList.toggle('cargando', ids.has(c.dataset.id)); }
+/** Medidor de carga: qué parte del tiempo de cada bloque necesita el motor. En rojo, durante dos segundos, si no llegó a tiempo. */
+function pintarCarga(e) {
+  const m = $('cargaCpu'); if (!m || e.carga == null) return; const S = pintarCarga; S.v = Math.max(e.carga, (S.v || 0) * 0.93); if (e.cortes > (S.cortes ?? e.cortes)) S.rojo = Date.now() + 2000; S.cortes = e.cortes;
+  const v = Math.min(100, Math.round(S.v)); m.hidden = false; m.classList.toggle('mal', Date.now() < (S.rojo || 0)); m.lastElementChild.firstElementChild.style.width = v + '%'; m.title = `Carga del motor de audio: ${v} %` + (e.cortes ? ` · ${e.cortes} cortes desde que arrancó` : '');
+}
 const motorEsNativo = () => !!A.motor?.nativo;
 // El motor nativo se usa siempre que esté instalado. Sin él (o con uno antiguo, sin los efectos internos) queda el motor interno.
 const MOTOR_MIN = '0.3.0';

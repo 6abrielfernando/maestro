@@ -37,7 +37,7 @@ function antes() { A.deshacer.push(JSON.stringify(A.P)); if (A.deshacer.length >
 function marcarSucio() { A.sucio = true; titulo(); }
 function titulo() { document.title = `${A.sucio ? '● ' : ''}${A.P.nombre} — Studio`; $('nomProy').textContent = A.P.nombre + (A.sucio ? ' •' : ''); }
 async function restaurar(json) {
-  const sonaba = A.motor.sonando, pos = A.motor.posBeat(); A.motor.stop();
+  const sonaba = A.motor.sonando && !motorVivo(), pos = A.motor.posBeat(); if (!motorVivo()) A.motor.stop();
   const { nube, movil } = A.P; A.P = JSON.parse(json); if (nube) A.P.nube = nube; else delete A.P.nube; A.P.movil ||= movil; A.motor.P = A.P; A.selClips.clear(); if (!pista(A.selPista)) A.selPista = A.P.pistas[0]?.id || null;
   const idEd = A.editor?.clip.id, modoEd = A.editor?.modoActual?.();
   // La vista del editor (zoom y posición) se conserva: al deshacer o rehacer se sigue viendo el mismo sitio
@@ -58,7 +58,7 @@ const botonSeguir = () => el('button', { class: 'btSeguir' + (seguirOn() ? ' on'
 let curVisto = -1;
 function pintar() { if (pendiente) return; pendiente = true; requestAnimationFrame(() => { pendiente = false; dibujarArreglo(); if (A.editor) { if (A.cursor !== curVisto) { curVisto = A.cursor; if (seguirOn() && !A.editor.arr) A.editor.seguir?.(); } A.editor.dibujar(); } }); }
 /** Cambió la estructura (pistas, ruteo, inserts): se rehace el grafo de audio y la interfaz. */
-function estructura() { const s = A.motor.sonando, p = A.motor.posBeat(); if (s) A.motor.stop(); A.motor.construir(); if (s) A.motor.play(p); conectarMonitores(); todo(); }
+function estructura() { const s = A.motor.sonando && !motorVivo(), p = A.motor.posBeat(); if (s) A.motor.stop(); A.motor.construir(); if (s) A.motor.play(p); conectarMonitores(); todo(); }
 function todo() { pintarCabeceras(); pintarInspector(); pintarMezclador(); paneles.canal?.refrescar?.(); pintarTransporte(); pintar(); titulo(); }
 function estado(t) { $('estado').textContent = t || ''; }
 let tAviso;
@@ -96,22 +96,57 @@ async function iniciarAudio() {
 function serieProyecto() { const conv = typeof iaParaGuardar === 'function' ? iaParaGuardar() : null; return JSON.stringify(conv ? { ...A.P, asistente: conv } : A.P); }
 async function ponerProyecto(P, dir, archivo) {
   P.rack ||= []; const conv = P.asistente; delete P.asistente; if (typeof iaCargar === 'function') iaCargar(conv);
-  A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
+  A.motor?.stop(); A.P = P; A.dir = dir; A.archivo = archivo; A.sucio = false; A.bufs.clear(); A.picos.clear(); A.proc.clear(); A.obras.clear(); A.selClips.clear(); A.deshacer.length = A.rehacer.length = 0;
   A.selPista = P.pistas[0]?.id || null; A.cursor = 0; A.scrollX = 0; A.scrollY = 0; A.loc = P.loc || { l: 0, r: compas() * 4, ciclo: false }; cerrarEditor();
-  await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } await plugAjustar(P); A.motor = crearMotor(P); pintarMotor();
+  await iniciarAudio(); if (A.motorDisponible == null || !A.motorDisponible) { await comprobarMotor(); if (A.motorAntiguo && !A.avisoMotor) { A.avisoMotor = true; setTimeout(() => aviso('El motor nativo instalado es antiguo (' + A.motorVersion + '). Hace falta el ' + MOTOR_MIN + ' para los efectos e instrumentos propios.', 9000), 1500); } } 
+  // Primero, con la barra: los audios. Después el proyecto ya se puede tocar y editar, y los instrumentos siguen cargando por su cuenta.
+  const barra = barraCarga(P.nombre); A.abriendo = true;
+  try {
+  await plugAjustar(P); A.motor = crearMotor(P); pintarMotor();
   todo();
   const archivos = new Set(); for (const t of P.pistas) if (t.tipo === 'audio') { for (const c of t.clips) archivos.add(c.archivo); for (const k of t.capas || []) for (const c of k.clips) archivos.add(c.archivo); } for (const t of P.pistas) if (t.inst === 'Pads') for (const p of t.pads || []) if (p) archivos.add(p.archivo);
-  let k = 0;
-  for (const f of archivos) { estado(`Cargando audio ${++k} de ${archivos.size}…`); try { const d = await window.est.leerAudio(dir, f); if (d) A.bufs.set(f, await A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength))); else aviso('Falta el archivo de audio: ' + f); } catch (e) { aviso('No se pudo leer ' + f); } pintar(); }
-  await reprocesarTodo(); estado(''); pintar();
+  const procs = await procesadosGuardados(P, dir), clips = P.pistas.flatMap((t) => (t.tipo === 'audio' ? t.clips : [])), porHacer = clips.filter((c) => tieneProceso(c) && !procs.has(c.id)).length;
+  barra.total(archivos.size + procs.size + porHacer * 4, motorVivo());
+  // El motor va leyendo a la vez los mismos archivos: cuando acabe la barra, los dos lo tienen todo
+  if (motorVivo()) { const l = new Set(); for (const c of clips) if (!c.mute) { if (procs.has(c.id)) l.add(procs.get(c.id)); else if (!tieneProceso(c)) l.add(c.archivo); } if (l.size) window.est.motorOrden({ cmd: 'leer', dir, archivos: [...l] }); }
+  const abrir = async (f) => { const d = await window.est.leerAudio(dir, f); return d && A.ctx.decodeAudioData(d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength)); };
+  await varios([...archivos], 6, async (f) => { try { const b = await abrir(f); if (b) A.bufs.set(f, b); else aviso('Falta el archivo de audio: ' + f); } catch { aviso('No se pudo leer ' + f); } barra.paso('Cargando audios'); pintar(); });
+  await varios([...procs], 6, async ([id, f]) => { const c = clips.find((x) => x.id === id); try { const b = await abrir(f); if (b) { A.proc.set(id, b); firmas.set(b, firmaProc(c)); MotorNativo.escritos.set(b, { nombre: Promise.resolve(f), dir }); } } catch {} barra.paso('Cargando audios'); });
+  await reprocesarTodo((c) => barra.paso('Ajustando el tempo de los audios', 4));
+  A.abriendo = false; if (motorEsNativo()) { barra.texto('Preparando la reproducción'); await A.motor.enviarYa(); await motorListo(); }
+  } finally { A.abriendo = false; barra.fin(); }
+  estado(''); pintar();
   await aplicarVista(P.vista || A.aj?.vista);
 }
+/** Hace algo con cada elemento de una lista, como mucho n a la vez */
+async function varios(l, n, f) { let i = 0; const uno = async () => { while (i < l.length) await f(l[i++]); }; await Promise.all(Array.from({ length: Math.min(n, l.length) }, uno)); }
+/** Barra de carga al abrir un proyecto. Bloquea solo mientras faltan los audios. */
+function barraCarga(nombre) {
+  const t = el('span', { text: 'Abriendo…' }), pct = el('b'), b = el('i'), caja = el('div', { class: 'velo cargaP' }, el('div', { class: 'dlg', role: 'progressbar' }, el('h3', { text: nombre || 'Proyecto' }), el('div', { class: 'cargaB' }, b), el('p', {}, t, pct)));
+  let n = 0, total = 1, motor = 1; const reloj = setTimeout(() => document.body.append(caja), 150);   // un proyecto pequeño abre antes de que haga falta
+  const pinta = () => { const v = Math.min(1, n / total) * 0.75 + motor * 0.25; b.style.width = v * 100 + '%'; pct.textContent = Math.round(v * 100) + ' %'; };
+  A.cargaP = { motor: (h, tot) => { motor = Math.max(motor, h / tot); pinta(); } };
+  return { total: (x, conMotor) => { total = Math.max(1, x); motor = conMotor ? 0 : 1; pinta(); }, paso: (txt, x = 1) => { n += x; t.textContent = txt; pinta(); }, texto: (x) => { t.textContent = x; }, fin: () => { clearTimeout(reloj); caja.remove(); A.cargaP = null; } };
+}
+// Los audios ya estirados o afinados se guardan junto al proyecto, con una lista de con qué ajustes se hizo cada uno. Al abrir se leen en vez de calcularlos otra vez.
+// PROC_V: subirla si cambia la forma de procesar, para que los viejos se rehagan.
+const PROC_V = 1, resumenDe = (s) => { let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
+const PROCS = { dir: null, l: {}, t: 0 };
+async function procesadosGuardados(P, dir) {
+  Object.assign(PROCS, { dir, l: {} }); const m = new Map(); try { const d = await window.est.leerAudio(dir, '_proc.json'), j = d && JSON.parse(new TextDecoder().decode(d)); if (j?.v === PROC_V) PROCS.l = j.l || {}; } catch {}
+  for (const t of P.pistas) if (t.tipo === 'audio') for (const c of t.clips) { const g = PROCS.l[c.id]; if (g && tieneProceso(c) && g.f === resumenDe(firmaProc(c))) m.set(c.id, g.a); } return m;
+}
+function anotarProcesado(dir, id, firma, archivo) {
+  if (PROCS.dir !== dir) Object.assign(PROCS, { dir, l: {} }); PROCS.l[id] = { f: resumenDe(firma), a: archivo }; clearTimeout(PROCS.t);
+  PROCS.t = setTimeout(() => window.est.sobrescribirAudio(dir, '_proc.json', new TextEncoder().encode(JSON.stringify({ v: PROC_V, l: PROCS.l }))).catch(() => {}), 800);
+}
+A.obras = new Map();   // evento → cálculo en marcha
 const firmas = new WeakMap();   // AudioBuffer procesado → con qué marcadores y notas se generó
 const firmaProc = (c) => JSON.stringify([c.archivo, c.warp || [], (c.afin?.notas || []).map((n) => [n.a, n.b, n.des, n.recto])]);
-async function reprocesarTodo() {
+async function reprocesarTodo(alHacer) {
   await prepararPads();
   for (const t of A.P.pistas) if (t.tipo === 'audio') for (const c of t.clips) {
-    if (tieneProceso(c) && A.bufs.has(c.archivo) && (!A.proc.has(c.id) || firmas.get(A.proc.get(c.id)) !== firmaProc(c))) { estado('Aplicando warp y afinación…'); await reprocesar(c, true); }
+    if (tieneProceso(c) && A.bufs.has(c.archivo) && (!A.proc.has(c.id) || firmas.get(A.proc.get(c.id)) !== firmaProc(c))) { estado('Aplicando warp y afinación…'); await reprocesar(c, true); alHacer?.(c); }
     if (!tieneProceso(c) && A.proc.has(c.id)) { A.proc.delete(c.id); A.picos.delete('p:' + c.id); }
   }
   estado('');
@@ -121,11 +156,13 @@ async function reprocesar(c, silencioso) {
   const src = A.bufs.get(c.archivo); if (!src) return;
   const antesDur = bufDe(c).duration, completo = c.off < 0.005 && Math.abs(c.off + c.dur - antesDur) < 0.01;
   if (!silencioso) estado('Procesando audio…');
-  const r = await procesarClip(c, src);
-  if (r) { A.proc.set(c.id, r); firmas.set(r, firmaProc(c)); } else A.proc.delete(c.id);
+  // Si el evento cambia otra vez mientras se calcula, vale solo el último cálculo. La firma se toma antes: dice con qué ajustes se hizo este audio
+  const firma = firmaProc(c), turno = {}; const obra = procesarClip({ archivo: c.archivo, warp: c.warp && JSON.parse(JSON.stringify(c.warp)), afin: c.afin }, src); A.obras.set(c.id, { turno, obra }); let r; try { r = await obra; } catch (e) { if (A.obras.get(c.id)?.turno === turno) A.obras.delete(c.id); throw e; }
+  if (A.obras.get(c.id)?.turno !== turno) { while (A.obras.has(c.id)) await A.obras.get(c.id).obra.catch(() => {}); return; } A.obras.delete(c.id);
+  if (r) { A.proc.set(c.id, r); firmas.set(r, firma); } else A.proc.delete(c.id);
   A.picos.delete('p:' + c.id);
   const nueva = bufDe(c).duration; if (completo && !silencioso) c.dur = nueva - c.off; else c.dur = Math.min(c.dur, nueva - c.off);
-  if (!silencioso) { estado(''); if (A.motor.sonando) { const p = A.motor.posBeat(); A.motor.play(p); } pintar(); }
+  if (!silencioso) { estado(''); reiniciarSiSuena(); pintar(); }
 }
 /** Pregunta si se guardan los cambios. La casilla «Subir también a la nube» viene marcada según el ajuste. alSalir: la subida la espera quien cierra. */
 async function confirmarCambios(alSalir) {
@@ -589,7 +626,7 @@ function fundidoCruzado() {
   if (!n) return aviso(tocan ? 'Esos eventos se tocan, pero no queda audio de sobra para cruzarlos. Solápalos un poco.' : 'Selecciona dos eventos de audio de la misma pista que se pisen o se toquen.', 5000);
   reiniciarSiSuena(); pintar(); aviso(n === 1 ? 'Fundido cruzado hecho.' : n + ' fundidos cruzados hechos.', 2500);
 }
-function reiniciarSiSuena() { if (A.motor.sonando && !A.grab) A.motor.play(A.motor.posBeat()); }
+function reiniciarSiSuena() { if (!A.motor.sonando || A.grab) return; if (motorVivo()) A.motor.enviar(); else A.motor.play(A.motor.posBeat()); }   // el motor nuevo cambia el proyecto sin parar
 function suprimir() {
   if (A.foco === 'pista') return borrarPistas();
   if (A.editor?.suprimir?.()) return;

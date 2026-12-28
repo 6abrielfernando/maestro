@@ -55,7 +55,7 @@ async function refrescarPad(t, i, ya) {
   // Con muchas capas, al mover un control se rehace primero la muestra principal; las capas, cuando el control se queda quieto
   const capas = async () => { for (const [k, c] of (p.capas || []).entries()) { if (padsDe(t)[i] !== p) return; const b = c.deriva ? orig : await padLeer(c.archivo); if (b) A.padBufs.set(clave + '/' + k, procesarPad(b, p, c)); if (k % 6 === 5) await new Promise((q) => setTimeout(q, 0)); } };
   const escribir = async () => { padEscrituras.delete(clave); await capas(); const actual = padsDe(t)[i]; if (!actual || !A.dir) return; actual.proc = await window.est.sobrescribirAudio(A.dir, `pad-${t.id}-${i + 1}.wav`, padWav(A.padBufs.get(clave)));
-    if (padCapasNativo()) for (const [k, c] of (actual.capas || []).entries()) { const b = A.padBufs.get(clave + '/' + k); if (b) c.proc = await window.est.sobrescribirAudio(A.dir, `pad-${t.id}-${i + 1}-c${k + 1}.wav`, padWav(b)); } if (motorEsNativo()) A.motor.enviar(); };
+    if (padCapasNativo()) for (const [k, c] of (actual.capas || []).entries()) { const b = A.padBufs.get(clave + '/' + k); if (b) c.proc = await window.est.sobrescribirAudio(A.dir, `pad-${t.id}-${i + 1}-c${k + 1}.wav`, padWav(b)); } MotorNativo.clave = null; if (motorEsNativo()) A.motor.enviar(); };   // el archivo se llama igual pero cambió por dentro
   clearTimeout(padEscrituras.get(clave)); if (ya) await escribir(); else padEscrituras.set(clave, setTimeout(escribir, 350));
 }
 async function prepararPads() { for (const t of A.P.pistas) if (esPads(t)) for (let i = 0; i < 16; i++) if (padsDe(t)[i]) { try { await refrescarPad(t, i, !padsDe(t)[i].proc || !A.padBufs.has(t.id + '/' + i)); } catch (e) { console.warn('pad', e); } } }

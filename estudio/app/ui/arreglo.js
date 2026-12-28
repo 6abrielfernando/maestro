@@ -152,6 +152,7 @@ function pintarCabeceras() {
     }
   }
   c.style.transform = `translateY(${-A.scrollY}px)`;
+  if (plugProgreso.pista) marcarCargando();
 }
 /** ¿Tiene el mute puesto, pero suena porque está en solo? */
 function muteEnEspera(t) { return !!t.mute && sinMute(A.P).has(t.id); }

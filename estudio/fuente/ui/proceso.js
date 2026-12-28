@@ -40,7 +40,36 @@ async function procesarClip(cl, buf) {
   }
   const r = await c.startRendering(), n0 = Math.round(PAD * sr), n = Math.ceil(total * sr), fuera = new AudioBuffer({ numberOfChannels: buf.numberOfChannels, length: n, sampleRate: sr });
   for (let i = 0; i < buf.numberOfChannels; i++) fuera.copyToChannel(r.getChannelData(Math.min(i, ch - 1)).subarray(n0, n0 + n), i);
+  if (cl.warp?.length) ponerAtaques(fuera, buf, pts, cl.afin);
   return fuera;
+}
+/** El estirado reparte la energía de un golpe unos milisegundos a cada lado. Aquí se vuelve a poner el ataque original, sin estirar, justo en su sitio: el golpe suena seco y cae exacto. */
+function ponerAtaques(fuera, buf, pts, afin) {
+  const sr = buf.sampleRate, N = fuera.length, M = buf.length, nc = buf.numberOfChannels, ch = [...Array(nc)].map((_, i) => [buf.getChannelData(i), fuera.getChannelData(i)]), at = ataquesExactos(buf);
+  const PRE = 0.004, SUBE = 0.003, CUERPO = 0.022, BAJA = 0.014;
+  for (let q = 0; q < at.length; q++) {
+    const s = at[q], d = srcADst(pts, s); if (afin?.notas.some((n) => (n.des || n.recto) && s > n.a - 0.03 && s < n.b)) continue;   // con el tono corregido no vale el original
+    const hueco = q + 1 < at.length ? srcADst(pts, at[q + 1]) - d : 1, k = Math.min(1, (hueco - PRE - SUBE) / (CUERPO + BAJA)); if (k < 0.3) continue;
+    const s0 = Math.round((s - PRE - SUBE) * sr), d0 = Math.round((d - PRE - SUBE) * sr), nS = Math.round(SUBE * sr), nC = nS + Math.round((PRE + CUERPO * k) * sr), nB = Math.max(8, Math.round(BAJA * k * sr)), n = nC + nB; if (s0 < 0 || d0 < 0 || s0 + n >= M || d0 + n >= N) continue;
+    // Lo que el estirado adelantó del golpe (hasta 30 ms antes) se baja al nivel que tenía el original en ese hueco
+    const nA = Math.min(Math.round(0.03 * sr), d0, s0); let eo = 1e-9, ef = 1e-9; for (const [o, f] of ch) for (let i = 1; i <= nA; i++) { eo += o[s0 - i] ** 2; ef += f[d0 - i] ** 2; } const baja = Math.min(1, Math.sqrt(eo / ef));
+    // Si debajo del golpe hay algo que sigue sonando (un bajo, un acorde), solo se cambia la parte aguda: cambiar los graves les rompería la fase
+    let ea = 1e-9; const nD = Math.round(0.02 * sr), iA = s0 + nS; for (const [o] of ch) for (let i = 0; i < nD; i++) ea += o[iA + Math.round(PRE * sr) + i] ** 2; const sosten = (eo / Math.max(1, nA)) / (ea / nD) > 0.02;
+    for (const [o, f] of ch) {
+      if (baja < 0.9 && !sosten) for (let i = 1; i <= nA; i++) f[d0 - i] *= baja + (1 - baja) * (i / nA) ** 2;
+      const P = Math.min(Math.round(0.012 * sr), s0, d0, M - s0 - n, N - d0 - n), L = n + 2 * P, dif = new Float32Array(L); for (let i = 0; i < L; i++) dif[i] = o[s0 - P + i] - f[d0 - P + i];
+      if (sosten) { const k = 1 - Math.exp(-2 * Math.PI * 2500 / sr), lp = Float32Array.from(dif); for (let v = 0; v < 2; v++) { let y = lp[0]; for (let i = 0; i < L; i++) lp[i] = y += k * (lp[i] - y); y = lp[L - 1]; for (let i = L - 1; i >= 0; i--) lp[i] = y += k * (lp[i] - y); } for (let i = 0; i < L; i++) dif[i] -= lp[i]; }
+      for (let i = 0; i < n; i++) { const w = i < nS ? 0.5 - 0.5 * Math.cos(Math.PI * i / nS) : i < nC ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * (i - nC) / nB); f[d0 + i] += w * dif[P + i]; }
+    }
+  }
+}
+/** Golpes claros del audio, con precisión de una muestra o poco más: dónde salta la energía en 1 ms frente a los 20 ms anteriores */
+function ataquesExactos(buf) {
+  const sr = buf.sampleRate, h = Math.max(1, Math.round(sr / 1000)), n = Math.floor(buf.length / h), e = new Float32Array(n), nc = buf.numberOfChannels; let tope = 0;
+  for (let c = 0; c < nc; c++) { const x = buf.getChannelData(c); for (let i = 0; i < n; i++) { let s = 0; for (let j = i * h, z = j + h; j < z; j++) { const v = x[j] - 0.6 * (j ? x[j - 1] : 0); s += v * v; } e[i] += s; } } for (let i = 0; i < n; i++) { e[i] = Math.sqrt(e[i] / h / nc); if (e[i] > tope) tope = e[i]; } if (tope < 1e-4) return [];
+  const res = [], piso = tope * 0.02, sube = (i) => { let a = 0; for (let j = i - 20; j < i; j++) a = Math.max(a, j >= 0 ? e[j] : 0); let b = 0; for (let j = i; j < Math.min(n, i + 4); j++) b = Math.max(b, e[j]); return b > piso ? b / (a + piso * 0.5) : 0; };
+  for (let i = 1; i < n - 5; i++) { if (e[i] < piso || e[i] < e[i - 1] * 1.25) continue; if (sube(i) < 2.2) continue; res.push(i * h / sr); i += 45; }
+  return res;
 }
 
 /** Mezcla a mono y reduce la frecuencia de muestreo (para analizar más rápido). */
