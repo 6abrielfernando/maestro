@@ -38,7 +38,7 @@ function quitarTodos(k) { const todas = [...A.P.pistas, ...(A.P.rack || [])]; if
 $('bQuitaMute').onclick = (e) => { e.currentTarget.blur(); quitarTodos('mute'); };
 $('bQuitaSolo').onclick = (e) => { e.currentTarget.blur(); quitarTodos('solo'); };
 $('bCongelaTodo').onclick = (e) => { e.currentTarget.blur(); congelarTodo(); };
-$('bIA').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('grupo'), 'Separar en pistas (voz, batería, bajo…)'], () => ordenIA('separar')], [[icono('inst'), 'Convertir audio a MIDI'], () => ordenIA('midi')], ['-'], [[icono('audio'), 'Detectar tempo del evento'], detectarTempoSel]]);
+$('bIA').onclick = (e) => menuFlotante(e.currentTarget, [[[icono('grupo'), 'Separar en pistas (voz, batería, bajo…)'], () => ordenIA('separar')], [[icono('inst'), 'Convertir audio a MIDI'], () => ordenIA('midi')], [[icono('inst'), 'Crear batería desde el audio (Pads)'], () => kitDeSeleccion()], ['-'], [[icono('audio'), 'Detectar tempo del evento'], detectarTempoSel]]);
 
 /** Filas del visor: una por pista y, debajo, sus carriles de automatización visibles. */
 function filas() {
@@ -465,7 +465,7 @@ lienzo.addEventListener('contextmenu', (e) => {
   if (h.fund) return menuFundido(e, h.c, h.fund);
   const au = h.f.t.tipo === 'audio';
   menuFlotante(e, [['Abrir editor', () => abrirEditor(h.c)], ['Dividir en el cursor', () => dividirEn(ajustar(A.cursor))], ['Duplicar', duplicar], ['Enmudecer', enmudecerEventos], ['Renombrar…', async () => { const v = await dialogo('Renombrar evento', [{ id: 'n', etiqueta: 'Nombre', valor: h.c.nombre }]); if (v?.n) { antes(); h.c.nombre = v.n; pintar(); } }],
-    ...(au ? [['-'], ['Hitpoints…', () => conEditorAudio((ed) => ed.modo('hit'))], ['AudioWarp…', () => conEditorAudio((ed) => ed.modo('warp'))], ['VariAudio…', () => conEditorAudio((ed) => ed.modo('afin'))], ['Detectar tempo…', detectarTempoSel], ['-'], ['Separar en pistas (IA)…', () => ordenIA('separar')], ['Convertir a MIDI (IA)…', () => ordenIA('midi')]] : []), ['-'], ['Suprimir', suprimir]]);
+    ...(au ? [['-'], ['Hitpoints…', () => conEditorAudio((ed) => ed.modo('hit'))], ['AudioWarp…', () => conEditorAudio((ed) => ed.modo('warp'))], ['VariAudio…', () => conEditorAudio((ed) => ed.modo('afin'))], ['Detectar tempo…', detectarTempoSel], ['-'], ['Separar en pistas (IA)…', () => ordenIA('separar')], ['Convertir a MIDI (IA)…', () => ordenIA('midi')], ['Crear batería desde el audio…', () => kitDeSeleccion()]] : []), ['-'], ['Suprimir', suprimir]]);
 });
 lienzo.addEventListener('wheel', (e) => {
   e.preventDefault(); const { x } = pos(e);

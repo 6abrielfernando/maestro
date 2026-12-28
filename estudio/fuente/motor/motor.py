@@ -167,6 +167,45 @@ class Separador:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def piezas_bateria(sep, archivo, salida, todo):
+    """Para crear un set de pads: la batería partida en piezas, con su nivel real, y lo que ninguna pieza recogió."""
+    import numpy as np, soundfile as sf
+    t0 = time.time()
+    shutil.rmtree(salida, ignore_errors=True); os.makedirs(salida, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix='separador-')
+    try:
+        fuente = archivo
+        if todo:
+            decir(evento='progreso', fase='separar', texto='Sacando la batería de la canción')
+            for f in sep._usar('seis', tmp).separate(archivo):
+                f = os.path.join(tmp, os.path.basename(f))
+                if nombre_pista(f) == 'drums': fuente = f
+            if fuente == archivo: raise RuntimeError('El modelo no devolvió la batería')
+        decir(evento='progreso', fase='separar', texto='Separando la batería por piezas')
+        l = []
+        for f in sep._usar('bateria', tmp).separate(fuente):
+            f = os.path.join(tmp, os.path.basename(f)); et = nombre_pista(f)
+            x, sr = sf.read(f, dtype='float32', always_2d=True); l.append((NOMBRES.get(et, et.title()), x))
+        mezcla, sm = sf.read(fuente, dtype='float32', always_2d=True)
+        if mezcla.shape[1] == 1: mezcla = np.repeat(mezcla, 2, 1)
+        # El separador puede subir o bajar cada pieza por su cuenta: se recupera el nivel que tenían dentro de la toma
+        if sm == sr:
+            n = min([len(mezcla)] + [len(x) for _, x in l]); mezcla = mezcla[:n]; l = [(k, x[:n]) for k, x in l]
+            G = np.array([[float(np.vdot(a, b)) for _, b in l] for _, a in l]); v = np.array([float(np.vdot(a, mezcla)) for _, a in l])
+            g = np.linalg.solve(G + np.eye(len(l)) * (np.trace(G) * 1e-6 + 1e-9), v)
+            resto = mezcla.copy()
+            for i, (k, x) in enumerate(l):
+                x *= float(np.clip(g[i], 0.3, 4)) if G[i, i] > np.trace(G) * 1e-5 else 1.0
+                resto -= x
+            if float(np.vdot(resto, resto)) > float(np.vdot(mezcla, mezcla)) * 0.002: l.append(('Resto', resto))
+        out = []
+        for i, (k, x) in enumerate(l):
+            f = '%d.wav' % i; sf.write(os.path.join(salida, f), x, sr, subtype='FLOAT'); out.append({'nombre': k, 'archivo': f})
+        decir(evento='piezas', piezas=out, segundos=round(time.time() - t0, 1))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def detectar_bpm(audio):
     """Tempo de una canción (BPM), entre 70 y 180."""
     import numpy as np, librosa
@@ -392,6 +431,7 @@ def main():
                 elif q == 'midi':
                     try: a_midi(o['archivo'])
                     except Exception as e: decir(evento='midi', estado='error', archivo=o['archivo'], texto=str(e))
+                elif q == 'piezas': piezas_bateria(sep, o['archivo'], o['salida'], bool(o.get('todo')))
                 elif q == 'separar':
                     sep.separar(o['archivo'], o.get('salida') or os.path.dirname(o['archivo']),
                                 coros=o.get('coros', True), bateria=o.get('bateria', True), voz_max=o.get('voz_max', False))
