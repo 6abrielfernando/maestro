@@ -122,7 +122,7 @@ async function elegirPlugin(instrumentos) {
 async function abrirVst(t, ranura) {
   if (!motorEsNativo()) return aviso('Los plugins VST suenan con el motor nativo, y ahora no está disponible. Studio lo descarga solo cuando hay conexión.', 8000);
   const x = ranura < 0 ? t.vsti : t.inserts[ranura]; if (!x) return; const nombre = x.nombre || 'El plugin';
-  if (PLUG.apartados.has(x.id)) { if ((await window.est.confirmar(`«${nombre}» está apartado`, PLUG.apartados.get(x.id) + ' Mientras siga apartado, el resto del proyecto suena.', ['Probar otra vez', 'Cancelar'])) !== 0) return; PLUG.apartados.delete(x.id); todo(); }
+  if (PLUG.apartados.has(x.id)) { if ((await preguntar(`«${nombre}» está apartado`, PLUG.apartados.get(x.id) + ' Mientras siga apartado, el resto del proyecto suena.', ['Probar otra vez', 'Cancelar'])) !== 0) return; PLUG.apartados.delete(x.id); todo(); }
   await A.motor.enviarYa(); PLUG.ventana = { nombre, desde: Date.now() }; plugVigila(); await window.est.motorOrden({ cmd: 'editor', pista: t.id, ranura }); window.est.motorOrden({ cmd: 'lista' });   // la lista llega después de abrir la ventana: es la señal de que respondió
 }
 
@@ -146,7 +146,7 @@ function plugVigila() {
     const c = PLUG.cola.find((q) => q.nuevos.length), w = PLUG.ventana, q = c && c === PLUG.cola[0] ? c : w; if (!c && !w) { clearInterval(PLUG.reloj); PLUG.reloj = 0; return; } if (!q || q.pregunta || PLUG.buscando) return;
     const seg = (Date.now() - q.desde) / 1000, n = q.nuevos ? plugNombres(q.nuevos) : `«${q.nombre}»`;
     if (seg > 10 && !q.avisado) { q.avisado = true; window.est.motorDiag('Tarda en cargar: ' + n); aviso(`${n} sigue cargando. Si está preguntando algo, su ventana puede estar detrás de Studio.`, 12000); }
-    if (seg > 60) { q.pregunta = true; const r = await window.est.confirmar(`${n} lleva un minuto sin responder`, 'Puedes esperar, o apartarlo para que el resto del proyecto vuelva a sonar. Mira antes si hay una ventana suya detrás de Studio.', ['Seguir esperando', 'Apartarlo']); q.pregunta = false; q.desde = Date.now(); if (r === 1 && (PLUG.cola.includes(q) || PLUG.ventana === q)) { q.colgado = true; window.est.motorMatar(); } }
+    if (seg > 60) { q.pregunta = true; const r = await preguntar(`${n} lleva un minuto sin responder`, 'Puedes esperar, o apartarlo para que el resto del proyecto vuelva a sonar. Mira antes si hay una ventana suya detrás de Studio.', ['Seguir esperando', 'Apartarlo']); q.pregunta = false; q.desde = Date.now(); if (r === 1 && (PLUG.cola.includes(q) || PLUG.ventana === q)) { q.colgado = true; window.est.motorMatar(); } }
   }, 1000);
 }
 /** El motor se cerró sin que nadie se lo pidiera */

@@ -66,6 +66,23 @@ function aviso(t, ms = 6000) { const a = $('aviso'); a.textContent = t; a.classL
 
 // ---------- diálogos ----------
 /** Diálogo modal sencillo. campos: [{ id, etiqueta, tipo: 'texto'|'num'|'sel', valor, opciones }]. Devuelve los valores o null. */
+/** Pregunta con botones, dentro de Studio. El primero es el normal (Intro); el último, el de no hacer nada (Escape). Con casilla devuelve { boton, casilla }; sin ella, el número del botón. */
+function preguntar(mensaje, detalle, botones = ['Aceptar', 'Cancelar'], casilla) {
+  return new Promise((res) => {
+    const doc = docActivo(), antesFoco = doc.activeElement, ch = casilla && el('input', { type: 'checkbox' }); if (ch) { ch.checked = !!casilla.marcada; ch.onchange = () => setTimeout(() => ch.isConnected && ch.focus()); }   // el resto de Studio suelta el foco al pulsar; aquí tiene que quedarse
+    const cerrar = (b) => { velo.remove(); preguntar.abiertas--; if (antesFoco?.isConnected) antesFoco.focus?.(); res(casilla ? { boton: b, casilla: ch.checked } : b); };
+    const bots = botones.map((t, i) => el('button', { type: 'button', class: i ? '' : 'prim', text: t, onclick: () => cerrar(i) }));
+    const caja = el('div', { class: 'dlg pregunta', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': mensaje }, el('h3', { text: mensaje }), !detalle ? null : typeof detalle === 'string' ? el('p', { text: detalle }) : detalle, ch ? el('label', { class: 'casilla' }, ch, el('span', { text: casilla.texto })) : null, el('div', { class: 'bots' }, ...[...bots].reverse()));
+    const velo = el('div', { class: 'velo', tabindex: '-1' }, caja);
+    velo.onkeydown = (e) => {
+      e.stopPropagation(); const foco = [...(ch ? [ch] : []), ...[...bots].reverse()], k = foco.indexOf(doc.activeElement), va = (n) => { e.preventDefault(); foco[(n + foco.length) % foco.length].focus(); };
+      if (e.key === 'Escape') { e.preventDefault(); cerrar(botones.length - 1); } else if (e.key === 'Tab') va(k + (e.shiftKey ? -1 : 1)); else if (e.key === 'ArrowRight') va(k + 1); else if (e.key === 'ArrowLeft') va(k - 1); else if (e.code === 'Space' && k >= 0) { e.preventDefault(); if (!e.repeat) foco[k].click(); }
+      else if (e.key === 'Enter' && !bots.includes(doc.activeElement)) { e.preventDefault(); cerrar(0); }
+    };
+    for (const t of ['keyup', 'keypress', 'pointerdown', 'wheel']) velo.addEventListener(t, (e) => e.stopPropagation());
+    preguntar.abiertas = (preguntar.abiertas || 0) + 1; doc.body.append(velo); bots[0].focus();
+  });
+}
 function dialogo(tit, campos, botonOk = 'Aceptar') {
   return new Promise((res) => {
     const f = el('form', { class: 'dlg' }, el('h3', { text: tit }));
@@ -167,7 +184,7 @@ async function reprocesar(c, silencioso) {
 /** Pregunta si se guardan los cambios. La casilla «Subir también a la nube» viene marcada según el ajuste. alSalir: la subida la espera quien cierra. */
 async function confirmarCambios(alSalir) {
   A.subirAlSalir = nubeAuto(); if (!A.sucio) return true; const casilla = !A.P.nubeNo && (await nubeCuenta()) ? { texto: 'Subir también a la nube', marcada: nubeAuto() } : null;
-  const r = await window.est.confirmar(`¿Guardar los cambios de «${A.P.nombre}»?`, 'Si no los guardas, se perderán.', ['Guardar', 'No guardar', 'Cancelar'], casilla), q = casilla ? r.boton : r; A.subirAlSalir = q === 0 && !!casilla && r.casilla;
+  const r = await preguntar(`¿Guardar los cambios de «${A.P.nombre}»?`, 'Si no los guardas, se perderán.', ['Guardar', 'No guardar', 'Cancelar'], casilla), q = casilla ? r.boton : r; A.subirAlSalir = q === 0 && !!casilla && r.casilla;
   if (q === 2) return false; if (q !== 0) return true;
   if (!(await guardar())) return false; NUBE.guardados.add(A.archivo); if (!alSalir && A.subirAlSalir) nubeTrasGuardar(true); return true;
 }
@@ -727,6 +744,7 @@ async function dialogoTempo() {
 
 // ---------- menús y teclado ----------
 function comando(id) {
+  if (preguntar.abiertas) return;   // con una pregunta en pantalla, los menús y atajos esperan
   movilActivo();
   if (typeof id === 'object') { if (id.id === 'abrirRuta') abrirProyecto(id.ruta); return; }
   const c = {
@@ -805,7 +823,7 @@ function mostrarAtajos() {
     }
   };
   filtro.oninput = pintarA;
-  const cuerpo = el('div', { class: 'atajosP' }, filtro, lista, el('div', { class: 'plBarra' }, el('button', { text: 'Restablecer todos', onclick: async () => { if ((await window.est.confirmar('¿Volver todos los atajos a sus valores por defecto?', '', ['Restablecer', 'Cancelar'])) !== 0) return; A.aj = await window.est.ajustes({ atajos: {} }); mapaAt = null; pintarA(); } }), el('span', { class: 'nota', text: 'Clic en una tecla para cambiarla. Los cambios se guardan al momento.' })));
+  const cuerpo = el('div', { class: 'atajosP' }, filtro, lista, el('div', { class: 'plBarra' }, el('button', { text: 'Restablecer todos', onclick: async () => { if ((await preguntar('¿Volver todos los atajos a sus valores por defecto?', '', ['Restablecer', 'Cancelar'])) !== 0) return; A.aj = await window.est.ajustes({ atajos: {} }); mapaAt = null; pintarA(); } }), el('span', { class: 'nota', text: 'Clic en una tecla para cambiarla. Los cambios se guardan al momento.' })));
   panel('atajos', 'Atajos de teclado', cuerpo, () => { capturaAtajo = null; }); pintarA();
 }
 const teclaGlobal = (e) => {

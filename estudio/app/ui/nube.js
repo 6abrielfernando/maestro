@@ -34,22 +34,27 @@ async function nubeSubir(forzar) {
   if ((A.sucio || !A.archivo) && !(await guardar())) return aviso('Para subirlo a la nube, guarda antes el proyecto.');
   const d = nubeDatos(), r = await nubeLarga(() => nubeEnviar(d, { forzar })); if (!r) return;
   if (r.conflicto) {
-    const q = await window.est.confirmar(`«${d.nombre}» tiene una versión distinta en la nube`, NUBE_CONFLICTO(r.conflicto), ['Subir la mía', 'Abrir la de la nube', 'Cancelar']);
+    const q = await preguntar(`«${d.nombre}» tiene una versión distinta en la nube`, NUBE_CONFLICTO(r), ['Subir la mía', 'Abrir la de la nube', 'Cancelar']);
     if (q === 0) return nubeSubir(true); if (q === 1) return nubeBajar(d.id); return;
   }
   MOVIL.pend.add(d.archivo); if (r.sinCambios) return aviso(`«${d.nombre}» ya estaba al día en la nube.`, 4000);
   aviso(`«${d.nombre}» está en la nube${r.trozos > 1 ? ` (${nubeMB(r.bytes)} subidos)` : ''}. En el otro ordenador: ☁ Nube → «Abrir desde la nube…».`, 9000);
 }
-const NUBE_CONFLICTO = (c) => `Se subió ${nubeDe(c)}, y este ordenador no la tiene.\n\nSi subes la tuya, la otra no se pierde: queda en «Versiones anteriores».`;
+/** Las dos versiones de un proyecto, una junto a la otra, con su hora y cuál es más reciente */
+function nubeCompara(c, a, nota) {
+  const tN = +new Date(c.fecha), tA = a ? +new Date(a.guardado) : 0, una = (t, cuando, donde, gana) => el('div', { class: 'ver' + (gana ? ' gana' : '') }, el('b', { text: t }), el('span', { text: cuando }), el('span', { class: 'nota', text: donde }), gana ? el('em', { text: 'Más reciente' }) : null);
+  return el('div', {}, el('div', { class: 'versiones' }, una('En la nube', nubeCuando(c.fecha), `Subida desde «${c.equipo}»`, a && tN > tA), a ? una('En este ordenador', nubeCuando(a.guardado), a.cambiado ? 'Con cambios sin subir' : 'Sin cambios desde la última subida', tA >= tN) : null), nota ? el('p', { text: nota }) : null);
+}
+const NUBE_CONFLICTO = (r) => nubeCompara(r.conflicto || r.c, r.aqui, 'Si subes la tuya, la otra no se pierde: queda en «Versiones anteriores».');
 /** Subida que nadie pidió expresamente (al guardar o al cerrar). Devuelve ok | conflicto | error | no, y no abre ventanas salvo la de un proyecto muy grande. */
 async function nubeSola(d, extra) {
   try {
     let r = await nubeTurno(() => nubeEnviar(d, { sola: true, ...extra }));
     if (r.grande) {
-      const q = await window.est.confirmar(`«${d.nombre}» ocupa ${nubeMB(r.grande)}`, 'Es la primera vez que se sube a la nube y puede tardar.', ['Subirlo', 'No subir este proyecto']);
+      const q = await preguntar(`«${d.nombre}» ocupa ${nubeMB(r.grande)}`, 'Es la primera vez que se sube a la nube y puede tardar.', ['Subirlo', 'No subir este proyecto']);
       if (q !== 0) { if (A.archivo === d.archivo) { A.P.nubeNo = true; A.sucio = true; await guardar(); } return { que: 'no' }; } r = await nubeTurno(() => nubeEnviar(d, extra));
     }
-    return r.conflicto ? { que: 'conflicto', c: r.conflicto } : { que: 'ok', igual: r.sinCambios };
+    return r.conflicto ? { que: 'conflicto', c: r.conflicto, aqui: r.aqui } : { que: 'ok', igual: r.sinCambios };
   } catch (e) { return { que: e.cancelado ? 'no' : 'error', texto: e.message }; }
 }
 /** Tras guardar: sube en segundo plano, sin frenar el trabajo. Si se guarda otra vez mientras sube, al terminar sube lo último. */
@@ -81,8 +86,8 @@ async function nubeAntesDeSalir(marcada) {
     })()]); NUBE.alAvance = null; velo.remove();
     if (r === 'salir') return true; if (r === 'seguir') { MOVIL.parar = true; return false; }   // la subida sigue en segundo plano; la copia del móvil, en otro rato
     if (r.que === 'ok' || r.que === 'no') return true;
-    if (r.que === 'conflicto') { const q = await window.est.confirmar(`«${d.nombre}» tiene una versión distinta en la nube`, NUBE_CONFLICTO(r.c), ['Subir la mía y cerrar', 'Cerrar sin subir', 'Seguir en Studio']); if (q === 1) return true; if (q !== 0) return false; extra = { forzar: true }; continue; }
-    const q = await window.est.confirmar('No se pudo subir a la nube', r.texto + '\n\nEl proyecto está guardado en este ordenador.', ['Reintentar', 'Cerrar sin subir', 'Seguir en Studio']); if (q === 1) return true; if (q !== 0) return false;
+    if (r.que === 'conflicto') { const q = await preguntar(`«${d.nombre}» tiene una versión distinta en la nube`, NUBE_CONFLICTO(r), ['Subir la mía y cerrar', 'Cerrar sin subir', 'Seguir en Studio']); if (q === 1) return true; if (q !== 0) return false; extra = { forzar: true }; continue; }
+    const q = await preguntar('No se pudo subir a la nube', r.texto + '\n\nEl proyecto está guardado en este ordenador.', ['Reintentar', 'Cerrar sin subir', 'Seguir en Studio']); if (q === 1) return true; if (q !== 0) return false;
   }
 }
 // Botón Guardar y su casilla ☁
@@ -92,7 +97,7 @@ async function nubeBajar(id, extra = {}) {
   if (A.grab) return; if (!(await confirmarCambios())) return; A.sucio = false; if (A.motor?.sonando) stop();
   const r = await nubeLarga(() => { delete NUBE.vers[id]; return nubePide('bajar', { id, ...extra }); }); if (!r) return;
   if (r.conflicto) {
-    const q = await window.est.confirmar('Hay cambios en los dos ordenadores', `La nube tiene una versión de ${nubeDe(r.conflicto)}. Aquí también hay cambios que no subiste.\n\nPuedes abrir la de la nube en una carpeta aparte: la de este ordenador no se toca.`, ['Abrir la de la nube aparte', 'Abrir la de este ordenador', 'Cancelar']);
+    const q = await preguntar('Hay cambios en los dos ordenadores', nubeCompara(r.conflicto, r.aqui, 'Puedes abrir la de la nube en una carpeta aparte: la de este ordenador no se toca.'), ['Abrir la de la nube aparte', 'Abrir la de este ordenador', 'Cancelar']);
     if (q === 0) return nubeBajar(id, { copia: true }); if (q === 1) { NUBE.sinMirar = r.archivo; return abrirProyecto(r.archivo); } return;
   }
   await abrirProyecto(r.archivo); if (r.yaEstaba && r.cambiado) aviso('Este ordenador tiene cambios que aún no has subido a la nube.', 7000);
@@ -119,7 +124,7 @@ async function nubeAbrir() {
   };
   const quitar = async (p) => {
     const n = p.movil ? (await movilNube({ op: 'listar', ruta: p.movil + '/tomas' }).catch(() => ({ lista: [] }))).lista.filter((x) => x.endsWith('.json')).length : 0;
-    if ((await window.est.confirmar(`¿Quitar «${p.nombre}» de la nube?`, (p.aqui ? 'La copia de este ordenador se queda. ' : 'Este ordenador no tiene copia de este proyecto. ') + 'En la nube se borra con sus versiones anteriores y no se puede recuperar. También desaparece del móvil' + (n ? `, con ${n === 1 ? 'una toma' : n + ' tomas'} que aún no has traído` : '') + '.', ['Quitar de la nube', 'Cancelar'])) !== 0) return;
+    if ((await preguntar(`¿Quitar «${p.nombre}» de la nube?`, (p.aqui ? 'La copia de este ordenador se queda. ' : 'Este ordenador no tiene copia de este proyecto. ') + 'En la nube se borra con sus versiones anteriores y no se puede recuperar. También desaparece del móvil' + (n ? `, con ${n === 1 ? 'una toma' : n + ' tomas'} que aún no has traído` : '') + '.', ['Quitar de la nube', 'Cancelar'])) !== 0) return;
     try { await nubePide('quitar', { id: p.id }); delete NUBE.vers[p.id]; if (A.P.nube?.id === p.id) { delete A.P.nube; marcarSucio(); } } catch (e) { aviso(e.message, 8000); } pinta();
   };
   await pinta();
