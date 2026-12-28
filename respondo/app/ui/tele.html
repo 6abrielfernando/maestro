@@ -2,20 +2,48 @@
 <html lang="es"><head><meta charset="utf-8"><title>Pantalla en la tele</title></head>
 <body><script>
   // Ventana oculta: captura la pantalla y la manda a la tele por WebRTC. Aquí no hay red propia: todo pasa por el puente.
-  let pc = null, video = null, orden = null, flujo = null, turno = 0;
+  let pc = null, video = null, orden = null, flujo = null, turno = 0, recorte = null, raton = { x: 0.5, y: 0.5 };
 
   /** Mínimo igual a máximo: Chromium entrega siempre ese tamaño y pone bandas si la pantalla tiene otra forma. La tele lo pide fijo */
-  const capta = (id, sonido) => navigator.mediaDevices.getUserMedia({
+  const capta = (id, sonido, nativa) => navigator.mediaDevices.getUserMedia({
     audio: sonido ? { mandatory: { chromeMediaSource: 'desktop' } } : false,
-    video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, minWidth: orden.ancho, maxWidth: orden.ancho, minHeight: orden.alto, maxHeight: orden.alto, minFrameRate: 30, maxFrameRate: 60 } },
+    video: { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: id, ...(nativa ? { maxWidth: 7680, maxHeight: 7680 } : { minWidth: orden.ancho, maxWidth: orden.ancho, minHeight: orden.alto, maxHeight: orden.alto }), minFrameRate: 30, maxFrameRate: 60 } },
   });
+
+  /** La pantalla llena la tele: se capta a su tamaño y se manda solo el trozo donde está el ratón. Se mueve cuando el ratón llega al borde.
+      Todo va en proporciones de la pantalla, de 0 a 1: ancho y alto son la parte que se ve, y x, y su esquina */
+  class Recorte {
+    constructor(pista, forma, T) {
+      this.pista = pista; this.forma = forma; this.sale = new MediaStreamTrackGenerator({ kind: 'video' }); this.pluma = this.sale.writable.getWriter(); this.vivo = true; this.ultimo = null; this.t = 0;
+      this.ancho = Math.min(1, T / forma); this.alto = Math.min(1, forma / T); this.x = this.dx = (1 - this.ancho) * raton.x; this.y = this.dy = (1 - this.alto) * raton.y; this.mira(true); this.lee();
+    }
+    async lee() { const r = new MediaStreamTrackProcessor({ track: this.pista }).readable.getReader(); for (;;) { const { value: f, done } = await r.read().catch(() => ({ done: true })); if (done) break; if (!this.vivo) { f.close(); break; } this.ultimo?.close(); this.ultimo = f; this.llego = performance.now(); this.pinta(); } }
+    /** A dónde tiene que ir el trozo para que el ratón quede dentro, con un margen */
+    mira(ya) {
+      const uno = (r, ve, d) => { const m = ve * 0.08; return Math.min(1 - ve, Math.max(0, r < d + m ? r - m : r > d + ve - m ? r - ve + m : d)); };
+      this.dx = uno(raton.x, this.ancho, this.dx); this.dy = uno(raton.y, this.alto, this.dy); if (ya) { this.x = this.dx; this.y = this.dy; } else if (!this.t && Math.abs(this.dx - this.x) + Math.abs(this.dy - this.y) > 0.0005) this.t = setInterval(() => this.pasa(), 16);
+    }
+    pasa() { const x = this.dx - this.x, y = this.dy - this.y; if (Math.abs(x) + Math.abs(y) < 0.0008) { this.x = this.dx; this.y = this.dy; clearInterval(this.t); this.t = 0; } else { this.x += x * 0.4; this.y += y * 0.4; } this.pinta(); }
+    pinta() { // la hora sigue el reloj de la captura: si va hacia atrás, WebRTC tira los cuadros
+      const f = this.ultimo; if (!f || !this.vivo) return; const r = f.visibleRect, par = (n) => Math.max(0, Math.floor(n / 2) * 2), cw = Math.min(r.width, r.height * this.forma), ch = Math.min(r.height, r.width / this.forma), v = { x: r.x + par((r.width - cw) / 2), y: r.y + par((r.height - ch) / 2), width: cw, height: ch }, W = par(v.width * this.ancho), H = par(v.height * this.alto);
+      const q = new VideoFrame(f, { visibleRect: { x: v.x + Math.min(par(v.width - W), par(v.width * this.x)), y: v.y + Math.min(par(v.height - H), par(v.height * this.y)), width: W, height: H }, displayWidth: orden.ancho, displayHeight: orden.alto, timestamp: this.hora = Math.max((this.hora || 0) + 1000, Math.round(f.timestamp + (performance.now() - this.llego) * 1000)) }); this.pluma.write(q).catch(() => q.close());
+    }
+    para() { this.vivo = false; clearInterval(this.t); this.pista.stop(); this.ultimo?.close(); this.ultimo = null; this.pluma.close().catch(() => {}); }
+  }
+  /** Prepara lo que se manda (si la captura trae bandas, el recorte las descuenta): { pista, flujo, recorte, forma }. En una pantalla 16:9, llenar es lo mismo que verla entera */
+  async function prepara(o, sonido) {
+    const T = orden.ancho / orden.alto, llena = o.llena && Math.abs(o.forma / T - 1) > 0.02 && typeof MediaStreamTrackGenerator === 'function';
+    const f = await capta(o.fuente, sonido, llena), vt = f.getVideoTracks()[0]; if (!llena) { vt.contentHint = 'motion'; return { pista: vt, flujo: f, recorte: null, forma: o.forma }; }
+    const r = new Recorte(vt, o.forma, T); r.sale.contentHint = 'motion'; return { pista: r.sale, flujo: f, recorte: r, forma: T };
+  }
 
   async function empieza(o) {
     orden = o;
     let sonido = o.sonido;
-    try { flujo = await capta(o.fuentes[o.pantalla], sonido); } catch (e) { if (!sonido) throw e; sonido = false; flujo = await capta(o.fuentes[o.pantalla], false); } // sin salida de sonido: solo imagen
+    let P; try { P = await prepara(o, sonido); } catch (e) { if (!sonido) throw e; sonido = false; P = await prepara(o, false); } // sin salida de sonido: solo imagen
+    recorte = P.recorte; flujo = new MediaStream([P.pista, ...P.flujo.getAudioTracks()]);
     pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
-    const vt = flujo.getVideoTracks()[0]; vt.contentHint = 'motion'; // prima el retardo
+    const vt = P.pista; // «motion» en su contentHint: prima el retardo
     const tx = pc.addTransceiver(vt, { direction: 'sendonly', streams: [flujo], sendEncodings: [{ maxBitrate: o.alto > 1080 ? 50e6 : 25e6, maxFramerate: 60, priority: 'high', networkPriority: 'high' }] });
     video = tx.sender;
     // La tele descodifica H.264 con su propio chip. Los demás quedan detrás por si acaso
@@ -25,8 +53,10 @@
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') puente.manda({ t: 'mal', error: 'sin camino' }); };
     await pc.setLocalDescription(await pc.createOffer());
     await new Promise((r) => { if (pc.iceGatheringState === 'complete') return r(); pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && r(); setTimeout(r, 2000); });
-    puente.manda({ t: 'oferta', sdp: paraTele(pc.localDescription.sdp), pantallas: o.fuentes.length, pantalla: o.pantalla, forma: o.formas[o.pantalla], sonido: sonido && !!at });
+    puente.manda({ t: 'oferta', sdp: estereo(paraTele(pc.localDescription.sdp)), pantallas: o.cuantas, pantalla: o.pantalla, forma: P.forma, sonido: sonido && !!at });
   }
+  /** WebRTC manda el sonido en mono si nadie pide estéreo, y a calidad de llamada */
+  const estereo = (sdp) => { const q = /^a=rtpmap:(\d+) opus\/48000\/2/mi.exec(sdp); return !q ? sdp : sdp.replace(new RegExp(`^(a=fmtp:${q[1]} )([^\\r\\n]*)`, 'm'), (_t, a, p) => a + [...p.split(';').filter((x) => !/^\s*(stereo|sprop-stereo|maxaveragebitrate)=/i.test(x)), 'stereo=1', 'sprop-stereo=1', 'maxaveragebitrate=256000'].join(';')); };
   /** Samsung pide declarar el tamaño y los cuadros por segundo antes de empezar */
   function paraTele(sdp) {
     const pt = [...sdp.matchAll(/^a=rtpmap:(\d+) H264\/90000/gm)].map((m) => m[1]), t = `send [x=[${orden.ancho}:${orden.ancho}],y=[${orden.alto}:${orden.alto}],fps=[60:60]]`;
@@ -38,18 +68,17 @@
     return sdp.replace(/^(a=fmtp:\d+ .*?profile-level-id=[0-9a-f]{4})[0-9a-f]{2}(.*)$/gmi, (_t, a, b) => `${a}${nivel}${b.trimEnd()};x-google-start-bitrate=15000;x-google-min-bitrate=4000;x-google-max-bitrate=${orden.alto > 1080 ? 50000 : 25000}`);
   }
   async function respuesta(m) {
-    try { await pc.setRemoteDescription({ type: 'answer', sdp: deTele(m.sdp) }); } catch { await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }); }
+    try { await pc.setRemoteDescription({ type: 'answer', sdp: estereo(deTele(m.sdp)) }); } catch { await pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }); }
     const p = video.getParameters(); p.degradationPreference = 'maintain-resolution'; await video.setParameters(p).catch(() => {});
   }
-  async function otra(i) {
-    const n = orden.fuentes.length, k = ((i % n) + n) % n, mio = ++turno;
-    const f = await capta(orden.fuentes[k], false), vt = f.getVideoTracks()[0]; vt.contentHint = 'motion';
-    if (mio !== turno) return vt.stop();
-    const antes = video.track; await video.replaceTrack(vt); antes?.stop();
-    puente.manda({ t: 'pantalla', pantalla: k, forma: orden.formas[k] });
+  async function otra(o) {
+    const mio = ++turno; if (o.llena || recorte) (recorte?.pista || video.track)?.stop(); // dos capturas a la vez de la misma pantalla compartirían el tamaño de la primera
+    const P = await prepara(o, false); if (mio !== turno) return P.recorte ? P.recorte.para() : P.pista.stop();
+    const antes = video.track, r = recorte; recorte = P.recorte; await video.replaceTrack(P.pista); r?.para(); antes?.stop();
+    puente.manda({ t: 'pantalla', pantalla: o.pantalla, forma: P.forma });
   }
   puente.alEntrar((m) => {
-    const f = { empieza: () => empieza(m), respuesta: () => respuesta(m), pantalla: () => otra(m.pantalla) }[m.t];
+    const f = { empieza: () => empieza(m), respuesta: () => respuesta(m), pantalla: () => otra(m), raton: async () => { raton = m; recorte?.mira(); } }[m.t];
     f?.().catch((e) => puente.manda({ t: 'mal', error: `${e.name}: ${e.message}` }));
   });
 </script></body></html>

@@ -1,15 +1,20 @@
 // La pantalla de este ordenador en LifeHub TV, por la red de casa y sin pasar por internet.
 // La tele se conecta a /api/tv. La primera vez hay que permitirla aquí; después se reconocen con una llave que
 // cada una guarda y que firma cada mensaje. La imagen va directa por WebRTC, cifrada, desde una ventana oculta.
-const { BrowserWindow, desktopCapturer, screen, ipcMain, powerSaveBlocker, systemPreferences, shell } = require('electron');
+const { BrowserWindow, desktopCapturer, screen, ipcMain, powerSaveBlocker, systemPreferences, shell, globalShortcut } = require('electron');
 const path = require('path');
 const crypto = require('crypto');
+const sola = require('./sola');
 
 const MAC = process.platform === 'darwin';
 const firma = (llave, ...p) => crypto.createHmac('sha256', llave).update(p.join('|')).digest('hex');
 const igual = (a, b) => typeof a === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 /** El mismo número sale en la tele y aquí: así se sabe quién pide permiso */
 const codigo = (a, b) => String(parseInt(crypto.createHash('sha256').update(`${a}|${b}`).digest('hex').slice(0, 8), 16) % 10000).padStart(4, '0');
+// Cómo se ve va dentro del número de pantalla, en las centenas: así sirve la app que la tele ya tiene instalada.
+// La tele pide 0 entera, 1 llena la tele, 2 una sola pantalla 4K. Aquí se contesta lo que quedó: 2 en 4K, 3 en 1440, 4 en 1080, 5 no se pudo, 6 este ordenador no sabe
+const ENTERA = 0, LLENA = 1, SOLA = 2, SALIR = 'Control+Alt+F10';
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const TAMANOS = { hd: [1920, 1080], '4k': [3840, 2160] };
 
 function crear(d) {
@@ -18,6 +23,10 @@ function crear(d) {
   if (!Array.isArray(cfg.teles)) cfg.teles = [];
   const abiertas = new Map(), vetadas = new Map(); // las que miran ahora; las que rechazaste hace poco
   let permiso = null, despierto = null;
+  const unica = sola.crear({ lanza: d.lanzaSola, cambia: (si) => {
+    d.cambia?.(); // con los monitores apagados no se ve la bandeja: por eso hay un atajo
+    if (si) globalShortcut.register(SALIR, () => { for (const id of [...abiertas.keys()]) sale(id); unica.quita().catch(() => {}); }); else globalShortcut.unregister(SALIR);
+  } });
   const sale = (id) => { const v = abiertas.get(id); if (v) v.fin('cortada'); };
 
   function vigila() {
@@ -53,19 +62,32 @@ function crear(d) {
     const f = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } });
     const prim = String(screen.getPrimaryDisplay().id);
     const todas = screen.getAllDisplays();
-    for (const x of f) { const p = todas.find((y) => String(y.id) === String(x.display_id)) || screen.getPrimaryDisplay(); x.forma = p.size.width / p.size.height; }
+    for (const x of f) { const p = todas.find((y) => String(y.id) === String(x.display_id)) || screen.getPrimaryDisplay(); x.forma = p.size.width / p.size.height; x.marco = p.bounds; }
     return f.sort((a, b) => (String(b.display_id) === prim) - (String(a.display_id) === prim));
+  }
+
+  /** Windows tarda un poco en rehacer las pantallas: se espera a que dejen de cambiar */
+  async function quietas() { let antes = '', igual = 0; for (let k = 0; k < 24 && igual < 3; k++) { await espera(200); const y = JSON.stringify(screen.getAllDisplays().map((p) => [p.id, p.bounds, p.scaleFactor])); igual = y === antes ? igual + 1 : 0; antes = y; } }
+
+  /** Pone la vista pedida y devuelve qué quedó, en qué pantalla y cuáles hay */
+  async function vista(n) {
+    n = Math.min(699, Math.max(0, n | 0)); const v = Math.floor(n / 100), quiere = v === 1 ? LLENA : v >= 2 && v <= 4 ? SOLA : ENTERA; let que = quiere;
+    if (quiere === SOLA) { const habia = !!unica.puesta, r = await unica.pon(); que = r ? (r[1] >= 2160 ? 2 : r[1] >= 1440 ? 3 : 4) : unica.sabe ? 5 : 6; if (r && !habia) { await quietas(); d.mostrarIndicador(`Una sola pantalla para la tele. ${SALIR.replace('Control', 'Ctrl')} la quita`, 'ok', 5000); } }
+    else if (unica.puesta) { await unica.quita(); await quietas(); }
+    const lista = await pantallas().catch(() => []), i = que >= 2 && que <= 4 ? 0 : Math.min(n % 100, Math.max(0, lista.length - 1)); return { que, i, lista };
   }
 
   /** Una tele conectada. Devuelve qué hacer con sus mensajes */
   function conecta(c) {
     // c: { ip, propia, manda, corta }
     const mio = crypto.randomBytes(16).toString('hex');
-    let suyo = '', quien = null, tele = null, ventana = null, fin = false, visto = Date.now(), pidiendo = false, clave = '';
+    let suyo = '', quien = null, tele = null, ventana = null, fin = false, visto = Date.now(), pidiendo = false, clave = '', sigue = null, turno = 0;
     const pulso = setInterval(() => { if (Date.now() - visto > 15000) c.corta(); }, 5000);
     const puerta = setTimeout(() => { if (!quien) c.corta(); }, 5000);
 
-    const ventanaSale = () => { if (ventana && !ventana.isDestroyed()) ventana.destroy(); ventana = null; ipcMain.removeListener('tele:sale', deVentana); if (abiertas.get(clave)?.yo === c) { abiertas.delete(clave); vigila(); } };
+    /** Con la tele llena, la imagen sigue al ratón: se le cuenta a la ventana por dónde va, de 0 a 1 */
+    const sigueRaton = (marco) => { clearInterval(sigue); sigue = null; if (!marco) return; let ux = -9, uy = -9; sigue = setInterval(() => { const p = screen.getCursorScreenPoint(), x = (p.x - marco.x) / marco.width, y = (p.y - marco.y) / marco.height; if ((x === ux && y === uy) || x < 0 || y < 0 || x > 1 || y > 1 || !ventana || ventana.isDestroyed()) return; ux = x; uy = y; ventana.webContents.send('tele:entra', { t: 'raton', x, y }); }, 16); };
+    const ventanaSale = () => { sigueRaton(null); if (ventana && !ventana.isDestroyed()) ventana.destroy(); ventana = null; ipcMain.removeListener('tele:sale', deVentana); if (abiertas.get(clave)?.yo === c) { abiertas.delete(clave); vigila(); } if (!abiertas.size) unica.suelta(5000); };
     const acaba = (por) => { if (fin) return; ventanaSale(); c.manda({ t: 'fin', por }); c.corta(); };
     const no = (por) => c.manda({ t: 'no', por });
 
@@ -84,18 +106,25 @@ function crear(d) {
         return no('permiso');
       }
       ventanaSale(); sale(clave);
-      const lista = await pantallas().catch(() => []);
-      if (fin) return;
+      const { que, i, lista } = await vista(m.pantalla);
+      if (fin) { if (!abiertas.size) unica.suelta(0); return; }
       if (!lista.length) return no('captura');
-      const i = Math.min(Math.max(0, m.pantalla | 0), lista.length - 1), [ancho, alto] = TAMANOS[m.calidad] || TAMANOS.hd;
+      const [ancho, alto] = TAMANOS[m.calidad] || TAMANOS.hd;
       ventana = new BrowserWindow({ width: 320, height: 200, show: false, skipTaskbar: true, webPreferences: { preload: path.join(__dirname, 'tele-puente.js'), backgroundThrottling: false } });
       ipcMain.on('tele:sale', deVentana);
       ventana.webContents.on('render-process-gone', () => acaba('captura'));
       abiertas.set(clave, { yo: c, nombre: tele.nombre, fin: acaba }); vigila();
       const w = ventana;
       await w.loadFile(path.join(d.ui, 'tele.html')).catch(() => {});
-      if (!w.isDestroyed()) w.webContents.send('tele:entra', { t: 'empieza', fuentes: lista.map((x) => x.id), formas: lista.map((x) => x.forma), pantalla: i, ancho, alto, sonido: !MAC }); // el Mac pide un permiso que la app instalada no declara: sin él, macOS la cerraría
-      d.mostrarIndicador(`Tu pantalla se ve en ${tele.nombre}`, 'ok', 3000);
+      if (!w.isDestroyed()) w.webContents.send('tele:entra', { t: 'empieza', ...paraVentana(que, i, lista), ancho, alto, sonido: !MAC }); // el Mac pide un permiso que la app instalada no declara: sin él, macOS la cerraría
+      sigueRaton(que === LLENA && lista[i].marco);
+      if (!unica.puesta) d.mostrarIndicador(`Tu pantalla se ve en ${tele.nombre}`, 'ok', 3000);
+    }
+    const paraVentana = (que, i, lista) => ({ fuente: lista[i].id, forma: lista[i].forma, llena: que === LLENA, cuantas: lista.length, pantalla: que * 100 + i });
+    /** Otra pantalla u otra vista, sin cortar la conexión */
+    async function cambia(n) {
+      const mio2 = ++turno, { que, i, lista } = await vista(n); if (fin || mio2 !== turno || !ventana || ventana.isDestroyed() || !lista.length) return;
+      ventana.webContents.send('tele:entra', { t: 'pantalla', ...paraVentana(que, i, lista) }); sigueRaton(que === LLENA && lista[i].marco);
     }
 
     async function mensaje(m) {
@@ -124,14 +153,15 @@ function crear(d) {
       if (!tele) return no('llave');
       if (m.t === 'ver') { if (!igual(m.m, firma(tele.llave, 'ver', suyo, mio, m.calidad, m.pantalla))) return no('llave'); return empieza(m); }
       if (m.t === 'respuesta' && ventana) { if (!igual(m.m, firma(tele.llave, 'respuesta', suyo, mio, m.sdp))) return no('llave'); return ventana.webContents.send('tele:entra', { t: 'respuesta', sdp: String(m.sdp).replace(/[\w-]+\.local\b/g, c.ip) }); }
-      if (m.t === 'pantalla' && ventana) { if (!igual(m.m, firma(tele.llave, 'pantalla', suyo, mio, m.pantalla))) return no('llave'); return ventana.webContents.send('tele:entra', { t: 'pantalla', pantalla: m.pantalla | 0 }); }
+      if (m.t === 'pantalla' && ventana) { if (!igual(m.m, firma(tele.llave, 'pantalla', suyo, mio, m.pantalla))) return no('llave'); return cambia(m.pantalla); }
     }
     return { mensaje: (m) => { mensaje(m).catch((e) => console.error('[tele]', e)); }, cerrado: () => { fin = true; clearInterval(pulso); clearTimeout(puerta); if (pidiendo) pidePermiso.cierra?.(); ventanaSale(); } };
   }
 
   /** Lo que sale en la bandeja: cortar lo que se está viendo y olvidar una tele */
   function menu() {
-    const r = [...abiertas].map(([id, v]) => ({ label: `Dejar de mostrar en ${v.nombre}`, click: () => sale(id) }));
+    const r = unica.puesta ? [{ label: 'Volver a mis pantallas', click: () => { for (const id of [...abiertas.keys()]) sale(id); unica.quita().catch(() => {}); } }] : [];
+    r.push(...[...abiertas].map(([id, v]) => ({ label: `Dejar de mostrar en ${v.nombre}`, click: () => sale(id) })));
     if (cfg.teles.length) r.push({ label: 'Teles permitidas', submenu: cfg.teles.map((t) => ({ label: `Olvidar ${t.nombre}`, click: () => { sale(t.id); cfg.teles = cfg.teles.filter((x) => x.id !== t.id); d.guardarConfig(); d.cambia?.(); } })) });
     return r;
   }
