@@ -56,7 +56,7 @@ function menu() {
     { label: 'Audio', submenu: [
       c('editorAudio', 'Abrir editor de muestras'), c('hitpoints', 'Hitpoints: calcular'), c('trocear', 'Hitpoints: dividir eventos en hitpoints'), c('hitWarp', 'Hitpoints: crear marcadores de warp'),
       { type: 'separator' }, c('variaudio', 'VariAudio: analizar afinación'), c('warpQuitar', 'AudioWarp: quitar estirado'),
-      { type: 'separator' }, c('separar', 'Separar en pistas (IA)…'), c('aMidi', 'Convertir a MIDI (IA)…')] },
+      { type: 'separator' }, c('separar', 'Separar en pistas (IA)…'), c('aMidi', 'Convertir a MIDI (IA)…'), c('kitAudio', 'Crear batería desde el audio…')] },
     { label: 'MIDI', submenu: [c('editorTeclas', 'Abrir editor de teclas'), c('cuantizar', 'Cuantizar', 'Q'), c('transponer', 'Transponer…')] },
     { label: 'Transporte', submenu: [
       c('play', 'Iniciar / Detener', 'Space'), c('grabar', 'Grabar', 'num*'), c('inicio', 'Ir al inicio', 'num.'),
@@ -641,6 +641,8 @@ ipcMain.handle('audio:escribir', (_e, dir, nombre, datos) => {
 });
 // Archivo de nombre fijo que se reescribe (muestras procesadas de los pads)
 ipcMain.handle('audio:sobrescribir', (_e, dir, nombre, datos) => { const f = enDir(dir, limpiar(nombre) || 'pad.wav'); fs.writeFileSync(f, Buffer.from(datos)); return path.basename(f); });
+// Lo que deja el separador mientras se hace un set de batería: solo sirve durante el proceso
+ipcMain.handle('kit:limpiar', async (_e, dir) => { for (const n of ['_kit', '_kit.wav']) await fs.promises.rm(enDir(dir, n), { recursive: true, force: true }); });
 ipcMain.handle('audio:ruta', (_e, dir, nombre) => enDir(dir, nombre));
 ipcMain.handle('exportar', async (_e, datos, nombre) => {
   const r = await dialog.showSaveDialog(ventana, { title: 'Exportar mezcla de audio', defaultPath: path.join(app.getPath('music'), (limpiar(nombre) || 'Mezcla') + '.wav'), filters: [{ name: 'WAV', extensions: ['wav'] }] });
@@ -680,6 +682,7 @@ ipcMain.handle('sep:orden', (_e, o) => {
   if (!fs.existsSync(py)) return { ok: false, error: 'Para usar la IA instala antes la app Separador y pulsa «Instalar» en ella (comparten el motor).' };
   if (o.archivo) o.archivo = enDir(o.dir, o.archivo);
   if (o.orden === 'separar') { o.salida = path.join(dirOk(o.dir), 'audio'); }
+  if (o.orden === 'piezas') o.salida = enDir(o.dir, '_kit');
   if (!motorSep) {
     try { sepDiag = path.join(app.getPath('downloads'), 'Studio-separador-diagnostico.txt'); sepDiagTam = 0; fs.writeFileSync(sepDiag, `Studio ${app.getVersion()} · ${new Date().toISOString()} · ${py}\n`); } catch { sepDiag = null; }
     motorSep = spawn(py, ['-u', path.join(__dirname, 'motor', 'motor.py')], { windowsHide: true, env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', SEPARADOR_MODELOS: path.join(base, 'modelos') } });
