@@ -1,8 +1,9 @@
 // La pantalla de este ordenador en LifeHub TV, por la red de casa y sin pasar por internet.
 // La tele se conecta a /api/tv. La primera vez hay que permitirla aquí; después se reconocen con una llave que
 // cada una guarda y que firma cada mensaje. La imagen va directa por WebRTC, cifrada, desde una ventana oculta.
-const { BrowserWindow, desktopCapturer, screen, ipcMain, powerSaveBlocker, systemPreferences, shell, globalShortcut } = require('electron');
+const { app, BrowserWindow, desktopCapturer, screen, ipcMain, powerSaveBlocker, systemPreferences, shell, globalShortcut } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 const sola = require('./sola');
 
@@ -66,6 +67,11 @@ function crear(d) {
     return f.sort((a, b) => (String(b.display_id) === prim) - (String(a.display_id) === prim));
   }
 
+  /** Medidas de las pantallas y de la imagen que se manda, en Descargas, para saber qué pasa si la tele no la enseña bien. Sin imágenes ni textos */
+  function anota(dato) {
+    try { const f = path.join(app.getPath('downloads'), 'Respondo-tele-diagnostico.txt'), antes = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').slice(-19) : []; fs.writeFileSync(f, [...antes, JSON.stringify({ hora: new Date().toISOString(), version: app.getVersion(), electron: process.versions.electron, pantallas: screen.getAllDisplays().map((p) => ({ id: p.id, sitio: p.bounds, trabajo: p.workArea, escala: p.scaleFactor })), ...dato })].join('\n') + '\n'); } catch (e) { console.error('[tele]', e.message); }
+  }
+
   /** Windows tarda un poco en rehacer las pantallas: se espera a que dejen de cambiar */
   async function quietas() { let antes = '', igual = 0; for (let k = 0; k < 24 && igual < 3; k++) { await espera(200); const y = JSON.stringify(screen.getAllDisplays().map((p) => [p.id, p.bounds, p.scaleFactor])); igual = y === antes ? igual + 1 : 0; antes = y; } }
 
@@ -74,7 +80,7 @@ function crear(d) {
     n = Math.min(699, Math.max(0, n | 0)); const v = Math.floor(n / 100), quiere = v === 1 ? LLENA : v >= 2 && v <= 4 ? SOLA : ENTERA; let que = quiere;
     if (quiere === SOLA) { const habia = !!unica.puesta, r = await unica.pon(); que = r ? (r[1] >= 2160 ? 2 : r[1] >= 1440 ? 3 : 4) : unica.sabe ? 5 : 6; if (r && !habia) { await quietas(); d.mostrarIndicador(`Una sola pantalla para la tele. ${SALIR.replace('Control', 'Ctrl')} la quita`, 'ok', 5000); } }
     else if (unica.puesta) { await unica.quita(); await quietas(); }
-    const lista = await pantallas().catch(() => []), i = que >= 2 && que <= 4 ? 0 : Math.min(n % 100, Math.max(0, lista.length - 1)); return { que, i, lista };
+    const lista = await pantallas().catch(() => []), i = que >= 2 && que <= 4 ? 0 : Math.min(n % 100, Math.max(0, lista.length - 1)); if (quiere === SOLA) anota({ vista: que, quedo: unica.puesta }); return { que, i, lista };
   }
 
   /** Una tele conectada. Devuelve qué hacer con sus mensajes */
@@ -95,6 +101,7 @@ function crear(d) {
     const deVentana = (e, m) => {
       if (!ventana || ventana.isDestroyed() || e.sender !== ventana.webContents) return;
       if (m.t === 'oferta') { const sdp = String(m.sdp).replace(/[\w-]+\.local\b/g, c.propia); c.manda({ t: 'oferta', sdp, pantallas: m.pantallas, pantalla: m.pantalla, forma: m.forma, sonido: !!m.sonido, m: firma(tele.llave, 'oferta', suyo, mio, sdp) }); }
+      if (m.t === 'dato') anota(m.dato);
       if (m.t === 'pantalla') c.manda({ t: 'pantalla', pantalla: m.pantalla, forma: m.forma });
       if (m.t === 'mal') { console.error('[tele]', m.error); no(/denied|permission/i.test(m.error) ? 'permiso' : 'captura'); ventanaSale(); }
     };

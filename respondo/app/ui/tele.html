@@ -14,7 +14,7 @@
       Todo va en proporciones de la pantalla, de 0 a 1: ancho y alto son la parte que se ve, y x, y su esquina */
   class Recorte {
     constructor(pista, forma, T) {
-      this.pista = pista; this.forma = forma; this.sale = new MediaStreamTrackGenerator({ kind: 'video' }); this.pluma = this.sale.writable.getWriter(); this.vivo = true; this.ultimo = null; this.t = 0;
+      this.pista = pista; this.forma = forma; this.sale = new MediaStreamTrackGenerator({ kind: 'video' }); this.pluma = this.sale.writable.getWriter(); this.vivo = true; this.ultimo = null; this.t = 0; this.van = 0; this.lienzo = new OffscreenCanvas(orden.ancho, orden.alto); this.g = this.lienzo.getContext('2d', { alpha: false });
       this.ancho = Math.min(1, T / forma); this.alto = Math.min(1, forma / T); this.x = this.dx = (1 - this.ancho) * raton.x; this.y = this.dy = (1 - this.alto) * raton.y; this.mira(true); this.lee();
     }
     async lee() { const r = new MediaStreamTrackProcessor({ track: this.pista }).readable.getReader(); for (;;) { const { value: f, done } = await r.read().catch(() => ({ done: true })); if (done) break; if (!this.vivo) { f.close(); break; } this.ultimo?.close(); this.ultimo = f; this.llego = performance.now(); this.pinta(); } }
@@ -26,7 +26,14 @@
     pasa() { const x = this.dx - this.x, y = this.dy - this.y; if (Math.abs(x) + Math.abs(y) < 0.0008) { this.x = this.dx; this.y = this.dy; clearInterval(this.t); this.t = 0; } else { this.x += x * 0.4; this.y += y * 0.4; } this.pinta(); }
     pinta() { // la hora sigue el reloj de la captura: si va hacia atrás, WebRTC tira los cuadros
       const f = this.ultimo; if (!f || !this.vivo) return; const r = f.visibleRect, par = (n) => Math.max(0, Math.floor(n / 2) * 2), cw = Math.min(r.width, r.height * this.forma), ch = Math.min(r.height, r.width / this.forma), v = { x: r.x + par((r.width - cw) / 2), y: r.y + par((r.height - ch) / 2), width: cw, height: ch }, W = par(v.width * this.ancho), H = par(v.height * this.alto);
-      const q = new VideoFrame(f, { visibleRect: { x: v.x + Math.min(par(v.width - W), par(v.width * this.x)), y: v.y + Math.min(par(v.height - H), par(v.height * this.y)), width: W, height: H }, displayWidth: orden.ancho, displayHeight: orden.alto, timestamp: this.hora = Math.max((this.hora || 0) + 1000, Math.round(f.timestamp + (performance.now() - this.llego) * 1000)) }); this.pluma.write(q).catch(() => q.close());
+      // Se dibuja en un lienzo del tamaño de la tele: el codificador recibe un cuadro entero, sin recortes que cada tarjeta entiende a su manera
+      this.g.drawImage(f, (v.x - r.x + Math.min(v.width - W, v.width * this.x)) * f.displayWidth / r.width, (v.y - r.y + Math.min(v.height - H, v.height * this.y)) * f.displayHeight / r.height, W * f.displayWidth / r.width, H * f.displayHeight / r.height, 0, 0, orden.ancho, orden.alto);
+      const q = new VideoFrame(this.lienzo, { alpha: 'discard', timestamp: this.hora = Math.max((this.hora || 0) + 1000, Math.round(f.timestamp + (performance.now() - this.llego) * 1000)) }); this.pluma.write(q).catch(() => q.close()); if (++this.van === 30) this.cuenta(f, v);
+    }
+    /** Para poder diagnosticar: medidas del cuadro y cuánta luz hay en cada franja, de arriba abajo, en lo captado y en lo enviado. No guarda la imagen */
+    cuenta(f, v) {
+      const luz = (img) => { const c = new OffscreenCanvas(16, 24), g = c.getContext('2d', { alpha: false, willReadFrequently: true }); g.drawImage(img, 0, 0, 16, 24); const d = g.getImageData(0, 0, 16, 24).data, o = []; for (let y = 0; y < 24; y++) { let s = 0; for (let x = 0; x < 16; x++) { const k = (y * 16 + x) * 4; s += (d[k] + d[k + 1] + d[k + 2]) / 3; } o.push(Math.round(s / 16)); } return o; }, R = (r) => [r.x, r.y, r.width, r.height].map(Math.round);
+      try { puente.manda({ t: 'dato', dato: { forma: this.forma, envia: [orden.ancho, orden.alto], tipo: f.format, entero: [f.codedWidth, f.codedHeight], visto: R(f.visibleRect), muestra: [f.displayWidth, f.displayHeight], util: R(v), en: [this.x, this.y], captura: this.pista.getSettings(), luzCaptada: luz(f), luzEnviada: luz(this.lienzo) } }); } catch (e) { puente.manda({ t: 'dato', dato: { error: e.message } }); }
     }
     para() { this.vivo = false; clearInterval(this.t); this.pista.stop(); this.ultimo?.close(); this.ultimo = null; this.pluma.close().catch(() => {}); }
   }
@@ -72,7 +79,8 @@
     const p = video.getParameters(); p.degradationPreference = 'maintain-resolution'; await video.setParameters(p).catch(() => {});
   }
   async function otra(o) {
-    const mio = ++turno; if (o.llena || recorte) (recorte?.pista || video.track)?.stop(); // dos capturas a la vez de la misma pantalla compartirían el tamaño de la primera
+    const mio = ++turno; if (o.llena || recorte) { (recorte?.pista || video.track)?.stop(); await new Promise((r) => setTimeout(r, 250)); } // dos capturas a la vez de la misma pantalla compartirían el tamaño de la primera
+    if (mio !== turno) return;
     const P = await prepara(o, false); if (mio !== turno) return P.recorte ? P.recorte.para() : P.pista.stop();
     const antes = video.track, r = recorte; recorte = P.recorte; await video.replaceTrack(P.pista); r?.para(); antes?.stop();
     puente.manda({ t: 'pantalla', pantalla: o.pantalla, forma: P.forma });
