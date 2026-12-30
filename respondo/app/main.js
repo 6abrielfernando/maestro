@@ -16,6 +16,9 @@ const VERSION = require('./package.json').version;
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
+// La tele enseña cada cuadro en cuanto llega. Sin esto guarda un colchón por si la red se atrasa, y a 4K ese colchón se nota
+app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/');
+
 const MAC = process.platform === 'darwin';
 const DATOS = app.getPath('userData');
 const CONFIG = path.join(DATOS, 'config.json');
