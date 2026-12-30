@@ -18,8 +18,6 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 // La tele enseña cada cuadro en cuanto llega. Sin esto guarda un colchón por si la red se atrasa, y a 4K ese colchón se nota
 app.commandLine.appendSwitch('force-fieldtrials', 'WebRTC-ForceSendPlayoutDelay/min_ms:0,max_ms:0/');
-// En Windows, Chromium codifica con el procesador el H.264 que pide la tele, aunque haya tarjeta gráfica. Esto le deja usarla; si no puede, vuelve solo al procesador
-if (process.platform === 'win32') app.commandLine.appendSwitch('enable-features', 'PlatformH264CbpEncoding');
 
 const MAC = process.platform === 'darwin';
 const DATOS = app.getPath('userData');

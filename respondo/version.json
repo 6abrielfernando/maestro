@@ -1,6 +1,6 @@
 {
- "version": "1.13.1",
- "notas": "Salir de la Consola ya no para ni arranca el vídeo. La tele usa la tarjeta gráfica si puede, y no amplía a 4K una pantalla Full HD",
+ "version": "1.13.2",
+ "notas": "La tele vuelve a mostrar la imagen: la 1.13.1 la dejaba en negro",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
@@ -16,8 +16,8 @@
   "consola/teclas.js": "f5a72eda7517052f061e35404dec48a79eb93db30c9d311c88abd0b7d2092dee",
   "consola/tele-puente.js": "29335ee1656e5c8aab3ab605d5770ce0e899cacb601bb1b6f4542478a8c37185",
   "consola/tele.js": "a2c98bb401989a2cf698b0d9281ff7bc9d43ccd91fc33f6b745dfa739c9ae570",
-  "main.js": "4d1f6f1fb623d0479d7b323e74076938c2a465c35a8714d36ca662091c90ae5f",
-  "package.json": "f00eb5fcb88af7070d274e22939665bc26603ab53233ee28e3d109568fece918",
+  "main.js": "7b04489d287141c2bb075ee850cd64c1c65bb7864ca44c61957658b6d791e136",
+  "package.json": "f73a7625f835c2ff87073f892da174691b2abd7ec8e78745598efecd4634a660",
   "preload.js": "51041e69eb27d89b75e2d4b844f04b418c03b199118a37961580bd82fab985b5",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
@@ -35,6 +35,6 @@
   "ui/instruccion.html": "a6a53eddbd151a55f5a1c30cf4c9ea3eeaf28787c798ed035a2b3d3d81025cb3",
   "ui/qrcode.js": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780",
   "ui/tele-permiso.html": "e7713c5fbffb564a3ce0290732a79022597d60b38141b022667e2be9e6f042c5",
-  "ui/tele.html": "60cdbdd9b00865218bb141f30588f2d8302b8faf4e2eb7d23e8150dc40db080d"
+  "ui/tele.html": "1db43039124e83b1965786e83716b73065bcdfe5020640684452fdc5cbd7f4b5"
  }
 }
