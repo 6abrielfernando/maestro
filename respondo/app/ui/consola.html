@@ -852,7 +852,7 @@ function engancharVoz(b) {
 }
 document.querySelectorAll('[data-modo]').forEach(engancharVoz);
 // Si la app se va al fondo con el botón pulsado, soltar
-document.addEventListener('visibilitychange', () => { if (document.hidden) api('dictar', { estado: 'arriba' }).catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && document.querySelector('[data-modo].activo')) api('dictar', { estado: 'arriba' }).catch(() => {}); });
 
 // Respuesta automática (un toque)
 [$('bBorrador'), $('tBorrador')].forEach((b) => b.addEventListener('click', async () => {

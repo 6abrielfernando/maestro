@@ -1,12 +1,12 @@
 {
- "version": "1.13.0",
- "notas": "Pantalla en la tele con menos retardo: puntero directo, pantalla única rápida en Full HD y diagnóstico de ritmo",
+ "version": "1.13.1",
+ "notas": "Salir de la Consola ya no para ni arranca el vídeo. La tele usa la tarjeta gráfica si puede, y no amplía a 4K una pantalla Full HD",
  "electronMinimo": 45,
  "descarga": "",
  "archivos": {
   "actualizador.js": "207380a04f2a637fc4ecc55b4f8398ffbfb86d2ac1052d4dc2a53751df91336e",
   "claude.js": "d3d0a461c8ee9afa10910d64efaeff22b624b0a99a84d136cb0d4fd86cf6083a",
-  "consola/index.js": "c5ba300b5b47b2da85dfa653270c96f2a55d929b3175fb20221b339ffcaf914d",
+  "consola/index.js": "71a70b4974f48fedb301124a686ba130061d8d5e0f380e86480a00d10b29cd27",
   "consola/ordenes.js": "0e1d2ed8913829a1d0e2dcd60476afddf276b731fa6cc5df21658dc7eff39afc",
   "consola/puntero.js": "cd78b5be60a7c02914aa285dac867e8126ce482466ec9e518716e05597474ce8",
   "consola/servidor.js": "bfae80d5ce9011504bc0058c05c32df8755b03465ed64e0bb30a36bf06510292",
@@ -15,9 +15,9 @@
   "consola/tailscale.js": "ad96ff2bbdb35686f7ce344f8f25e59ac223ca91284a2baa6198cbe10530bf73",
   "consola/teclas.js": "f5a72eda7517052f061e35404dec48a79eb93db30c9d311c88abd0b7d2092dee",
   "consola/tele-puente.js": "29335ee1656e5c8aab3ab605d5770ce0e899cacb601bb1b6f4542478a8c37185",
-  "consola/tele.js": "5498aba813a994289ecdb69396b998e98ae686ae22ad74023ac5742406ee113c",
-  "main.js": "7b04489d287141c2bb075ee850cd64c1c65bb7864ca44c61957658b6d791e136",
-  "package.json": "9d0235cd0d737f0eb06172d918c6849253b8e91cbeab7cf4357c659487fa6cea",
+  "consola/tele.js": "a2c98bb401989a2cf698b0d9281ff7bc9d43ccd91fc33f6b745dfa739c9ae570",
+  "main.js": "4d1f6f1fb623d0479d7b323e74076938c2a465c35a8714d36ca662091c90ae5f",
+  "package.json": "f00eb5fcb88af7070d274e22939665bc26603ab53233ee28e3d109568fece918",
   "preload.js": "51041e69eb27d89b75e2d4b844f04b418c03b199118a37961580bd82fab985b5",
   "recursos/bandeja.png": "750c171ea6df2a8dc7877f976f7a97faa28dd5fb3d2e3b40b2878a14cbb33a39",
   "recursos/bandejaTemplate.png": "e739f7e310e73ebccc9c6bbf80b8a9919c216a8d69f7815c16bcd90de57ce9e6",
@@ -25,7 +25,7 @@
   "ui/ajustes.html": "95aa0233e35ed7b85ee6b5207e1f3d5e31d3ffabebfffb5e9f6cbd579c5f19ee",
   "ui/consola-conectar.html": "25aef5b1b249c189e2218053d8c24f75ca6aba8b560fad105a3ec21c5556891a",
   "ui/consola-jsqr.js": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859",
-  "ui/consola.html": "b831367959ff492d32247ee2f7c6eff0978b483d06f6dd8e0da340d0af182c3b",
+  "ui/consola.html": "7492b13103064f493b9ae4b7b63ca02c1ebeeba59ce84ed8c7c8f804208d4134",
   "ui/consola.webmanifest": "d89f06fdbf461ac6776313c0db1d28bf80915ba2a716299637cec8b8cb23751f",
   "ui/escucha.html": "ccf32b1df79e8ca51d857966bcb3f39278447fe15569b9ad748afd64640e9923",
   "ui/icono-consola-180.png": "12fdc63bbd72a858b995896a94e29d72f625ec784c09e4f6f80b74359a0363ed",
@@ -35,6 +35,6 @@
   "ui/instruccion.html": "a6a53eddbd151a55f5a1c30cf4c9ea3eeaf28787c798ed035a2b3d3d81025cb3",
   "ui/qrcode.js": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780",
   "ui/tele-permiso.html": "e7713c5fbffb564a3ce0290732a79022597d60b38141b022667e2be9e6f042c5",
-  "ui/tele.html": "46448af68c310179ff0664705b57c6266f3da7f10c13b52a5fe7bb2e95b152eb"
+  "ui/tele.html": "60cdbdd9b00865218bb141f30588f2d8302b8faf4e2eb7d23e8150dc40db080d"
  }
 }

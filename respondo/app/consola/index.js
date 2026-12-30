@@ -25,6 +25,9 @@ function iniciar(d) {
   if (!cfg.consolaId) { cfg.consolaId = crypto.randomBytes(8).toString('hex'); d.guardarConfig(); }
   const pendientes = new Map();     // id → plan por confirmar
   let ultimosArchivos = [];
+  let atajoAbajo = false;           // si el atajo de dictado está pulsado ahora mismo
+  /** Suelta solo lo que se pulsó: un «soltar» suelto de Ctrl+Espacio le llega a la app de delante como un espacio, y un vídeo se para o arranca */
+  const atajo = async (abajo) => { if (!abajo && !atajoAbajo) return; atajoAbajo = abajo; await teclas.tecla(cfg.atajoDictado, abajo); };
   let dictando = null;              // temporizador de seguridad mientras se mantiene el dictado
   let alFrente = '';
 
@@ -53,10 +56,10 @@ function iniciar(d) {
     // Esperar a que la ventana tenga el foco de verdad (si no, Handy escribiría en otra app)
     for (let i = 0; i < 15 && !v.isFocused(); i++) { await new Promise((r) => setTimeout(r, 40)); if (MAC) app.focus({ steal: true }); v.focus(); }
     await new Promise((r) => setTimeout(r, 120));
-    await teclas.tecla(cfg.atajoDictado, true);
+    await atajo(true);
   }
   async function terminarEscucha() {
-    await teclas.tecla(cfg.atajoDictado, false);
+    await atajo(false);
     // Handy transcribe al soltar: esperamos a que el texto deje de cambiar
     const inicio = Date.now();
     for (;;) {
@@ -173,8 +176,8 @@ function iniciar(d) {
       case 'dictar': {
         const abajo = datos.estado === 'abajo';
         clearTimeout(dictando);
-        if (abajo) dictando = setTimeout(() => teclas.tecla(cfg.atajoDictado, false).catch(() => {}), 90000); // por si se pierde el «soltar»
-        await teclas.tecla(cfg.atajoDictado, abajo);
+        if (abajo) dictando = setTimeout(() => atajo(false).catch(() => {}), 90000); // por si se pierde el «soltar»
+        await atajo(abajo);
         return { ok: true };
       }
       case 'escuchar': {

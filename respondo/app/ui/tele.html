@@ -57,16 +57,28 @@
     const c = RTCRtpSender.getCapabilities('video').codecs, h = c.filter((x) => /h264/i.test(x.mimeType) && /packetization-mode=1/.test(x.sdpFmtpLine || ''));
     tx.setCodecPreferences([...h.filter((x) => /profile-level-id=42e0/i.test(x.sdpFmtpLine)), ...h.filter((x) => !/profile-level-id=42e0/i.test(x.sdpFmtpLine)), ...c.filter((x) => !h.includes(x))]);
     const at = flujo.getAudioTracks()[0]; if (at) pc.addTransceiver(at, { direction: 'sendonly', streams: [flujo] });
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') puente.manda({ t: 'mal', error: 'sin camino' }); if (pc.connectionState === 'connected') { puente.manda({ t: 'conectada' }); setTimeout(() => ritmo().catch(() => {}), 12000); } };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') puente.manda({ t: 'mal', error: 'sin camino' }); if (pc.connectionState === 'connected') { puente.manda({ t: 'conectada' }); setTimeout(() => tarjeta().catch(() => {}).then(ritmo).catch(() => {}), 5000); } };
     await pc.setLocalDescription(await pc.createOffer());
     await new Promise((r) => { if (pc.iceGatheringState === 'complete') return r(); pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && r(); setTimeout(r, 2000); });
     puente.manda({ t: 'oferta', sdp: estereo(paraTele(pc.localDescription.sdp)), pantallas: o.cuantas, pantalla: o.pantalla, forma: P.forma, sonido: sonido && !!at });
+  }
+  /** Si codifica el procesador, prueba los otros perfiles de H.264 que aceptó la tele: la tarjeta gráfica suele saber Main y High aunque no sepa el básico */
+  let probados = [];
+  async function tarjeta() {
+    const mira = async () => { const v = [...(await pc.getStats()).values()].find((x) => x.type === 'outbound-rtp' && x.kind === 'video'); return { n: v.framesEncoded, lento: /openh264|libvpx|libaom/i.test(v.encoderImplementation || ''), quien: v.encoderImplementation }; }, espera = (ms) => new Promise((r) => setTimeout(r, ms));
+    if (!(await mira()).lento) return; const perfil = (x) => (/profile-level-id=([0-9a-f]{4})/i.exec(x.sdpFmtpLine || '') || [])[1]?.toLowerCase(), pon = async (codec) => { const p = video.getParameters(); if (codec) p.encodings[0].codec = codec; else delete p.encodings[0].codec; await video.setParameters(p); };
+    const otros = video.getParameters().codecs.filter((x) => /h264/i.test(x.mimeType) && /packetization-mode=1/.test(x.sdpFmtpLine || '') && /^(64|4d)/.test(perfil(x) || '')).sort((a, b) => (perfil(a) < perfil(b) ? 1 : -1));
+    for (const c of otros) {
+      try { await pon({ mimeType: c.mimeType, clockRate: c.clockRate, sdpFmtpLine: c.sdpFmtpLine }); } catch (e) { probados.push(`${perfil(c)}: ${e.name}`); continue; }
+      await espera(1500); const a = await mira(); await espera(1000); const b = await mira(); probados.push(`${perfil(c)}: ${b.quien}`); if (!b.lento && b.n > a.n) return;
+    }
+    if (otros.length) await pon(null).catch(() => {});
   }
   /** Para saber dónde se va el tiempo: cuadros que se captan y se mandan, qué codifica (la tarjeta o el procesador) y cuánto tarda */
   async function ritmo() {
     const lee = async () => { const l = [...(await pc.getStats()).values()]; return [l.find((x) => x.type === 'outbound-rtp' && x.kind === 'video'), l.find((x) => x.type === 'media-source' && x.kind === 'video'), l.find((x) => x.type === 'remote-inbound-rtp' && x.kind === 'video')]; };
     const [a, m] = await lee(); await new Promise((r) => setTimeout(r, 5000)); const [b, q, z] = await lee(), sg = (b.timestamp - a.timestamp) / 1000, n = b.framesEncoded - a.framesEncoded;
-    puente.manda({ t: 'dato', dato: { ritmo: { envia: [b.frameWidth, b.frameHeight], captaPorSegundo: Math.round((q.frames - m.frames) / sg), mandaPorSegundo: Math.round(n / sg), codifica: b.encoderImplementation, porHardware: b.powerEfficientEncoder, msPorCuadro: n ? Math.round((b.totalEncodeTime - a.totalEncodeTime) / n * 1000) : null, megas: Math.round((b.bytesSent - a.bytesSent) * 8 / sg / 1e5) / 10, frena: b.qualityLimitationReason, idaVueltaMs: z ? Math.round((z.roundTripTime || 0) * 1000) : null } } });
+    puente.manda({ t: 'dato', dato: { ritmo: { envia: [b.frameWidth, b.frameHeight], captaPorSegundo: Math.round((q.frames - m.frames) / sg), mandaPorSegundo: Math.round(n / sg), codifica: b.encoderImplementation, probados, porHardware: b.powerEfficientEncoder, msPorCuadro: n ? Math.round((b.totalEncodeTime - a.totalEncodeTime) / n * 1000) : null, megas: Math.round((b.bytesSent - a.bytesSent) * 8 / sg / 1e5) / 10, frena: b.qualityLimitationReason, idaVueltaMs: z ? Math.round((z.roundTripTime || 0) * 1000) : null } } });
   }
   /** WebRTC manda el sonido en mono si nadie pide estéreo, y a calidad de llamada */
   const estereo = (sdp) => { const q = /^a=rtpmap:(\d+) opus\/48000\/2/mi.exec(sdp); return !q ? sdp : sdp.replace(new RegExp(`^(a=fmtp:${q[1]} )([^\\r\\n]*)`, 'm'), (_t, a, p) => a + [...p.split(';').filter((x) => !/^\s*(stereo|sprop-stereo|maxaveragebitrate)=/i.test(x)), 'stereo=1', 'sprop-stereo=1', 'maxaveragebitrate=256000'].join(';')); };
