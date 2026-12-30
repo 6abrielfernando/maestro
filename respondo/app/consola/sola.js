@@ -1,4 +1,4 @@
-// Una sola pantalla para la tele: durante la sesión, Windows usa una única pantalla a 3840 × 2160 y apaga las demás. Al terminar vuelve todo a su sitio.
+// Una sola pantalla para la tele: durante la sesión, Windows usa una única pantalla a 3840 × 2160 (o a 1920 × 1080, si se pide rápida) y apaga las demás. Al terminar vuelve todo a su sitio.
 // El cambio es temporal: nunca se guarda en Windows. Si Respondo se cierra o falla, el ayudante nota que se cortó y lo deshace solo.
 // Sirve cualquier pantalla que admita 4K, también un monitor virtual aunque esté desconectado en Windows. Si no hay, usa la mejor medida 16:9.
 const { spawn } = require('child_process');
@@ -44,7 +44,7 @@ const PS = `$ErrorActionPreference='Stop'; Add-Type -TypeDefinition @'\n${CS}\n'
 function crear(d = {}) {
   // d.lanza: solo para pruebas fuera de Windows
   const lanza = d.lanza || (WIN ? () => spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', PS], { windowsHide: true }) : null);
-  let proc = null, espera = null, cola = Promise.resolve(), puesta = null, t = 0;
+  let proc = null, espera = null, cola = Promise.resolve(), puesta = null, pedida = '', t = 0;
   function abre() {
     if (proc) return proc; const p = proc = lanza(); let resto = '';
     p.stdout.on('data', (x) => { resto += x; const l = resto.split(/\r?\n/); resto = l.pop(); for (const s of l) if (/^(ok|no)\b/.test(s)) { const e = espera; espera = null; e?.(s); } });
@@ -56,7 +56,7 @@ function crear(d = {}) {
     sabe: !!lanza,
     get puesta() { return puesta; },
     /** Devuelve [ancho, alto] de la pantalla que quedó, o null si no se pudo */
-    async pon(w = 3840, h = 2160) { clearTimeout(t); t = 0; if (!lanza) return null; if (puesta) return puesta; const m = /^ok (\d+) (\d+)/.exec(await orden(`pon ${w} ${h}`)); if (!m) { console.error('[sola] ninguna pantalla sirvió'); return null; } puesta = [+m[1], +m[2]]; d.cambia?.(true); return puesta; },
+    async pon(w = 3840, h = 2160) { clearTimeout(t); t = 0; if (!lanza) return null; if (puesta && pedida === `${w}x${h}`) return puesta; pedida = `${w}x${h}`; const habia = !!puesta, m = /^ok (\d+) (\d+)/.exec(await orden(`pon ${w} ${h}`)); if (!m) { console.error('[sola] ninguna pantalla sirvió'); puesta = null; if (habia) d.cambia?.(false); return null; } puesta = [+m[1], +m[2]]; d.cambia?.(true); return puesta; },
     async quita() { clearTimeout(t); t = 0; if (!puesta) return; puesta = null; await orden('quita'); try { proc?.stdin.end(); } catch { /* ya cerrado */ } proc = null; d.cambia?.(false); },
     /** La tele se fue: si no vuelve enseguida, se deshace */
     suelta(ms) { if (puesta && !t) t = setTimeout(() => { t = 0; this.quita().catch(() => {}); }, ms); },

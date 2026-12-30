@@ -13,7 +13,12 @@ const igual = (a, b) => typeof a === 'string' && a.length === b.length && crypto
 /** El mismo número sale en la tele y aquí: así se sabe quién pide permiso */
 const codigo = (a, b) => String(parseInt(crypto.createHash('sha256').update(`${a}|${b}`).digest('hex').slice(0, 8), 16) % 10000).padStart(4, '0');
 // Cómo se ve va dentro del número de pantalla, en las centenas: así sirve la app que la tele ya tiene instalada.
-// La tele pide 0 entera, 1 llena la tele, 2 una sola pantalla 4K. Aquí se contesta lo que quedó: 2 en 4K, 3 en 1440, 4 en 1080, 5 no se pudo, 6 este ordenador no sabe
+// La tele pide 0 entera, 1 llena la tele, 2 una sola pantalla, del tamaño de la imagen que pidió (4K o Full HD). Aquí se contesta lo que quedó: 2 en 4K, 3 en 1440, 4 en 1080, 5 no se pudo, 6 este ordenador no sabe
+// Detrás de la coma va el puntero. «,25» dice que este Respondo sabe mandarlo; la web contesta 1000 si lo quiere. A partir de «,5» lleva la posición:
+// así la tele lo pinta al momento, sin esperar a la imagen. La parte entera no cambia nunca, y es lo único que mira quien no sabe de esto.
+const SABE = 0.25, PUNTERO = 1000, PASOS = 8191;
+const conPuntero = (n, x, y) => n + (2 ** 26 + Math.round(x * (PASOS - 1)) * 2 ** 13 + Math.round(y * (PASOS - 1))) / 2 ** 27;
+const sinPuntero = (n) => n + (2 ** 26 + PASOS * 2 ** 13 + PASOS) / 2 ** 27;
 const ENTERA = 0, LLENA = 1, SOLA = 2, SALIR = 'Control+Alt+F10';
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const TAMANOS = { hd: [1920, 1080], '4k': [3840, 2160] };
@@ -76,9 +81,9 @@ function crear(d) {
   async function quietas() { let antes = '', igual = 0; for (let k = 0; k < 24 && igual < 3; k++) { await espera(200); const y = JSON.stringify(screen.getAllDisplays().map((p) => [p.id, p.bounds, p.scaleFactor])); igual = y === antes ? igual + 1 : 0; antes = y; } }
 
   /** Pone la vista pedida y devuelve qué quedó, en qué pantalla y cuáles hay */
-  async function vista(n) {
+  async function vista(n, tamano) {
     n = Math.min(699, Math.max(0, n | 0)); const v = Math.floor(n / 100), quiere = v === 1 ? LLENA : v >= 2 && v <= 4 ? SOLA : ENTERA; let que = quiere;
-    if (quiere === SOLA) { const habia = !!unica.puesta, r = await unica.pon(); que = r ? (r[1] >= 2160 ? 2 : r[1] >= 1440 ? 3 : 4) : unica.sabe ? 5 : 6; if (r && !habia) { await quietas(); d.mostrarIndicador(`Una sola pantalla para la tele. ${SALIR.replace('Control', 'Ctrl')} la quita`, 'ok', 5000); } }
+    if (quiere === SOLA) { const antes = unica.puesta, r = await unica.pon(...tamano); que = r ? (r[1] >= 2160 ? 2 : r[1] >= 1440 ? 3 : 4) : unica.sabe ? 5 : 6; if (r && r !== antes) await quietas(); if (r && !antes) { d.mostrarIndicador(`Una sola pantalla para la tele. ${SALIR.replace('Control', 'Ctrl')} la quita`, 'ok', 5000); } }
     else if (unica.puesta) { await unica.quita(); await quietas(); }
     const lista = await pantallas().catch(() => []), i = que >= 2 && que <= 4 ? 0 : Math.min(n % 100, Math.max(0, lista.length - 1)); if (quiere === SOLA) anota({ vista: que, quedo: unica.puesta }); return { que, i, lista };
   }
@@ -87,13 +92,23 @@ function crear(d) {
   function conecta(c) {
     // c: { ip, propia, manda, corta }
     const mio = crypto.randomBytes(16).toString('hex');
-    let suyo = '', quien = null, tele = null, ventana = null, fin = false, visto = Date.now(), pidiendo = false, clave = '', sigue = null, turno = 0;
+    let suyo = '', quien = null, tele = null, ventana = null, fin = false, visto = Date.now(), pidiendo = false, clave = '', sigue = null, turno = 0, tamano = TAMANOS.hd, puntero = null, quierePuntero = false;
     const pulso = setInterval(() => { if (Date.now() - visto > 15000) c.corta(); }, 5000);
     const puerta = setTimeout(() => { if (!quien) c.corta(); }, 5000);
 
     /** Con la tele llena, la imagen sigue al ratón: se le cuenta a la ventana por dónde va, de 0 a 1 */
     const sigueRaton = (marco) => { clearInterval(sigue); sigue = null; if (!marco) return; let ux = -9, uy = -9; sigue = setInterval(() => { const p = screen.getCursorScreenPoint(), x = (p.x - marco.x) / marco.width, y = (p.y - marco.y) / marco.height; if ((x === ux && y === uy) || x < 0 || y < 0 || x > 1 || y > 1 || !ventana || ventana.isDestroyed()) return; ux = x; uy = y; ventana.webContents.send('tele:entra', { t: 'raton', x, y }); }, 16); };
-    const ventanaSale = () => { sigueRaton(null); if (ventana && !ventana.isDestroyed()) ventana.destroy(); ventana = null; ipcMain.removeListener('tele:sale', deVentana); if (abiertas.get(clave)?.yo === c) { abiertas.delete(clave); vigila(); } if (!abiertas.size) unica.suelta(5000); };
+    /** Por dónde va el puntero dentro de la imagen de la tele, contando las bandas de una pantalla que no es 16:9. Solo cuando se mueve */
+    const mandaPuntero = (que, i, { marco, forma }) => {
+      clearInterval(puntero); puntero = null; if (!quierePuntero || que === LLENA || !marco) return;
+      const n = que * 100 + i, an = Math.min(1, forma * 9 / 16), al = Math.min(1, 16 / 9 / forma); let ux = null, uy = null;
+      puntero = setInterval(() => {
+        const p = screen.getCursorScreenPoint(); if (p.x === ux && p.y === uy) return; const era = ux; ux = p.x; uy = p.y; if (era === null) return; // el primero solo dice dónde está
+        const x = (p.x - marco.x) / marco.width, y = (p.y - marco.y) / marco.height, dentro = x >= 0 && y >= 0 && x < 1 && y < 1;
+        c.manda({ t: 'pantalla', pantalla: dentro ? conPuntero(n, (1 - an) / 2 + x * an, (1 - al) / 2 + y * al) : sinPuntero(n), forma });
+      }, 8);
+    };
+    const ventanaSale = () => { sigueRaton(null); clearInterval(puntero); puntero = null; if (ventana && !ventana.isDestroyed()) ventana.destroy(); ventana = null; ipcMain.removeListener('tele:sale', deVentana); if (abiertas.get(clave)?.yo === c) { abiertas.delete(clave); vigila(); } if (!abiertas.size) unica.suelta(5000); };
     const acaba = (por) => { if (fin) return; ventanaSale(); c.manda({ t: 'fin', por }); c.corta(); };
     const no = (por) => c.manda({ t: 'no', por });
 
@@ -101,22 +116,24 @@ function crear(d) {
     const deVentana = (e, m) => {
       if (!ventana || ventana.isDestroyed() || e.sender !== ventana.webContents) return;
       if (m.t === 'oferta') { const sdp = String(m.sdp).replace(/[\w-]+\.local\b/g, c.propia); c.manda({ t: 'oferta', sdp, pantallas: m.pantallas, pantalla: m.pantalla, forma: m.forma, sonido: !!m.sonido, m: firma(tele.llave, 'oferta', suyo, mio, sdp) }); }
-      if (m.t === 'dato') anota(m.dato);
+      if (m.t === 'dato') anota({ quedo: unica.puesta, ...m.dato });
       if (m.t === 'pantalla') c.manda({ t: 'pantalla', pantalla: m.pantalla, forma: m.forma });
+      if (m.t === 'conectada' && ahora.lista) c.manda({ t: 'pantalla', pantalla: ahora.que * 100 + ahora.i + SABE, forma: ahora.lista[ahora.i].forma });
       if (m.t === 'mal') { console.error('[tele]', m.error); no(/denied|permission/i.test(m.error) ? 'permiso' : 'captura'); ventanaSale(); }
     };
 
+    let ahora = {}; // qué se está mandando: { que, i, lista }
     async function empieza(m) {
       if (MAC && systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
         d.mostrarIndicador('La tele necesita el permiso de Grabación de pantalla', 'error', 6000);
         shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
         return no('permiso');
       }
-      ventanaSale(); sale(clave);
-      const { que, i, lista } = await vista(m.pantalla);
+      ventanaSale(); sale(clave); tamano = TAMANOS[m.calidad] || TAMANOS.hd; quierePuntero = false;
+      const { que, i, lista } = ahora = await vista(m.pantalla, tamano);
       if (fin) { if (!abiertas.size) unica.suelta(0); return; }
       if (!lista.length) return no('captura');
-      const [ancho, alto] = TAMANOS[m.calidad] || TAMANOS.hd;
+      const [ancho, alto] = tamano;
       ventana = new BrowserWindow({ width: 320, height: 200, show: false, skipTaskbar: true, webPreferences: { preload: path.join(__dirname, 'tele-puente.js'), backgroundThrottling: false } });
       ipcMain.on('tele:sale', deVentana);
       ventana.webContents.on('render-process-gone', () => acaba('captura'));
@@ -130,8 +147,9 @@ function crear(d) {
     const paraVentana = (que, i, lista) => ({ fuente: lista[i].id, forma: lista[i].forma, llena: que === LLENA, cuantas: lista.length, pantalla: que * 100 + i });
     /** Otra pantalla u otra vista, sin cortar la conexión */
     async function cambia(n) {
-      const mio2 = ++turno, { que, i, lista } = await vista(n); if (fin || mio2 !== turno || !ventana || ventana.isDestroyed() || !lista.length) return;
-      ventana.webContents.send('tele:entra', { t: 'pantalla', ...paraVentana(que, i, lista) }); sigueRaton(que === LLENA && lista[i].marco);
+      if (n >= PUNTERO) { quierePuntero = n === PUNTERO; return ahora.lista && mandaPuntero(ahora.que, ahora.i, ahora.lista[ahora.i]); }
+      const mio2 = ++turno, { que, i, lista } = await vista(n, tamano); if (fin || mio2 !== turno || !ventana || ventana.isDestroyed() || !lista.length) return; ahora = { que, i, lista };
+      ventana.webContents.send('tele:entra', { t: 'pantalla', ...paraVentana(que, i, lista) }); sigueRaton(que === LLENA && lista[i].marco); mandaPuntero(que, i, lista[i]);
     }
 
     async function mensaje(m) {
