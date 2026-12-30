@@ -133,7 +133,8 @@ function crear(d) {
       const { que, i, lista } = ahora = await vista(m.pantalla, tamano);
       if (fin) { if (!abiertas.size) unica.suelta(0); return; }
       if (!lista.length) return no('captura');
-      const [ancho, alto] = tamano;
+      // Si ninguna pantalla llega a 4K, mandarla ampliada a 4K cuesta cuatro veces más y no se ve mejor
+      const [ancho, alto] = que >= 2 && que <= 4 && unica.puesta && unica.puesta[1] <= 1080 ? TAMANOS.hd : tamano;
       ventana = new BrowserWindow({ width: 320, height: 200, show: false, skipTaskbar: true, webPreferences: { preload: path.join(__dirname, 'tele-puente.js'), backgroundThrottling: false } });
       ipcMain.on('tele:sale', deVentana);
       ventana.webContents.on('render-process-gone', () => acaba('captura'));
